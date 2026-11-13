@@ -1014,6 +1014,79 @@ private slots:
         }
         QVERIFY(QMetaObject::invokeMethod(inlineEditor,"cancel"));QVERIFY(controller.shutdown());
     }
+    void activeTextStaysInsideBoardAndBelowControls(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1300,850);QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* toggle=findVisualItem(window->contentItem(),"openBrowserButton");QVERIFY(toggle);QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+        auto* browser=window->findChild<SystemBrowser*>("systemBrowser");QVERIFY(browser);browser->navigate("http://127.0.0.1:1");
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->setTool("text");
+        auto* editor=window->findChild<QQuickItem*>("inlineTextEditor");QVERIFY(editor);
+        const auto center=canvas->viewportCenter();const auto scale=canvas->zoom()*96/25.4;
+        const QPointF origin(center.x()-canvas->width()/(2*scale),center.y()-canvas->height()/(2*scale)-60);
+        controller.upsertText({},origin,{{"source",QString("OVERFLOW OVERFLOW OVERFLOW OVERFLOW\n").repeated(35)},{"color","#ff0000"},{"fontSizePt",36},{"boxWidthMm",500},{"latexEnabled",false}});
+        QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
+        canvas->selectText(QString::fromStdString(controller.page()->texts.front().id));canvas->editSelectedText();QTRY_VERIFY(editor->property("active").toBool());
+        auto* source=findVisualItem(window->contentItem(),"textSource");QVERIFY(source);QTRY_VERIFY(source->hasActiveFocus());
+        QVERIFY(QMetaObject::invokeMethod(source,"deselect"));
+        QTest::qWait(100);const auto image=window->grabWindow();QVERIFY(!image.isNull());
+        const auto redPixels=[&](QRectF rect){
+            const auto physical=QRectF(rect.topLeft()*image.devicePixelRatio(),rect.size()*image.devicePixelRatio()).toAlignedRect().intersected(image.rect());int count=0;
+            for(int y=physical.top();y<=physical.bottom();++y)for(int x=physical.left();x<=physical.right();++x){const auto c=image.pixelColor(x,y);if(c.red()>180&&c.green()<60&&c.blue()<60)++count;}return count;
+        };
+        const auto boardTop=canvas->mapToScene({0,0}).y();
+        QCOMPARE(redPixels(QRectF(0,0,window->width(),boardTop-1)),0);
+        QCOMPARE(redPixels({canvas->width()+10,boardTop,window->width()-canvas->width()-10,canvas->height()}),0);
+        QVERIFY(redPixels({5,boardTop+5,canvas->width()-10,canvas->height()/2})>50);
+        auto* toolbar=findVisualItem(window->contentItem(),"floatingToolbar");auto* navigator=findVisualItem(window->contentItem(),"pageNavigator");QVERIFY(toolbar);QVERIFY(navigator);
+        QVERIFY(toolbar->z()>editor->z());QVERIFY(navigator->z()>editor->z());
+        QDir().mkpath("screenshots");QVERIFY(image.save("screenshots/inline-text-clipped.png"));
+        QVERIFY(QMetaObject::invokeMethod(editor,"cancel"));QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void fencedCodeHighlightsWhileEditing(){
+        QQmlEngine engine;QQmlComponent component(&engine);
+        component.setData("import QtQuick\nTextEdit { property bool latexEnabled: false; property color syntaxBackground: 'black'; font.family: 'Lobster Two'; font.pixelSize: 24; textFormat: TextEdit.PlainText }",QUrl());
+        std::unique_ptr<QObject> editor(component.create());QVERIFY2(editor,qPrintable(component.errorString()));
+        const auto source=QString::fromUtf8("Prólogo normal\n```python\ndef area(x):\n    return 42 # return is a comment\n    message = \"$literal$\"\n    multi = '''first\nsecond'''\n```\n```js\nconst total = 12; // let comment\nconst value = `first\nsecond`;\n```\n```java\npublic class Main {\n  /* first\n     return comment */\n  String word = \"return\";\n}\n```\n```ts\ninterface Point { x: number; }\n```\nOutside return 42");
+        editor->setProperty("text",source);auto* wrapper=qobject_cast<QQuickTextDocument*>(editor->property("textDocument").value<QObject*>());QVERIFY(wrapper);restoreTextFormats(wrapper,{});
+        auto* doc=wrapper->textDocument();
+        const auto formatAt=[&](int position){const auto block=doc->findBlock(position);for(const auto& span:block.layout()->formats())if(position-block.position()>=span.start&&position-block.position()<span.start+span.length)return span.format;return QTextCharFormat{};};
+        QCOMPARE(formatAt(source.indexOf("def area")).foreground().color(),QColor("#c4b5fd"));
+        QCOMPARE(formatAt(source.indexOf("42 #")).foreground().color(),QColor("#fcd34d"));
+        QCOMPARE(formatAt(source.indexOf("return is")).foreground().color(),QColor("#94a3b8"));
+        QCOMPARE(formatAt(source.indexOf("$literal$")).foreground().color(),QColor("#86efac"));
+        QCOMPARE(formatAt(source.indexOf("second'''")).foreground().color(),QColor("#86efac"));
+        QCOMPARE(formatAt(source.indexOf("const total")).foreground().color(),QColor("#c4b5fd"));
+        QCOMPARE(formatAt(source.indexOf("second`;")).foreground().color(),QColor("#86efac"));
+        QCOMPARE(formatAt(source.indexOf("public class")).foreground().color(),QColor("#c4b5fd"));
+        QCOMPARE(formatAt(source.indexOf("return comment")).foreground().color(),QColor("#94a3b8"));
+        QCOMPARE(formatAt(source.indexOf("interface Point")).foreground().color(),QColor("#c4b5fd"));
+        QVERIFY(!formatAt(source.indexOf("Outside")).hasProperty(QTextFormat::FontFamilies));
+        QCOMPARE(formatAt(source.indexOf("def area")).font().families().value(0),QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        editor->setProperty("syntaxBackground",QColor("white"));QCoreApplication::processEvents();
+        QCOMPARE(formatAt(source.indexOf("def area")).foreground().color(),QColor("#6d28d9"));
+        QCOMPARE(doc->toPlainText(),source);QVERIFY(textFormats(wrapper,false,false).isEmpty());
+        editor->setProperty("text","```py\nreturn True\n```\nreturn plain");QCoreApplication::processEvents();
+        QCOMPARE(formatAt(6).foreground().color(),QColor("#6d28d9"));QVERIFY(!formatAt(doc->toPlainText().lastIndexOf("return")).hasProperty(QTextFormat::FontFamilies));
+    }
+    void fencedCodeSurvivesCommitAndVectorRendering(){
+        TextObject text;text.source="```java\npublic class Main {\n  String message = \"$literal$\"; // comentário\n  return 42;\n}\n```";text.fontFamily=latexTextFont().toStdString();text.style.rgba=0xffffffff;text.boxWidthMm=170;text.latexEnabled=true;
+        const auto prepared=prepareText(text);QVERIFY2(prepared.error.isEmpty(),qPrintable(prepared.error));QVERIFY(prepared.object.math.empty());QCOMPARE(prepared.object.source,text.source);QVERIFY(prepared.object.formats.empty());
+        const auto bitmap=textBitmap(prepared.object,8);QVERIFY(!bitmap.isNull());
+        const auto containsColor=[](const QImage& image,const QColor& expected){for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x)if(image.pixelColor(x,y)==expected)return true;return false;};
+        QVERIFY(containsColor(textBitmap(prepared.object,8,QColor("black")),QColor("#c4b5fd")));
+        QVERIFY(containsColor(textBitmap(prepared.object,8,QColor("white")),QColor("#6d28d9")));
+        const auto hasColors=[](const QImage& image){bool purple=false,green=false;for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){const auto c=image.pixelColor(x,y);if(c.alpha()<220)continue;purple|=c.blue()>c.green()+10&&c.red()>c.green();green|=c.green()>c.red()+30&&c.green()>c.blue();}return purple&&green;};
+        QVERIFY(hasColors(bitmap));QImage vector(bitmap.size(),QImage::Format_ARGB32_Premultiplied);vector.fill(Qt::transparent);
+        {QPainter painter(&vector);painter.scale(8,8);QVERIFY(paintVectorText(painter,prepared.object).isEmpty());}QVERIFY(hasColors(vector));
+        auto mixed=text;mixed.source+="\nOutside $x^2$";const auto combined=prepareText(mixed);
+        QVERIFY2(combined.error.isEmpty(),qPrintable(combined.error));QCOMPARE(combined.object.math.size(),std::size_t(1));QCOMPARE(combined.object.math.front().latex,std::string("x^2"));
+        QVERIFY(hasColors(textBitmap(combined.object,8)));QVERIFY(!combined.geometry.empty());
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        controller.upsertText({},QPointF(20,20),{{"source",QString::fromStdString(text.source)},{"latexEnabled",true},{"color","#ffffff"}});QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
+        const auto path=directory.filePath("code.board");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.dirty());
+        const auto loaded=ProjectStore::load(path);QVERIFY(loaded);QCOMPARE(loaded.project.pages.front().texts.front().source,text.source);QVERIFY(hasColors(textBitmap(loaded.project.pages.front().texts.front(),8)));QVERIFY(controller.shutdown());
+    }
     void inlineMathUsesTextBaseline(){
         TextObject text;text.source="N $\\mathbb{N}$?";text.fontFamily=latexTextFont().toStdString();text.fontSizePt=18;text.boxWidthMm=100;text.style.rgba=0xffffffff;
         const auto prepared=prepareText(text);QVERIFY2(prepared.error.isEmpty(),qPrintable(prepared.error));QVERIFY(!prepared.geometry.empty());

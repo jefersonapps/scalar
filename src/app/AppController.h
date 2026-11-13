@@ -323,7 +323,7 @@ private:
     QString textPageId_;
     std::optional<CanvasObject> textBefore_;
     bool textPending_=false;
-    struct TextRasterInput {TextObject object;double bucket=0;};
+    struct TextRasterInput {TextObject object;double bucket=0;QColor background;};
     QHash<QString,TextRasterInput> textRasterInputs_,textRasterPendingInputs_;
     QString textRasterProjectId_,textRasterPageId_;
     bool textRasterPending_=false;

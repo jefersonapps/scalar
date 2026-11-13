@@ -249,7 +249,7 @@ Item {
         }
     }
     BusyIndicator { objectName: "pageImagesLoadingIndicator"; anchors.centerIn: board; visible: App.pageImagesLoading; running: visible }
-    PropertiesPanel { id: properties; enabled: !App.constructionPlayback; canvas: board; onExportRequested: svg => root.exportSelection(svg); visible: board.selectedCount > 0 && board.tool === "select" && !inlineText.active; anchors.top: parent.top; anchors.right: board.right; anchors.topMargin: root.headerHeight+Theme.lg; anchors.rightMargin: Theme.lg }
+    PropertiesPanel { id: properties; z: 1; enabled: !App.constructionPlayback; canvas: board; onExportRequested: svg => root.exportSelection(svg); visible: board.selectedCount > 0 && board.tool === "select" && !inlineText.active; anchors.top: parent.top; anchors.right: board.right; anchors.topMargin: root.headerHeight+Theme.lg; anchors.rightMargin: Theme.lg }
     RowLayout {
         id: topbar
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -344,6 +344,7 @@ Item {
     }
     FloatingToolbar {
         id: toolbar
+        z: 1
         width: Math.min(implicitWidth,Math.max(0,board.width-Theme.xxl))
         backdropSource: board
         anchors.horizontalCenter: board.horizontalCenter
@@ -373,6 +374,7 @@ Item {
     }
     C.ConstructionTimeline {
         id: constructionTimeline
+        z: 1
         recorder: root.recorder
         enabled: !App.documentBusy
         anchors.horizontalCenter: board.horizontalCenter
@@ -391,6 +393,7 @@ Item {
     }
     C.PageNavigator {
         id: navigator
+        z: 1
         objectName: "pageNavigator"
         enabled: !App.constructionPlayback
         x: Math.max(Theme.lg,board.width-width-Theme.lg)

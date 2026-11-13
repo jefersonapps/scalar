@@ -4,6 +4,7 @@ import "../theme"
 import "../dialogs"
 Item {
     id: root
+    clip: true
     property var canvas
     objectName: "inlineTextEditor"
     signal finished()

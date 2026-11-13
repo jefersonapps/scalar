@@ -163,7 +163,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
                 const auto input=textRasterPendingInputs_.constFind(key);
                 const auto visual=results.constFind(key);
                 if(input==textRasterPendingInputs_.cend()||visual==results.cend()
-                    ||!sameTextVisual(input->object,object))continue;
+                    ||input->background!=pageColor()||!sameTextVisual(input->object,object))continue;
                 cacheTextVisual(object.id,*visual);
                 textRasterInputs_.insert(key,*input);
                 if(!visual->error.isEmpty())status_=visual->error;
@@ -557,7 +557,8 @@ void AppController::upsertText(const QString& id,QPointF position,const QVariant
         }
     }
     t.style.rgba=(std::uint32_t(c.red())<<24)|(std::uint32_t(c.green())<<16)|(std::uint32_t(c.blue())<<8)|255;
-    textProjectId_=QString::fromStdString(project_.id);textPageId_=QString::fromStdString(page()->id);textPending_=true;textError_.clear();textWatcher_.setFuture(QtConcurrent::run([t]{return prepareText(t);}));emit changed();
+    const auto background=pageColor();
+    textProjectId_=QString::fromStdString(project_.id);textPageId_=QString::fromStdString(page()->id);textPending_=true;textError_.clear();textWatcher_.setFuture(QtConcurrent::run([t,background]{return prepareText(t,background);}));emit changed();
 }
 void AppController::refreshTextTextures(double scale){
     if(std::isfinite(scale)&&scale>0)textRasterRequestedScale_=scale;
@@ -566,22 +567,23 @@ void AppController::refreshTextTextures(double scale){
     if(bucket==textRasterScale_&&textRasterRevision_==revision_)return;
     textRasterScale_=bucket;textRasterRevision_=revision_;
     std::vector<TextObject> texts;
+    const auto background=pageColor();
     for(const auto& object:page()->texts){
         const auto key=QString::fromStdString(object.id);
         const auto cached=textRasterInputs_.constFind(key);
-        if(cached!=textRasterInputs_.cend()&&cached->bucket==bucket
+        if(cached!=textRasterInputs_.cend()&&cached->bucket==bucket&&cached->background==background
             &&sameTextVisual(cached->object,object))continue;
         texts.push_back(object);
-        textRasterPendingInputs_.insert(key,{object,bucket});
+        textRasterPendingInputs_.insert(key,{object,bucket,background});
     }
     if(texts.empty())return;
     textRasterProjectId_=QString::fromStdString(project_.id);
     textRasterPageId_=QString::fromStdString(page()->id);
     textRasterPending_=true;
-    textRasterWatcher_.setFuture(QtConcurrent::run([texts=std::move(texts),bucket]{QHash<QString,TextVisual> result;for(const auto& t:texts){
+    textRasterWatcher_.setFuture(QtConcurrent::run([texts=std::move(texts),bucket,background]{QHash<QString,TextVisual> result;for(const auto& t:texts){
         const auto natural=textNaturalSize(t);double gain=1;
         if(t.corners.size()==4)gain=std::max({1.,length(t.corners[1]-t.corners[0])/natural.width(),length(t.corners[3]-t.corners[0])/natural.height()});
-        result.insert(QString::fromStdString(t.id),textVisual(t,bucket*gain));
+        result.insert(QString::fromStdString(t.id),textVisual(t,bucket*gain,background));
     }return result;}));
 }
 

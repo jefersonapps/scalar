@@ -14,6 +14,18 @@ Crie um quadro na Home; escolha página, orientação e fundo, ou use “Criar c
 
 Texto: selecione T e arraste para definir a caixa. Escreva diretamente no quadro; clique fora ou use Ctrl+Enter para concluir, e Esc para cancelar. Duplo clique em um texto existente ativa a ferramenta de texto e inicia a edição. Uma caixa vazia é descartada ao clicar fora, voltando à seleção. Os quatro cantos da caixa permitem redimensioná-la. Escolha um tamanho de fonte predefinido no dropdown ou dê duplo clique no campo para digitar um valor. O espaçamento entre linhas oferece 1, 1,15, 1,5, 2, 2,5 e 3 e é salvo no quadro. A barra contextual superior reúne fonte, tamanho, espaçamento entre linhas, cor, alinhamento, negrito e itálico; a fonte LaTeX é o padrão e a lista inclui Lobster Two e as fontes instaladas no sistema. Use $...$ ou $$...$$ para matemática LaTeX, convertida em geometria vetorial ao concluir a edição. O botão LaTeX na barra superior desativa a interpretação de fórmulas, permitindo digitar valores como R$ normalmente; a escolha é salva por texto.
 
+Blocos de código: em uma caixa de texto, abra uma linha com três crases seguidas de `python`, `javascript`, `java` ou `typescript` e feche o bloco com outra linha de três crases. Os aliases `py`, `js` e `ts` também são aceitos. O código usa fonte monoespaçada e destaca palavras-chave, strings, comentários, números e funções durante a edição, no quadro e na exportação. O conteúdo permanece literal, inclusive os símbolos `$`; a opção LaTeX não interfere no realce do código.
+
+````text
+```java
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Olá, mundo!");
+    }
+}
+```
+````
+
 Atalhos: V seleção, P caneta, M marcador, E borracha, T texto, H mão; Ctrl+Z/Ctrl+Shift+Z, Ctrl+D duplicar, Delete excluir selecionados, Ctrl+V colar imagem ou texto, Ctrl+S, Ctrl+Shift+S, Ctrl+O e Ctrl+N. Escape cancela a operação ativa.
 
 Ao criar, mover ou editar uma reta, o quadro mostra seu ângulo de 0° a 360°, medido no sentido anti-horário a partir da horizontal para a direita. Segure Ctrl ao criar, girar ou arrastar uma extremidade para encaixar em múltiplos de 15°. O menu de formas e as propriedades do objeto permitem ajustar o comprimento dos traços, o intervalo do tracejado e a distância entre os pontos, em milímetros. Ao selecionar um setor circular, marque “Mostrar ângulo” para exibir sua abertura no quadro; essa opção fica salva por objeto.

@@ -76,7 +76,7 @@ QString paintPage(QPainter& painter,const Page& page,double scale){
             if(object->corners.size()!=4)return;const auto origin=object->corners[0],edge=object->corners[1]-origin;
             const auto natural=textNaturalSize(*object);
             painter.save();painter.translate(origin.x,origin.y);painter.rotate(std::atan2(edge.y,edge.x)*180/3.141592653589793);painter.scale(length(edge)/natural.width(),length(object->corners[3]-origin)/natural.height());
-            const auto failure=paintVectorText(painter,*object);if(!failure.isEmpty())error=failure;painter.restore();
+            const auto failure=paintVectorText(painter,*object,color(page.background));if(!failure.isEmpty())error=failure;painter.restore();
         }else {
             if((!object->erasedRegions.empty()||object->eraseMask.has_value())){paintMasked(*object);return;}
             if(object->corners.size()!=4)return;

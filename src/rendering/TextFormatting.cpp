@@ -1,4 +1,5 @@
 #include "TextFormatting.h"
+#include "CodeHighlighting.h"
 #include <QQuickTextDocument>
 #include <QTextDocument>
 #include <QTextCursor>
@@ -17,11 +18,20 @@ public:
         setObjectName("scalarMathSourceHighlighter");
         if(editor&&editor->metaObject()->indexOfSignal("latexEnabledChanged()")>=0)
             QObject::connect(editor,SIGNAL(latexEnabledChanged()),this,SLOT(rehighlight()));
+        if(editor&&editor->metaObject()->indexOfSignal("syntaxBackgroundChanged()")>=0)
+            QObject::connect(editor,SIGNAL(syntaxBackgroundChanged()),this,SLOT(rehighlight()));
         format_.setFontFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});
         format_.setFontStyleHint(QFont::Monospace);format_.setFontFixedPitch(true);format_.setFontItalic(false);
     }
 protected:
     void highlightBlock(const QString& text) override {
+        const auto code=highlightCodeLine(text,CodeState::decode(previousBlockState()));
+        if(code.code){
+            const auto background=editor_?editor_->property("syntaxBackground").value<QColor>():QColor{};
+            const bool dark=!background.isValid()||background.lightnessF()<.5;
+            for(const auto& span:code.spans)setFormat(span.start,span.length,codeFormat(span.token,dark));
+            setCurrentBlockState(code.next.encoded());return;
+        }
         if(editor_&&editor_->property("latexEnabled").isValid()&&!editor_->property("latexEnabled").toBool()){setCurrentBlockState(0);return;}
         int delimiter=std::max(0,previousBlockState()),start=delimiter?0:-1;
         for(int i=0;i<text.size();++i){

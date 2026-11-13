@@ -248,7 +248,7 @@ void CanvasItem::updateSelection(Point p){
                 text.corners={origin,origin+horizontal,origin+horizontal+vertical,origin+vertical};
                 const auto shift=fixedCorner-text.corners[resizeCorner_];for(auto& corner:text.corners)corner=corner+shift;
                 ++text.properties.revision;
-                textResizeVisual_=textVisual(text,std::clamp(view_.zoom*view_.pixelsPerMm*gain,1.,8.));
+                textResizeVisual_=textVisual(text,std::clamp(view_.zoom*view_.pixelsPerMm*gain,1.,8.),controller_?controller_->pageColor():QColor{});
             }else{
                 const auto sx=std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.),sy=std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
                 const auto scale=std::min(sx,sy);o=transformed(o,anchor,{},scale,scale);
