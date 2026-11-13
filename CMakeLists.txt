@@ -203,6 +203,10 @@ if(SCALAR_BUILD_DESKTOP)
     set(CPACK_PACKAGE_EXECUTABLES "scalar;Scalar")
     if(WIN32)
         set(CPACK_GENERATOR "NSIS;ZIP")
+        # Pinned shortcuts keep the executable path. Never include the release
+        # version in the install directory or upgrade/uninstall registry key.
+        set(CPACK_PACKAGE_INSTALL_DIRECTORY "Scalar")
+        set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "Scalar")
         set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
         set(CPACK_NSIS_DISPLAY_NAME "Scalar")
         set(CPACK_NSIS_PACKAGE_NAME "Scalar")

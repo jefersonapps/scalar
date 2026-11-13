@@ -18,6 +18,10 @@ O ícone nativo `packaging/scalar.ico` é atualizado automaticamente a partir de
 
 Ao instalar e criar o atalho, o instalador notifica o Shell do Windows para invalidar o cache de ícones e atualizar o executável e o atalho. Essa notificação evita que instalações atualizadas continuem exibindo o desenho anterior armazenado no cache.
 
+O instalador usa uma pasta fixa (`C:\Program Files\Scalar` na instalação padrão) e a chave de instalação `Scalar`, sem o número da versão. Assim, as atualizações substituem o aplicativo no mesmo caminho e os atalhos fixados na barra de tarefas continuam abrindo a versão atual. Mantenha a mesma pasta ao atualizar e feche o Scalar antes de instalar.
+
+Instaladores anteriores criavam pastas como `Scalar 1.2.0` e `Scalar 1.2.1`, com chaves de instalação separadas. Na primeira instalação com o caminho fixo, desafixe o atalho antigo, abra o Scalar pelo novo atalho do menu Iniciar e fixe-o novamente. Essa transição é necessária uma vez; o novo instalador não altera os atalhos fixados nem desinstala automaticamente as cópias das pastas antigas. Elas podem ser removidas em **Configurações > Aplicativos** do Windows, selecionando a versão anterior.
+
 **Instalador para distribuir:** `build-package\packages\Scalar-1.2.1-win64.exe` (o nome acompanha a versão do projeto). O executável `build-package\scalar.exe` é uma saída de compilação; distribua o instalador em `packages/`, que inclui as dependências.
 
 ### Ferramentas necessárias

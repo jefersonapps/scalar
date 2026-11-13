@@ -17,6 +17,12 @@ Item {
     property real browserPreferredWidth: 460
     readonly property real browserWidth: browserOpen ? Math.min(Math.max(300,browserPreferredWidth),Math.max(300,width-320)) : 0
     readonly property bool browserFocused: browserOpen && browserLoader.item && browserLoader.item.browserFocused
+    function popupOverlapsBrowser(popup) {
+        if(!popup.visible || !popup.parent)return false
+        const point=popup.parent.mapToItem(root,popup.x,popup.y)
+        return point.x < browserLoader.x+browserLoader.width && point.x+popup.width > browserLoader.x
+            && point.y < browserLoader.y+browserLoader.height && point.y+popup.height > browserLoader.y
+    }
     function closeBrowser() { browserOpen=false;board.forceActiveFocus() }
     function exportSelection(svg) {
         selectionMenu.close()
@@ -217,9 +223,11 @@ Item {
         anchors.right: parent.right; anchors.bottom: parent.bottom
         width: root.browserWidth; visible: root.browserOpen; active: root.browserCreated
         sourceComponent: BrowserPanel {
-            suspended: root.overlaysOpen || selectionExport.visible || selectionMenu.visible || fileOptions.visible || pagesPanel.visible
-                || geometryOptions.visible || penOptions.visible || penOptions.colorDialogOpen || shapeOptions.visible
-                || eraserOptions.visible || backgroundOptions.visible || backgroundOptions.colorDialogOpen
+            suspended: root.overlaysOpen || selectionExport.visible || penOptions.colorDialogOpen || backgroundOptions.colorDialogOpen
+                || root.popupOverlapsBrowser(selectionMenu) || root.popupOverlapsBrowser(fileOptions)
+                || root.popupOverlapsBrowser(pagesPanel) || root.popupOverlapsBrowser(geometryOptions)
+                || root.popupOverlapsBrowser(penOptions) || root.popupOverlapsBrowser(shapeOptions)
+                || root.popupOverlapsBrowser(eraserOptions) || root.popupOverlapsBrowser(backgroundOptions)
             onCloseRequested: root.closeBrowser()
         }
     }

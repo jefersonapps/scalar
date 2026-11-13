@@ -14,7 +14,7 @@ A integração de janelas GTK3 usa X11. Em desktops Wayland, o aplicativo seleci
 
 No Linux, o host sincroniza ativação e foco pelo protocolo XEmbed para que campos dos sites exibam o cursor de texto. Ao focar a barra de endereço, o quadro ou ocultar o painel, o foco do conteúdo web é liberado.
 
-O perfil web (cookies/cache) fica em `AppLocalDataLocation/web-profile`, separado dos arquivos dos quadros. A visualização nativa é ocultada enquanto um diálogo/painel sobreposto precisa aparecer. Links que solicitam outra janela são abertos no mesmo painel. Recursos que dependem de janelas separadas, DRM ou políticas particulares do site podem ter limitações.
+O perfil web (cookies/cache) fica em `AppLocalDataLocation/web-profile`, separado dos arquivos dos quadros. A visualização nativa é ocultada durante diálogos modais ou quando um painel se sobrepõe à área do navegador. Painéis de ferramentas abertos ao lado do navegador mantêm o site visível. Links que solicitam outra janela são abertos no mesmo painel. Recursos que dependem de janelas separadas, DRM ou políticas particulares do site podem ter limitações.
 
 O host aplica uma configuração Fontconfig própria que ignora fontes locais WOFF/WOFF2, evitando o [travamento do Skia/WebKit 325185](https://bugs.webkit.org/show_bug.cgi?id=325185) em entradas sem família. As fontes do sistema e a configuração do quadro não são alteradas; fontes web carregadas pelos sites continuam disponíveis. Há um limite de 30 segundos para apresentar uma opção de tentar novamente em carregamentos sem resposta.
 

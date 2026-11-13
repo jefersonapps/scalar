@@ -14,6 +14,28 @@ C.GlassPopover {
     closePolicy: colorDialogOpen ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     readonly property bool darkPage: App.pageColor.hslLightness < 0.5
     readonly property var inkColors: [darkPage ? Theme.inkNeutralOnDark : Theme.inkNeutralOnLight].concat(Theme.inkHues.map((h,i) => Qt.hsla(h,Theme.inkSaturations[i],darkPage ? Theme.inkLightnessOnDark[i] : Theme.inkLightnessOnLight[i],1)))
+    property var previousInkColors: []
+    onInkColorsChanged: {
+        const previous=previousInkColors
+        previousInkColors=inkColors.slice()
+        if(!canvas || previous.length!==inkColors.length)return
+        // Preset inks follow their swatch when the page changes. Custom inks
+        // retain the exact color chosen by the user.
+        for(const propertyName of ["penColor","markerColor"]){
+            const custom=propertyName==="penColor" ? App.customPenColor : App.customMarkerColor
+            if(Qt.colorEqual(canvas[propertyName],custom))continue
+            if(propertyName==="penColor" && Qt.colorEqual(canvas.penColor,"#263345")){
+                canvas.penColor=inkColors[0]
+                continue
+            }
+            for(let i=0;i<previous.length;++i){
+                if(Qt.colorEqual(canvas[propertyName],previous[i])){
+                    canvas[propertyName]=inkColors[i]
+                    break
+                }
+            }
+        }
+    }
     readonly property color currentColor: canvas ? (marker ? canvas.markerColor : canvas.penColor) : "#263345"
     readonly property color savedCustomColor: marker ? App.customMarkerColor : App.customPenColor
     readonly property var paletteColors: inkColors.concat([savedCustomColor])

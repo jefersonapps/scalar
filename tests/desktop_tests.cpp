@@ -166,6 +166,31 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));QTRY_VERIFY(loader->isVisible());QCOMPARE(window->findChild<SystemBrowser*>("systemBrowser"),browser);
         QTest::qWait(50);QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
     }
+    void browserOnlyHidesForOverlappingPanels(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1600,1000);QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* toggle=findVisualItem(window->contentItem(),"openBrowserButton");QVERIFY(toggle);QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+        auto* loader=findVisualItem(window->contentItem(),"browserPanelLoader");QVERIFY(loader);
+        auto* browserPanel=loader->property("item").value<QQuickItem*>();QVERIFY(browserPanel);
+        const auto suspended=[&]{return browserPanel->property("suspended").toBool();};
+        QTRY_VERIFY(!suspended());
+        for(const auto* name:{"penOptions","eraserOptions","shapeOptions","geometryOptions"}){
+            auto* popup=window->findChild<QObject*>(name);QVERIFY(popup);QVERIFY(QMetaObject::invokeMethod(popup,"open"));
+            QTRY_VERIFY(popup->property("opened").toBool());QVERIFY2(!suspended(),name);
+            QVERIFY(QMetaObject::invokeMethod(popup,"close"));QTRY_VERIFY(!popup->property("visible").toBool());
+        }
+        auto* popup=window->findChild<QObject*>("penOptions");QVERIFY(popup);QVERIFY(QMetaObject::invokeMethod(popup,"open"));QTRY_VERIFY(popup->property("opened").toBool());
+        // Moving an open panel across the divider must update the native view.
+        popup->setProperty("x",loader->x()+20);QTRY_VERIFY(suspended());
+        popup->setProperty("x",20);QTRY_VERIFY(!suspended());
+        QVERIFY(QMetaObject::invokeMethod(popup,"close"));QTRY_VERIFY(!popup->property("visible").toBool());
+        auto* pages=window->findChild<QObject*>("pagesPanel");QVERIFY(pages);QVERIFY(QMetaObject::invokeMethod(pages,"open"));
+        QTRY_VERIFY(pages->property("opened").toBool());QTRY_VERIFY(suspended());
+        QVERIFY(QMetaObject::invokeMethod(pages,"close"));QTRY_VERIFY(!pages->property("visible").toBool());QTRY_VERIFY(!suspended());
+        QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
+    }
     void systemBrowserUsesInstalledRuntimeForLocalNavigation(){
         if(QGuiApplication::platformName()!="windows" && QGuiApplication::platformName()!="xcb")QSKIP("Native browser requires Windows or X11/XWayland.");
         int requests=0;
@@ -2786,6 +2811,32 @@ private slots:
             QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
         }
         AppController reopened(nullptr,directory.path());QCOMPARE(reopened.customPenColor(),custom);QCOMPARE(reopened.customMarkerColor(),QColor("#3cb579"));QVERIFY(reopened.shutdown());
+    }
+    void pdfImportAdaptsSelectedPaletteInks(){
+        QTemporaryDir directory;const auto path=directory.filePath("white.pdf");
+        {QPdfWriter writer(path);writer.setResolution(72);QPainter painter(&writer);painter.fillRect(QRect(0,0,600,800),Qt::white);}
+        AppController controller(nullptr,directory.filePath("data"));controller.setTheme("Dark");controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");auto* pen=window->findChild<QObject*>("penOptions");QVERIFY(canvas);QVERIFY(pen);
+        QCOMPARE(canvas->penColor(),QColor("#f4f4f5"));
+        canvas->setTool("marker");QVERIFY(QMetaObject::invokeMethod(pen,"pickColor",Q_ARG(QVariant,2)));const auto darkMarker=canvas->markerColor();
+        canvas->setTool("pen");
+        controller.inspectPdfFile(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.pdfBusy());QCOMPARE(controller.pdfPageCount(),1);
+        controller.importPdfPages("1");QTRY_VERIFY(controller.page()&&controller.page()->pdf);QTRY_VERIFY(!controller.pdfBusy());
+        QCOMPARE(controller.pageColor(),QColor("#ffffff"));QTRY_COMPARE(canvas->penColor(),QColor("#18181b"));
+        QVERIFY(canvas->markerColor().lightnessF()<darkMarker.lightnessF());
+        const auto lightMarker=canvas->markerColor();
+        controller.selectPage(0);QTRY_COMPARE(canvas->penColor(),QColor("#f4f4f5"));QTRY_COMPARE(canvas->markerColor(),darkMarker);
+        controller.selectPage(1);QTRY_COMPARE(canvas->penColor(),QColor("#18181b"));QTRY_COMPARE(canvas->markerColor(),lightMarker);
+        const QColor custom("#d17b2a");controller.setCustomPenColor(custom);canvas->setPenColor(custom);
+        controller.selectPage(0);QCOMPARE(canvas->penColor(),custom);
+        const QColor customMarker("#deab4c");controller.setCustomMarkerColor(customMarker);canvas->setMarkerColor(customMarker);
+        controller.selectPage(1);QCOMPARE(canvas->markerColor(),customMarker);
+        // The canvas's initial light-page ink predates the neutral swatch.
+        canvas->setPenColor(QColor("#263345"));controller.selectPage(0);QTRY_COMPARE(canvas->penColor(),QColor("#f4f4f5"));
+        QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
     }
     void liveBackgroundAndAdaptivePenColors(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
