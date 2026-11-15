@@ -17,11 +17,14 @@ bool CanvasItem::hasVisibleInk(const CanvasObject& object,std::optional<Point> n
     const auto box=bounds(object);const double tolerance=12/(view_.pixelsPerMm*view_.zoom);
     QRectF area(box.left,box.top,box.width(),box.height());area=area.adjusted(-1,-1,1,1);
     double scale=std::clamp(256/std::max({area.width(),area.height(),1.}),.25,4.);
-    ShapeRasterCache local;ShapeRasterCache* cache=&local;
+    ShapeRasterCache local;ShapeRasterCache* cache=&local;bool outsideViewport=false;
     if(near){area=QRectF(near->x-tolerance,near->y-tolerance,tolerance*2,tolerance*2);scale=std::clamp(view_.pixelsPerMm*view_.zoom,1.,64.);}
     else {if(visibilityCaches_.size()>32)visibilityCaches_.clear();cache=&visibilityCaches_[objectId(object)];
         // Bound raster work to the viewport for unusually large objects.
-        const auto a=world({0,0}),b=world({width(),height()});area=area.intersected(QRectF(a.x,a.y,b.x-a.x,b.y-a.y));if(area.isEmpty())return false;}
+        const auto a=world({0,0}),b=world({width(),height()});const QRectF viewport(a.x,a.y,b.x-a.x,b.y-a.y);
+        // A viewport-limited scan cannot establish that offscreen ink is empty.
+        // Keep those objects selected after transforms, alignment and undo.
+        outsideViewport=!viewport.contains(area);area=area.intersected(viewport);if(area.isEmpty())return true;}
     std::visit([&](const auto& item){using T=std::decay_t<decltype(item)>;if constexpr(std::is_same_v<T,ImageObject>)cache->update(item,controller_->image(item.id),scale,area);else if constexpr(!std::is_same_v<T,TextObject>)cache->update(item,scale,area);},object);
     for(const auto& [key,tile]:cache->tiles()){
         const auto& image=tile.image;const double pixelScale=(image.width()-2)/tile.worldRect.width();
@@ -30,7 +33,7 @@ bool CanvasItem::hasVisibleInk(const CanvasObject& object,std::optional<Point> n
             if(!area.contains(QPointF(point.x,point.y)))continue;
             if(!near||length(point-*near)<=tolerance+.75/pixelScale)return true;
         }}
-    }return false;
+    }return outsideViewport;
 }
 bool CanvasItem::selectedShowAngle() const{
     const auto& selected=selectedObjects();if(selected.size()!=1)return false;
@@ -123,7 +126,11 @@ QVariantList CanvasItem::selectionHandles() const{
     const auto& f=selectionFrame_;const auto world=[&](Point local){return f.origin+rotatePoint(local,{},f.angle);};
     add(world({f.width,f.height}),"resize",0);add(world({0,f.height}),"resize",1);
     add(world({0,0}),"resize",2);add(world({f.width,0}),"resize",3);
-    add(world({f.width/2,-28/(view_.zoom*view_.pixelsPerMm)}),"rotate",0);return result;
+    add(world({f.width/2,-28/(view_.zoom*view_.pixelsPerMm)}),"rotate",0);
+    if(selected.size()==1&&std::holds_alternative<ImageObject>(selected.front())){
+        add(world({f.width/2,0}),"resizeEdge",0);add(world({f.width,f.height/2}),"resizeEdge",1);
+        add(world({f.width/2,f.height}),"resizeEdge",2);add(world({0,f.height/2}),"resizeEdge",3);
+    }return result;
 }
 QString CanvasItem::selectionName() const{
     const auto& selected=selectedObjects();if(selected.size()!=1)return QString::number(selected.size())+" objetos";if(const auto* s=std::get_if<ShapeObject>(&selected[0]))return QString::fromStdString(shapeName(s->kind));if(std::holds_alternative<TextObject>(selected[0]))return "Texto";return std::holds_alternative<ImageObject>(selected[0])?"Imagem":"Traço";
@@ -194,8 +201,10 @@ void CanvasItem::beginSelection(Point p,Qt::KeyboardModifiers modifiers){
     angleSnap_=modifiers.testFlag(Qt::ControlModifier);
     if(!controller_||!controller_->page())return;
     dragStart_=p;lastPan_=p;const double tolerance=12/(view_.pixelsPerMm*view_.zoom);handleIndex_=-1;
+    resizeEdge_=-1;double nearest=12;
     const auto handles=selectionHandles();for(int i=0;i<handles.size();++i){const auto h=handles[i].toMap();const auto screen=view_.worldToScreen(p);
-        if(length(screen-Point{h["x"].toDouble(),h["y"].toDouble()})<12){handleIndex_=i;const auto type=h["type"].toString();resizeCorner_=h["index"].toInt();state_=type=="resize"?State::Resizing:type=="rotate"?State::Rotating:State::EditingHandle;break;}}
+        const auto distance=length(screen-Point{h["x"].toDouble(),h["y"].toDouble()});
+        if(distance<nearest){nearest=distance;handleIndex_=i;const auto type=h["type"].toString();resizeCorner_=h["index"].toInt();resizeEdge_=type=="resizeEdge"?resizeCorner_:-1;state_=type=="resize"||type=="resizeEdge"?State::Resizing:type=="rotate"?State::Rotating:State::EditingHandle;}}
     const auto local=rotatePoint(p-selectionFrame_.origin,{},-selectionFrame_.angle);
     if(handleIndex_<0&&selectedCount()>0&&!(modifiers&Qt::ShiftModifier)&&Bounds{0,0,selectionFrame_.width,selectionFrame_.height}.contains(local))state_=State::Moving;
     else if(handleIndex_<0){std::optional<CanvasObject> hit;const auto all=objects(*controller_->page());for(auto i=all.rbegin();i!=all.rend();++i)if(hitTest(*i,p,tolerance)&&hasVisibleInk(*i,p)){hit=*i;break;}
@@ -235,8 +244,8 @@ void CanvasItem::updateSelection(Point p){
     for(auto& o:editPreview_){
         if(state_==State::Moving)o=transformed(o,center,p-dragStart_);
         else if(state_==State::Resizing){
-            const bool right=resizeCorner_==0||resizeCorner_==3,bottom=resizeCorner_==0||resizeCorner_==1;
-            const auto anchor=editFrame_.origin+rotatePoint({right?0:editFrame_.width,bottom?0:editFrame_.height},{},editFrame_.angle);
+            const bool right=resizeEdge_>=0?resizeEdge_!=3:resizeCorner_==0||resizeCorner_==3,bottom=resizeEdge_>=0?resizeEdge_!=0:resizeCorner_==0||resizeCorner_==1;
+            auto anchor=editFrame_.origin+rotatePoint({right?0:editFrame_.width,bottom?0:editFrame_.height},{},editFrame_.angle);
             auto local=rotatePoint(p-anchor,{},-editFrame_.angle);local.x*=right?1:-1;local.y*=bottom?1:-1;
             if(editBefore_.size()==1&&std::holds_alternative<TextObject>(o)){
                 auto& text=std::get<TextObject>(o);const auto origin=text.corners[0];const auto edge=text.corners[1]-origin;
@@ -249,10 +258,16 @@ void CanvasItem::updateSelection(Point p){
                 const auto shift=fixedCorner-text.corners[resizeCorner_];for(auto& corner:text.corners)corner=corner+shift;
                 ++text.properties.revision;
                 textResizeVisual_=textVisual(text,std::clamp(view_.zoom*view_.pixelsPerMm*gain,1.,8.),controller_?controller_->pageColor():QColor{});
-            }else if(auto* image=std::get_if<ImageObject>(&o);image&&!shiftHeld_){
+            }else if(auto* image=std::get_if<ImageObject>(&o);image&&(!shiftHeld_||resizeEdge_>=0)){
                 // Scale in the image's own axes. Both coordinates of the
                 // grabbed corner follow the pointer, including on rotated images.
-                const auto sx=std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.),sy=std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
+                auto sx=resizeEdge_==0||resizeEdge_==2?1.:std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.);
+                auto sy=resizeEdge_==1||resizeEdge_==3?1.:std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
+                if(shiftHeld_&&resizeEdge_>=0){
+                    sx=sy=resizeEdge_%2?sx:sy;
+                    const Point fixed=resizeEdge_==0?Point{editFrame_.width/2,editFrame_.height}:resizeEdge_==1?Point{0,editFrame_.height/2}:resizeEdge_==2?Point{editFrame_.width/2,0}:Point{editFrame_.width,editFrame_.height/2};
+                    anchor=editFrame_.origin+rotatePoint(fixed,{},editFrame_.angle);
+                }
                 const auto map=[&](Point point){const auto p=rotatePoint(point-anchor,{},-editFrame_.angle);return anchor+rotatePoint({p.x*sx,p.y*sy},{},editFrame_.angle);};
                 for(auto& point:image->corners)point=map(point);
                 if(image->eraseMask)for(auto& point:image->eraseMask->corners)point=map(point);

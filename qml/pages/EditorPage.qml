@@ -42,10 +42,12 @@ Item {
     C.GlassPopover {
         id: selectionMenu
         objectName: "selectionContextMenu"
-        width: 240
+        width: board.selectedCount>1 ? 400 : 300
         contentItem: ColumnLayout {
             spacing: Theme.sm
-            Text { text: "Exportar seleção"; color: Theme.secondary; font.pixelSize: Theme.caption }
+            Text { text: board.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
+            C.SelectionAlignmentControls { canvas: board; showReference: true }
+            C.ActionButton { text: "Cortar imagem"; iconName: "crop"; visible: board.selectionName==="Imagem"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.beginImageCrop()} }
             C.ActionButton { objectName: "contextExportSelectionPdfButton"; text: "Exportar como PDF"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
             C.ActionButton { objectName: "contextExportSelectionSvgButton"; text: "Exportar como SVG"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
         }
@@ -169,14 +171,14 @@ Item {
             border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.8)
             border.width: 1.5
             Rectangle {
-                visible: board.selectedCount > 0
+                visible: board.selectedCount > 0 && !board.imageCropping
                 x: parent.width / 2; y: -23
                 width: 1; height: 23; color: Theme.accent
             }
         }
         Repeater {
             objectName: "selectionHandleRepeater"
-            model: inlineText.active ? [] : board.selectionHandles
+            model: inlineText.active || board.imageCropping ? [] : board.selectionHandles
             Rectangle {
                 required property var modelData
                 x: modelData.x-Theme.handleSize/2; y: modelData.y-Theme.handleSize/2
@@ -249,7 +251,7 @@ Item {
         }
     }
     BusyIndicator { objectName: "pageImagesLoadingIndicator"; anchors.centerIn: board; visible: App.pageImagesLoading; running: visible }
-    PropertiesPanel { id: properties; z: 1; enabled: !App.constructionPlayback; canvas: board; onExportRequested: svg => root.exportSelection(svg); visible: board.selectedCount > 0 && board.tool === "select" && !inlineText.active; anchors.top: parent.top; anchors.right: board.right; anchors.topMargin: root.headerHeight+Theme.lg; anchors.rightMargin: Theme.lg }
+    PropertiesPanel { id: properties; z: 1; enabled: !App.constructionPlayback; canvas: board; onExportRequested: svg => root.exportSelection(svg); visible: board.selectedCount > 0 && board.tool === "select" && !inlineText.active && !board.imageCropping; anchors.top: parent.top; anchors.right: board.right; anchors.topMargin: root.headerHeight+Theme.lg; anchors.rightMargin: Theme.lg }
     RowLayout {
         id: topbar
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -407,6 +409,7 @@ Item {
         id: inlineText; anchors.fill: board; canvas: board
         onFinished: { const action=root.afterTextEdit;root.afterTextEdit=null;if(action)action() }
     }
+    C.ImageCropOverlay { canvas: board; anchors.fill: board; z: .5 }
     GeometryOptions {
         id: geometryOptions; canvas: board
         maximumHeight: Math.max(Theme.section*3,toolbar.y-root.headerHeight-Theme.lg*3)

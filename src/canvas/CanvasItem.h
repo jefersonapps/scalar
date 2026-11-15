@@ -47,6 +47,8 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(QRectF selectionFrame READ selectionFrame NOTIFY selectionChanged)
     Q_PROPERTY(double selectionRotation READ selectionRotation NOTIFY selectionChanged)
     Q_PROPERTY(QString selectionName READ selectionName NOTIFY selectionChanged)
+    Q_PROPERTY(bool imageCropping READ imageCropping NOTIFY imageCropChanged)
+    Q_PROPERTY(QRectF imageCropRect READ imageCropRect WRITE setImageCropRect NOTIFY imageCropChanged)
     Q_PROPERTY(double selectedWidth READ selectedWidth NOTIFY selectionChanged)
     Q_PROPERTY(int selectedPattern READ selectedPattern NOTIFY selectionChanged)
     Q_PROPERTY(double selectedDashLength READ selectedDashLength WRITE setSelectedDashLength NOTIFY selectionChanged)
@@ -135,6 +137,13 @@ public:
     QRectF selectionFrame() const;
     double selectionRotation() const;
     QString selectionName() const;
+    bool imageCropping() const {return imageCropping_;}
+    QRectF imageCropRect() const {return imageCropRect_;}
+    void setImageCropRect(const QRectF& rect);
+    Q_INVOKABLE void beginImageCrop();
+    Q_INVOKABLE void cancelImageCrop();
+    Q_INVOKABLE void applyImageCrop();
+    Q_INVOKABLE void alignSelection(const QString& alignment,const QString& reference="selection");
     double selectedFill() const;
     QColor selectedFillColor() const;
     QColor selectedBorderColor() const;
@@ -218,6 +227,7 @@ signals:
     void viewChanged();
     void drawingChanged();
     void selectionChanged();
+    void imageCropChanged();
     void selectionContextRequested(QPointF position);
     void textRequested(QPointF position,QString id);
     void textBoxRequested(QRectF box);
@@ -313,7 +323,11 @@ private:
     QSizeF editTextSize_;
     std::optional<TextVisual> textResizeVisual_;
     int handleIndex_=-1;
-    int resizeCorner_=0;
+    int resizeCorner_=0,resizeEdge_=-1;
+    bool imageCropping_=false;
+    QRectF imageCropRect_{0,0,1,1};
+    std::string cropImageId_;
+    QImage cropDisplayBitmap_;
     bool marqueeAdditive_=false;
     double eraserRadius_=3;
     Point eraserWorldPosition_;

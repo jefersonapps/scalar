@@ -79,6 +79,11 @@ QByteArray ProjectStore::serialize(const Project& p) {
             const auto png=QByteArray(reinterpret_cast<const char*>(image.png->data()),qsizetype(image.png->size()));
             QJsonObject object{{"id",text(image.id)},{"type","image"},{"corners",corners},{"png",QString::fromLatin1(png.toBase64())},{"pixelWidth",image.pixelWidth},{"pixelHeight",image.pixelHeight},{"zIndex",double(image.properties.zIndex)},{"locked",image.properties.locked},{"visible",image.properties.visible}};
             if(image.inkFill)object["inkFill"]=true;
+            if(image.cropSource){
+                const auto& source=*image.cropSource;
+                const auto original=QByteArray::fromRawData(reinterpret_cast<const char*>(source.png->data()),qsizetype(source.png->size()));
+                object["cropSource"]=QJsonObject{{"png",QString::fromLatin1(original.toBase64())},{"pixelWidth",source.pixelWidth},{"pixelHeight",source.pixelHeight},{"rect",QJsonArray{source.left,source.top,source.width,source.height}}};
+            }
             writeMask(object,image.eraseMask);
             if(!image.erasedRegions.empty()){QJsonArray regions;for(const auto& e:image.erasedRegions)regions.append(QJsonArray{e.from.x,e.from.y,e.to.x,e.to.y,e.radius,e.restore});object["erasedRegions"]=regions;}strokes.append(object);
         }
@@ -182,6 +187,20 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
                 if(root["version"].toInt()<2||!claim(s["id"].toString())||!s["corners"].isArray()||!s["png"].isString()||!finite(s["zIndex"])||std::abs(s["zIndex"].toDouble())>9007199254740991.0||std::floor(s["zIndex"].toDouble())!=s["zIndex"].toDouble()||!s["locked"].isBool()||!s["visible"].isBool())return fail("Imagem inválida.");
                 ImageObject image;image.id=s["id"].toString().toStdString();image.pixelWidth=s["pixelWidth"].toInt();image.pixelHeight=s["pixelHeight"].toInt();
                 image.eraseMask=mask;
+                if(s.contains("cropSource")){
+                    if(!s["cropSource"].isObject())return fail("Origem do recorte inválida.");
+                    const auto source=s["cropSource"].toObject();const auto rect=source["rect"].toArray();
+                    if(rect.size()!=4||!source["png"].isString())return fail("Origem do recorte inválida.");
+                    for(const auto& value:rect)if(!finite(value))return fail("Limites do recorte inválidos.");
+                    if(rect[0].toDouble()<0||rect[1].toDouble()<0||rect[2].toDouble()<=0||rect[3].toDouble()<=0||rect[0].toDouble()+rect[2].toDouble()>1.000000001||rect[1].toDouble()+rect[3].toDouble()>1.000000001)return fail("Limites do recorte inválidos.");
+                    const int width=source["pixelWidth"].toInt(),height=source["pixelHeight"].toInt();
+                    if(width<=0||height<=0||width>8192||height>8192||double(width)*height>32000000)return fail("Resolução da origem do recorte inválida.");
+                    const auto original=QByteArray::fromBase64Encoding(source["png"].toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors);
+                    if(!original||original.decoded.size()>32*1024*1024)return fail("PNG da origem do recorte inválido.");
+                    QBuffer buffer;buffer.setData(original.decoded);buffer.open(QIODevice::ReadOnly);QImageReader reader(&buffer,"PNG");
+                    if(reader.size()!=QSize(width,height))return fail("Dimensões da origem do recorte inválidas.");
+                    image.cropSource=ImageCropSource{std::make_shared<const std::vector<std::uint8_t>>(original.decoded.begin(),original.decoded.end()),width,height,rect[0].toDouble(),rect[1].toDouble(),rect[2].toDouble(),rect[3].toDouble()};
+                }
                 if(s.contains("inkFill")){if(!s["inkFill"].isBool())return fail("Preenchimento inválido.");image.inkFill=s["inkFill"].toBool();}
             if(s.contains("erasedRegions")){
                 if(!s["erasedRegions"].isArray()||s["erasedRegions"].toArray().size()>10000)return fail("Recortes inválidos.");

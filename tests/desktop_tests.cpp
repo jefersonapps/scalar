@@ -377,7 +377,7 @@ private slots:
         QDragEnterEvent enter(position.toPoint(),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&enter);QVERIFY(enter.isAccepted());
         QDropEvent drop(position,Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&drop);QVERIFY(drop.isAccepted());
         QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));QCOMPARE(controller.page()->images.front().pixelWidth,24);
-        QCOMPARE(canvas->tool(),QString("select"));QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionName(),QString("Imagem"));QCOMPARE(canvas->selectionHandles().size(),5);
+        QCOMPARE(canvas->tool(),QString("select"));QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionName(),QString("Imagem"));QCOMPARE(canvas->selectionHandles().size(),9);
         const auto& corners=controller.page()->images.front().corners;QVERIFY(length((corners[0]+corners[2])*.5-Point{50,120})<1e-8);
         // A drop in the browser's area must never be imported by the canvas.
         QDropEvent outside(QPointF(800,300),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&outside);QTest::qWait(30);QCOMPARE(controller.page()->images.size(),std::size_t(1));
@@ -402,7 +402,7 @@ private slots:
         QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(controller.page()->images.empty());
         QTRY_COMPARE_WITH_TIMEOUT(controller.page()->images.size(),std::size_t(1),5000);
         const auto& image=controller.page()->images.front();QCOMPARE(image.pixelWidth,16);QCOMPARE(image.pixelHeight,12);
-        QCOMPARE(canvas.tool(),QString("select"));QCOMPARE(canvas.selectedCount(),1);QCOMPARE(canvas.selectionHandles().size(),5);
+        QCOMPARE(canvas.tool(),QString("select"));QCOMPARE(canvas.selectedCount(),1);QCOMPARE(canvas.selectionHandles().size(),9);
         const auto center=(image.corners[0]+image.corners[2])*.5;QVERIFY(length(center-Point{70,90})<1e-8);
         const auto imported=importImageUrl(QUrl("data:image/png;base64,"+QString::fromLatin1(png.toBase64())),{},PageSize{});QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));QCOMPARE(imported.image.size(),bitmap.size());
         controller.undo();QVERIFY(controller.page()->images.empty());QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(controller.shutdown());
@@ -2837,6 +2837,124 @@ private slots:
         }
         bitmap.fill(Qt::red);controller.cacheImage(image.id,bitmap);canvas->update();QVERIFY(!window.grabWindow().isNull());QCOMPARE(destroyed.count(),1);
         window.hide();delete canvas;QVERIFY(controller.shutdown());
+    }
+    void imageSideHandlesResizeOnlyOneAxis(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();QImage bitmap(600,300,QImage::Format_ARGB32);bitmap.fill(Qt::cyan);
+        auto imported=encodeImage(bitmap,{105,148.5},controller.page()->size);QVERIFY(imported.error.isEmpty());
+        const double angle=.45;const auto image=std::get<ImageObject>(transformed(CanvasObject(imported.object),{105,148.5},{},1,1,angle));
+        controller.cacheImage(image.id,imported.image);controller.changeObjects({{{},CanvasObject(image)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1200);canvas.setHeight(900);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("select");canvas.selectText(QString::fromStdString(image.id));
+        QCOMPARE(canvas.selectionHandles().size(),9);
+        const auto send=[&](QEvent::Type type,QPointF point,Qt::KeyboardModifiers modifiers){QMouseEvent event(type,point,point,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,modifiers);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        for(const bool shift:{false,true})for(int edge=0;edge<4;++edge){
+            QPointF start;for(const auto& value:canvas.selectionHandles()){const auto h=value.toMap();if(h["type"]=="resizeEdge"&&h["index"].toInt()==edge)start={h["x"].toDouble(),h["y"].toDouble()};}
+            const auto delta=rotatePoint({edge==1?20.:edge==3?-20.:0,edge==2?15.:edge==0?-15.:0},{},angle)*(canvas.zoom()*96/25.4);
+            const auto target=start+QPointF(delta.x,delta.y);const auto modifiers=shift?Qt::ShiftModifier:Qt::NoModifier;send(QEvent::MouseButtonPress,start,modifiers);send(QEvent::MouseMove,target,modifiers);send(QEvent::MouseButtonRelease,target,modifiers);
+            const auto after=controller.page()->images.front();const auto oldW=length(image.corners[1]-image.corners[0]),oldH=length(image.corners[3]-image.corners[0]);
+            const auto newW=length(after.corners[1]-after.corners[0]),newH=length(after.corners[3]-after.corners[0]);
+            if(shift){
+                QVERIFY(std::abs(newW/newH-oldW/oldH)<1e-8);
+                QVERIFY(std::abs((edge%2?newW-oldW:newH-oldH)-(edge%2?20:15))<1e-8);
+                const int opposite=(edge+2)%4;const auto fixed=(image.corners[opposite]+image.corners[(opposite+1)%4])*.5;
+                const auto fixedAfter=(after.corners[opposite]+after.corners[(opposite+1)%4])*.5;QVERIFY(length(fixedAfter-fixed)<1e-8);
+            }else {QVERIFY(std::abs(newW-(oldW+(edge%2?20:0)))<1e-8);QVERIFY(std::abs(newH-(oldH+(edge%2?0:15)))<1e-8);}
+            controller.undo();QCOMPARE(controller.page()->images.front().corners,image.corners);
+        }QVERIFY(controller.shutdown());
+    }
+    void imageCropPreservesPixelsGeometryAndUndo(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();QImage bitmap(200,100,QImage::Format_ARGB32);bitmap.fill(Qt::yellow);
+        {QPainter painter(&bitmap);painter.fillRect(0,0,100,100,Qt::red);}
+        auto imported=encodeImage(bitmap,{105,148.5},controller.page()->size);const auto before=std::get<ImageObject>(transformed(CanvasObject(imported.object),{105,148.5},{},1,1,.4));
+        controller.cacheImage(before.id,bitmap);controller.changeObjects({{{},CanvasObject(before)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1200);canvas.setHeight(900);canvas.setController(&controller);canvas.restorePageView();canvas.selectText(QString::fromStdString(before.id));
+        canvas.beginImageCrop();QVERIFY(canvas.imageCropping());canvas.setImageCropRect({.25,.2,.5,.6});canvas.cancelImageCrop();QCOMPARE(controller.page()->images.front().corners,before.corners);
+        canvas.beginImageCrop();canvas.setImageCropRect({.25,.2,.5,.6});canvas.applyImageCrop();QVERIFY(!canvas.imageCropping());
+        const auto after=controller.page()->images.front();QCOMPARE(after.pixelWidth,100);QCOMPARE(after.pixelHeight,60);QCOMPARE(controller.image(after.id),bitmap.copy(50,20,100,60));
+        const auto expected=before.corners[0]+(before.corners[1]-before.corners[0])*.25+(before.corners[3]-before.corners[0])*.2;
+        QVERIFY(length(after.corners[0]-expected)<1e-8);QCOMPARE(canvas.selectedCount(),1);
+        controller.undo();QCOMPARE(controller.page()->images.front().id,before.id);QCOMPARE(controller.image(before.id),bitmap);
+        controller.redo();QCOMPARE(controller.page()->images.front().id,after.id);QCOMPARE(controller.image(after.id),bitmap.copy(50,20,100,60));
+        const auto path=directory.filePath("crop.board");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.dirty());const auto loaded=ProjectStore::load(path);QVERIFY(loaded);
+        const auto saved=loaded.project.pages.front().images.front();QCOMPARE(saved.pixelWidth,100);QCOMPARE(saved.corners,after.corners);QVERIFY(saved.cropSource.has_value());QCOMPARE(*saved.cropSource->png,*before.png);
+        auto invalid=loaded.project;invalid.pages.front().images.front().cropSource->width=0;QVERIFY(!ProjectStore::deserialize(ProjectStore::serialize(invalid)));
+        invalid=loaded.project;invalid.pages.front().images.front().cropSource->pixelWidth=201;QVERIFY(!ProjectStore::deserialize(ProjectStore::serialize(invalid)));
+        // Reopening a saved crop recovers original pixels and geometry, even after a transform.
+        const auto moved=std::get<ImageObject>(transformed(CanvasObject(saved),{105,148.5},{10,20},1.3,1.3,.2));
+        controller.changeObjects({{CanvasObject(after),CanvasObject(moved)}},CommandKind::TransformObject);canvas.selectText(QString::fromStdString(moved.id));
+        canvas.beginImageCrop();QCOMPARE(canvas.imageCropRect(),QRectF(.25,.2,.5,.6));QCOMPARE(controller.image(moved.id),bitmap);
+        canvas.cancelImageCrop();QCOMPARE(controller.image(moved.id),bitmap.copy(50,20,100,60));QCOMPARE(controller.page()->images.front().corners,moved.corners);
+        canvas.beginImageCrop();canvas.setImageCropRect({0,0,1,1});canvas.applyImageCrop();
+        const auto restored=controller.page()->images.front();QCOMPARE(restored.pixelWidth,200);QCOMPARE(restored.pixelHeight,100);QCOMPARE(controller.image(restored.id),bitmap);
+        const auto expectedFull=std::get<ImageObject>(transformed(CanvasObject(before),{105,148.5},{10,20},1.3,1.3,.2));
+        for(int i=0;i<4;++i)QVERIFY(length(restored.corners[i]-expectedFull.corners[i])<1e-8);
+        controller.undo();QCOMPARE(controller.page()->images.front().corners,moved.corners);QCOMPARE(controller.image(moved.id),bitmap.copy(50,20,100,60));QVERIFY(controller.shutdown());
+    }
+    void selectionAlignmentUsesPageViewportAndGroupBounds(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();QImage bitmap(200,100,QImage::Format_ARGB32);bitmap.fill(Qt::green);auto imported=encodeImage(bitmap,{40,50},controller.page()->size);
+        controller.cacheImage(imported.object.id,bitmap);controller.changeObjects({{{},CanvasObject(imported.object)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1200);canvas.setHeight(900);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("select");canvas.selectText(QString::fromStdString(imported.object.id));
+        canvas.alignSelection("right","page");QVERIFY(std::abs(bounds(CanvasObject(controller.page()->images.front())).right-controller.pageWidth())<1e-8);controller.undo();
+        canvas.alignSelection("hcenter","page");auto box=bounds(CanvasObject(controller.page()->images.front()));QVERIFY(std::abs((box.left+box.right)/2-controller.pageWidth()/2)<1e-8);controller.undo();
+        QVERIFY(controller.setPageSize("Infinito",210,297,false));const auto center=canvas.viewportCenter();canvas.alignSelection("hcenter","page");canvas.alignSelection("vcenter","page");
+        box=bounds(CanvasObject(controller.page()->images.front()));QVERIFY(std::abs((box.left+box.right)/2-center.x())<1e-8);QVERIFY(std::abs((box.top+box.bottom)/2-center.y())<1e-8);
+        controller.undo();controller.undo();controller.undo();
+        StrokeObject stroke;stroke.id=newId();stroke.samples={{{90,90},1},{{120,110},1}};controller.addStroke(stroke);
+        ShapeObject shape;shape.id=newId();shape.kind=ShapeKind::Circle;shape.center={150,80};shape.radiusX=shape.radiusY=5;controller.changeObjects({{{},CanvasObject(shape)}},CommandKind::AddObject);
+        const auto send=[&](QEvent::Type type,QPointF point){QMouseEvent event(type,point,point,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        send(QEvent::MouseButtonPress,canvas.screenPoint({1,1}));send(QEvent::MouseMove,canvas.screenPoint({209,296}));send(QEvent::MouseButtonRelease,canvas.screenPoint({209,296}));QCOMPARE(canvas.selectedCount(),3);
+        for(const auto* alignment:{"left","right","hcenter","top","bottom","vcenter"}){
+            canvas.alignSelection(alignment);const auto all=objects(*controller.page());const auto first=bounds(all.front());
+            const auto coordinate=[&](Bounds b){const QString key=alignment;return key=="left"?b.left:key=="right"?b.right:key=="hcenter"?(b.left+b.right)/2:key=="top"?b.top:key=="bottom"?b.bottom:(b.top+b.bottom)/2;};
+            for(const auto& object:all)QVERIFY(std::abs(coordinate(bounds(object))-coordinate(first))<1e-8);controller.undo();
+        }QVERIFY(controller.shutdown());
+    }
+    void imageAlignmentKeepsSelectionOutsideViewport(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(64,32,QImage::Format_ARGB32);bitmap.fill(Qt::green);auto imported=encodeImage(bitmap,{105,148.5},controller.page()->size);
+        controller.cacheImage(imported.object.id,imported.image);controller.changeObjects({{{},CanvasObject(imported.object)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(400);canvas.setHeight(300);canvas.setController(&controller);canvas.restorePageView();canvas.setZoom(4);canvas.setTool("select");canvas.selectText(QString::fromStdString(imported.object.id));
+        for(const auto* alignment:{"left","right","top","bottom"}){
+            canvas.alignSelection(alignment,"page");const auto box=bounds(CanvasObject(controller.page()->images.front()));
+            const QRectF screenBounds(canvas.screenPoint({box.left,box.top}),canvas.screenPoint({box.right,box.bottom}));
+            QVERIFY(!screenBounds.intersects(QRectF(0,0,canvas.width(),canvas.height())));
+            QCOMPARE(canvas.selectedCount(),1);QCOMPARE(canvas.selectionName(),QString("Imagem"));QCOMPARE(canvas.selectionHandles().size(),9);
+            controller.undo();QCOMPARE(canvas.selectedCount(),1);QCOMPARE(controller.page()->images.front().corners,imported.object.corners);
+            controller.redo();QCOMPARE(canvas.selectedCount(),1);QCOMPARE(canvas.selectionHandles().size(),9);
+            // An offscreen selection still accepts another alignment command.
+            canvas.alignSelection(alignment==QString("left")||alignment==QString("right")?"hcenter":"vcenter","page");
+            QCOMPARE(canvas.selectedCount(),1);
+            const auto centered=bounds(CanvasObject(controller.page()->images.front()));
+            QVERIFY(std::abs((centered.left+centered.right)/2-105)<1e-8);QVERIFY(std::abs((centered.top+centered.bottom)/2-148.5)<1e-8);
+            controller.undo();controller.undo();
+        }
+        QVERIFY(controller.shutdown());
+    }
+    void imageCropControlsPreviewAndCancel(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1400,950);QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        QImage bitmap(800,600,QImage::Format_ARGB32);bitmap.fill(QColor("#f0a060"));controller.importImageData(bitmap,{105,148.5});QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));canvas->setZoom(1);
+        auto* button=findVisualItem(window->contentItem(),"cropImageButton");QVERIFY(button);QVERIFY(button->isVisible());QVERIFY(QMetaObject::invokeMethod(button,"clicked"));QTRY_VERIFY(canvas->imageCropping());
+        auto* overlay=findVisualItem(window->contentItem(),"imageCropOverlay");QVERIFY(overlay);auto* handle=findVisualItem(overlay,"imageCropHandle_0");QVERIFY(handle);
+        const auto start=handle->mapToScene({12,12}).toPoint();QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(window,start+QPoint(60,50));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start+QPoint(60,50));
+        QVERIFY(canvas->imageCropRect().x()>0);QVERIFY(canvas->imageCropRect().y()>0);QTest::qWait(80);const auto preview=window->grabWindow();QVERIFY(!preview.isNull());QDir().mkpath("screenshots");QVERIFY(preview.save("screenshots/image-crop.png"));
+        auto* cancel=findVisualItem(window->contentItem(),"cancelImageCropButton");QVERIFY(cancel);QVERIFY(QMetaObject::invokeMethod(cancel,"clicked"));QTRY_VERIFY(!canvas->imageCropping());QCOMPARE(controller.page()->images.front().pixelWidth,800);
+        canvas->beginImageCrop();canvas->setImageCropRect({.25,.25,.5,.5});auto* apply=findVisualItem(window->contentItem(),"applyImageCropButton");QVERIFY(apply);QVERIFY(QMetaObject::invokeMethod(apply,"clicked"));
+        QTRY_VERIFY(!canvas->imageCropping());QCOMPARE(controller.page()->images.front().pixelWidth,400);QCOMPARE(controller.page()->images.front().pixelHeight,300);
+        QCOMPARE(apply->property("iconName").toString(),QString("check"));
+        const auto originalWidth=canvas->selectionFrame().width()*2;
+        canvas->beginImageCrop();QCOMPARE(canvas->imageCropRect(),QRectF(.25,.25,.5,.5));QVERIFY(std::abs(canvas->selectionFrame().width()-originalWidth)<1e-8);
+        canvas->setImageCropRect({.125,.125,.75,.75});
+        const auto outside=canvas->mapToScene(canvas->screenPoint({5,80})).toPoint();QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,outside);
+        QTRY_VERIFY(!canvas->imageCropping());QCOMPARE(controller.page()->images.front().pixelWidth,600);
+        controller.undo();canvas->selectText(QString::fromStdString(controller.page()->images.front().id));
+        StrokeObject stroke;stroke.id=newId();stroke.samples={{{40,70},1},{{50,75},1}};controller.addStroke(stroke);
+        const auto first=canvas->mapToScene(canvas->screenPoint({20,40})).toPoint(),last=canvas->mapToScene(canvas->screenPoint({180,220})).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,first);QTest::mouseMove(window,last);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,last);QTRY_COMPARE(canvas->selectedCount(),2);
+        auto* bar=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(bar);auto* align=findVisualItem(bar,"alignSelection_left");QVERIFY(align);QVERIFY(align->isVisible());QVERIFY(QMetaObject::invokeMethod(align,"clicked"));
+        QCOMPARE(align->property("iconName").toString(),QString("alignLeft"));
+        QVERIFY(std::abs(bounds(CanvasObject(controller.page()->images.front())).left-bounds(CanvasObject(controller.page()->strokes.front())).left)<1e-8);
+        QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
     void imageResizeHandleFollowsRapidPointerMoves(){
         for(const auto angle:{0.,.6})for(const auto zoom:{.5,1.8}){

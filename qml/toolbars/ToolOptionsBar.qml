@@ -86,7 +86,11 @@ Rectangle {
             C.ActionButton { implicitHeight: 32; Layout.maximumHeight: 32; visible: root.tool==="compass"; text: "Traçar círculo"; onClicked: root.canvas.drawCompassCircle() }
             C.ActionButton { implicitHeight: 32; Layout.maximumHeight: 32; visible: root.geometry || root.tool==="protractor"; text: "Centralizar"; onClicked: root.canvas.centerGeometryTools() }
             C.ActionButton { implicitHeight: 32; Layout.maximumHeight: 32; visible: root.geometry || root.tool==="protractor"; text: "Ocultar"; onClicked: {if(root.tool==="protractor")root.canvas.protractorVisible=false;else if(root.tool==="compass")root.canvas.compassVisible=false;else root.canvas.rulerVisible=false;root.canvas.tool="pen"} }
-            Text { visible: root.tool==="select" && !root.textContext; text: "Arraste para selecionar · Shift para adicionar · da direita para a esquerda inclui contato parcial"; color: Theme.secondary; font.pixelSize: Theme.caption }
+            C.SelectionAlignmentControls { visible: root.tool==="select" && !root.canvas.imageCropping && (root.canvas.selectedCount>1 || root.canvas.selectionName==="Imagem"); canvas: root.canvas; showReference: true }
+            C.ActionButton { objectName: "cropImageButton"; iconName: "crop"; visible: root.tool==="select" && root.canvas.selectionName==="Imagem" && !root.canvas.imageCropping; text: "Cortar imagem"; implicitHeight: 32; onClicked: root.canvas.beginImageCrop() }
+            C.ActionButton { objectName: "applyImageCropButton"; iconName: "check"; visible: root.canvas.imageCropping; text: "Aplicar recorte"; implicitHeight: 32; onClicked: root.canvas.applyImageCrop() }
+            C.ActionButton { objectName: "cancelImageCropButton"; iconName: "close"; visible: root.canvas.imageCropping; text: "Cancelar"; implicitHeight: 32; onClicked: root.canvas.cancelImageCrop() }
+            Text { visible: root.tool==="select" && !root.textContext && !root.canvas.selectedCount; text: "Arraste para selecionar · Shift para adicionar · da direita para a esquerda inclui contato parcial"; color: Theme.secondary; font.pixelSize: Theme.caption }
             Text { visible: root.tool==="hand"; text: "Arraste para mover o quadro"; color: Theme.secondary; font.pixelSize: Theme.caption }
             C.TextFormatControls {
                 id: textControls

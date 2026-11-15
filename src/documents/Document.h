@@ -79,11 +79,17 @@ struct ShapeObject {
     std::vector<ErasedRegion> erasedRegions;
     std::optional<EraseMask> eraseMask;
 };
+struct ImageCropSource {
+    std::shared_ptr<const std::vector<std::uint8_t>> png;
+    int pixelWidth=0,pixelHeight=0;
+    double left=0,top=0,width=1,height=1; // normalized bounds in the original image
+};
 struct ImageObject {
     std::string id;
     std::vector<Point> corners;
     std::shared_ptr<const std::vector<std::uint8_t>> png = std::make_shared<const std::vector<std::uint8_t>>();
     int pixelWidth=0,pixelHeight=0;
+    std::optional<ImageCropSource> cropSource;
     bool inkFill=false; // translucent region fill; does not shield ink from the eraser
     ObjectProperties properties{};
     std::vector<ErasedRegion> erasedRegions;
