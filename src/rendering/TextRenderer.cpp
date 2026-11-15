@@ -72,6 +72,10 @@ std::unique_ptr<QTextDocument> plainDocument(const TextObject& t,const QColor& b
         cursor.setPosition(span.start);cursor.setPosition(span.start+span.length,QTextCursor::KeepAnchor);
         cursor.mergeCharFormat(codeFormat(span.token,darkCode(t,background)));
     }
+    const auto fences=codeFenceRanges(QString::fromStdString(t.source));
+    for(auto fence=fences.rbegin();fence!=fences.rend();++fence){
+        cursor.setPosition(fence->start);cursor.setPosition(fence->start+fence->length,QTextCursor::KeepAnchor);cursor.removeSelectedText();
+    }
     doc->setTextWidth(t.boxWidthMm>0?std::max(5.,t.boxWidthMm*baseScale):80*baseScale);
     if(t.boxWidthMm<=0)doc->setTextWidth(doc->idealWidth());
     return doc;
@@ -174,7 +178,18 @@ Layout layout(const TextObject& t,const QColor& background={}){
         std::size_t position=QString::fromStdString(t.source.substr(0,byteStart)).size();
         for(const auto& word:pieces){if(word.contains('\n')){auto parts=word.split('\n');for(int i=0;i<parts.size();++i){if(!parts[i].isEmpty())styledWord(parts[i],position);position+=parts[i].size();if(i+1<parts.size()){newline();++position;}}}else if(!word.isEmpty()){styledWord(word,position);position+=word.size();}}
     };
-    for(const auto& m:t.math){plain(t.source.substr(start,m.start-start),start);const auto style=styleAt(QString::fromStdString(t.source.substr(0,m.start+(m.display?2:1))).size());add({},&m,t.bold,t.italic,std::get<2>(style));start=m.start+m.length;}plain(t.source.substr(start),start);
+    const auto source=QString::fromStdString(t.source);
+    std::vector<std::pair<std::size_t,std::size_t>> fences;
+    for(const auto& fence:codeFenceRanges(source))fences.emplace_back(source.left(fence.start).toUtf8().size(),source.left(fence.start+fence.length).toUtf8().size());
+    const auto visiblePlain=[&](std::size_t first,std::size_t end){
+        for(const auto& fence:fences){
+            if(fence.second<=first)continue;if(fence.first>=end)break;
+            if(fence.first>first)plain(t.source.substr(first,fence.first-first),first);
+            first=std::min(end,fence.second);
+        }
+        if(first<end)plain(t.source.substr(first,end-first),first);
+    };
+    for(const auto& m:t.math){visiblePlain(start,m.start);const auto style=styleAt(QString::fromStdString(t.source.substr(0,m.start+(m.display?2:1))).size());add({},&m,t.bold,t.italic,std::get<2>(style));start=m.start+m.length;}visiblePlain(start,t.source.size());
     finishLine();
     out.width=std::max(1.,std::max(out.width,x));out.height=std::max(lineHeight,y+h);
     if(t.boxWidthMm>0)out.width=std::max(out.width,t.boxWidthMm*baseScale-4);

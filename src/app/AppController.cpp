@@ -101,10 +101,10 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
 #endif
     connect(&imageWatcher_,&QFutureWatcher<std::vector<ImportedImage>>::finished,this,[this]{
         imageImportPending_=false;const auto imported=imageWatcher_.result();if(importProjectId_!=QString::fromStdString(project_.id)||!page()||importPageId_!=QString::fromStdString(page()->id)){emit changed();return;}
-        std::vector<ObjectChange> changes;QStringList errors;auto z=nextZIndex();
+        std::vector<ObjectChange> changes;QStringList errors,ids;auto z=nextZIndex();
         for(const auto& item:imported){if(!item.error.isEmpty()){errors.append(item.error);continue;}
-            auto object=item.object;object.properties.zIndex=z++;images_.insert(QString::fromStdString(object.id),item.image);changes.push_back({{},CanvasObject(std::move(object))});}
-        if(!changes.empty()){history().apply(current(),std::move(changes),CommandKind::AddObject);mutate();}
+            auto object=item.object;object.properties.zIndex=z++;ids.append(QString::fromStdString(object.id));images_.insert(ids.back(),item.image);changes.push_back({{},CanvasObject(std::move(object))});}
+        if(!changes.empty()){history().apply(current(),std::move(changes),CommandKind::AddObject);mutate();emit imagesImported(ids);}
         if(!errors.isEmpty()){status_=errors.join(" · ");emit changed();}else if(imported.empty())emit changed();
     });
     connect(&pageImagesWatcher_,&QFutureWatcher<PageImages>::finished,this,[this]{

@@ -48,6 +48,7 @@
 #include <dwmapi.h>
 #endif
 #include <memory>
+#include <functional>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -132,6 +133,24 @@ protected:
 private:
     std::map<std::pair<double,double>,QSGTexture*> previous_;
 };
+class BrowserTestServer : public QTcpServer {
+public:
+    std::function<void(QTcpSocket*,const QByteArray&)> handle;
+    BrowserTestServer(){
+        connect(this,&QTcpServer::newConnection,this,[this]{while(hasPendingConnections()){
+            auto* socket=nextPendingConnection();connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
+            connect(socket,&QTcpSocket::readyRead,socket,[this,socket]{
+                if(socket->property("handled").toBool())return;
+                const auto request=socket->property("request").toByteArray()+socket->readAll();socket->setProperty("request",request);
+                if(!request.contains("\r\n\r\n"))return;socket->setProperty("handled",true);if(handle)handle(socket,request);
+            });
+        }});
+    }
+    QString url(const QString& path) const {return QString("http://127.0.0.1:%1%2").arg(serverPort()).arg(path);}
+    static void reply(QTcpSocket* socket,const QByteArray& body,const QByteArray& status="200 OK",const QByteArray& headers={}){
+        socket->write("HTTP/1.1 "+status+"\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "+QByteArray::number(body.size())+"\r\nConnection: close\r\n"+headers+"\r\n"+body);socket->disconnectFromHost();
+    }
+};
 class DesktopTests : public QObject {
     Q_OBJECT
 private slots:
@@ -155,6 +174,7 @@ private slots:
         auto* browser=window->findChild<SystemBrowser*>("systemBrowser");QVERIFY(browser);
         browser->navigate("http://127.0.0.1:1"); // No external browsing in UI tests.
         QTRY_VERIFY(canvas->width()<initialWidth-300);QCOMPARE(qRound(canvas->width()+loader->width()+6),qRound(initialWidth));
+        QTRY_COMPARE(qRound(loader->width()),qRound(std::clamp(initialWidth/3.,300.,std::max(300.,initialWidth-320.))));
         auto* divider=findVisualItem(window->contentItem(),"browserDivider");QVERIFY(divider);const auto previous=loader->width();
         const auto start=divider->mapToScene({3,divider->height()/2}).toPoint();
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(window,start-QPoint(70,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start-QPoint(70,0));
@@ -218,6 +238,57 @@ private slots:
         browser->navigate(first);QTRY_COMPARE_WITH_TIMEOUT(browser->title(),QString("First local page"),10000);
         QTRY_VERIFY(!browser->loading());QVERIFY(browser->error().isEmpty());
         delete browser;
+    }
+    void systemBrowserHandlesSearchRedirectsAndHttpPages(){
+#ifndef Q_OS_WIN
+        QSKIP("Windows WebView2 navigation regression.");
+#else
+        if(QGuiApplication::platformName()!="windows")QSKIP("Requires Windows.");
+        BrowserTestServer server;QVERIFY(server.listen(QHostAddress::LocalHost));int popups=0,challenges=0;
+        server.handle=[&](QTcpSocket* socket,const QByteArray& request){
+            if(request.startsWith("GET /search "))BrowserTestServer::reply(socket,R"(<title>Search</title><a id="result" href="/redirect" target="_blank">Compiler</a><script>setTimeout(()=>document.getElementById('result').click(),100)</script>)");
+            else if(request.startsWith("GET /redirect ")){++popups;BrowserTestServer::reply(socket,{},"302 Found","Location: /challenge\r\n");}
+            else if(request.startsWith("GET /challenge ")){++challenges;BrowserTestServer::reply(socket,"<title>Verification</title><script>setTimeout(()=>location.replace('/done'),250)</script>","403 Forbidden");}
+            else if(request.startsWith("GET /notfound "))BrowserTestServer::reply(socket,"<title>Site not found page</title><body>Site content</body>","404 Not Found");
+            else if(request.startsWith("GET /interrupt "))BrowserTestServer::reply(socket,"<title>Interrupted by site</title><img src='/slow'><script>setTimeout(()=>window.stop(),100)</script>");
+            else if(request.startsWith("GET /slow ")||request.startsWith("GET /hang "))return;
+            else BrowserTestServer::reply(socket,"<title>Destination</title><input placeholder='Ready'>");
+        };
+        QQuickWindow window;window.resize(900,600);auto* browser=new SystemBrowser(window.contentItem());browser->setWidth(900);browser->setHeight(600);
+        bool sawError=false;connect(browser,&SystemBrowser::changed,browser,[&]{sawError|=!browser->error().isEmpty();});
+        browser->navigate(server.url("/search"));window.show();QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(browser->title(),QString("Destination"),20000);QTRY_VERIFY(!browser->loading());QVERIFY(!sawError);QCOMPARE(popups,1);QCOMPARE(challenges,1);
+        browser->navigate(server.url("/notfound"));QTRY_COMPARE(browser->title(),QString("Site not found page"));QTRY_VERIFY(!browser->loading());QVERIFY(!sawError);
+        browser->navigate(server.url("/interrupt"));QTRY_COMPARE(browser->title(),QString("Interrupted by site"));QTRY_VERIFY(!browser->loading());QVERIFY(!sawError);
+        browser->navigate(server.url("/hang"));QTRY_VERIFY(browser->loading());browser->navigate(server.url("/done"));
+        QTRY_COMPARE(browser->title(),QString("Destination"));QTRY_VERIFY(!browser->loading());QTest::qWait(500);QVERIFY(!sawError);
+#endif
+    }
+    void systemBrowserRetriesGetButNotPostAndHonorsStop(){
+#ifndef Q_OS_WIN
+        QSKIP("Windows WebView2 navigation regression.");
+#else
+        if(QGuiApplication::platformName()!="windows")QSKIP("Requires Windows.");
+        BrowserTestServer server;QVERIFY(server.listen(QHostAddress::LocalHost));const auto port=server.serverPort();const auto target=server.url("/done");server.close();
+        int completed=0,posts=0;bool listenSucceeded=false;
+        server.handle=[&](QTcpSocket* socket,const QByteArray& request){
+            if(request.startsWith("GET /submit "))BrowserTestServer::reply(socket,"<title>Form</title><form method='POST' action='/post'><input name='x' value='1'></form><script>setTimeout(()=>document.forms[0].submit(),100)</script>");
+            else if(request.startsWith("POST /post ")){++posts;socket->abort();}
+            else {++completed;BrowserTestServer::reply(socket,"<title>Recovered</title>");}
+        };
+        QQuickWindow window;window.resize(900,600);auto* browser=new SystemBrowser(window.contentItem());browser->setWidth(900);browser->setHeight(600);
+        // Initialize the engine on a working local document first.
+        QVERIFY(server.listen(QHostAddress::LocalHost,port));browser->navigate(target);window.show();QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_COMPARE_WITH_TIMEOUT(browser->title(),QString("Recovered"),15000);QTRY_VERIFY(!browser->loading());server.close();
+        bool sawError=false;connect(browser,&SystemBrowser::changed,browser,[&]{sawError|=!browser->error().isEmpty();});
+        browser->navigate(target+"?retry=1");QTimer::singleShot(150,&server,[&]{listenSucceeded=server.listen(QHostAddress::LocalHost,port);});
+        QTRY_VERIFY_WITH_TIMEOUT(browser->url().query()=="retry=1"&&!browser->loading(),10000);QVERIFY(listenSucceeded);QVERIFY(!sawError);QVERIFY(browser->error().isEmpty());QVERIFY(completed>=2);
+        browser->navigate(server.url("/submit"));QTRY_VERIFY_WITH_TIMEOUT(!browser->error().isEmpty(),10000);QVERIFY(posts>=1);
+        const auto posted=posts;QTest::qWait(700);QCOMPARE(posts,posted); // Chromium can retry internally; the host must not add a new navigation.
+        browser->navigate(target);QTRY_COMPARE(browser->title(),QString("Recovered"));QTRY_VERIFY(!browser->loading());QVERIFY(browser->error().isEmpty());
+        server.close();browser->navigate(target+"?stop=1");QTest::qWait(100);browser->stop();QVERIFY(!browser->loading());
+        const auto before=completed;QVERIFY(server.listen(QHostAddress::LocalHost,port));QTest::qWait(800);QCOMPARE(completed,before);QVERIFY(!browser->loading());
+#endif
     }
     void systemBrowserAcceptsNativeKeyboardInput(){
 #ifndef Q_OS_WIN
@@ -306,6 +377,7 @@ private slots:
         QDragEnterEvent enter(position.toPoint(),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&enter);QVERIFY(enter.isAccepted());
         QDropEvent drop(position,Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&drop);QVERIFY(drop.isAccepted());
         QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));QCOMPARE(controller.page()->images.front().pixelWidth,24);
+        QCOMPARE(canvas->tool(),QString("select"));QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionName(),QString("Imagem"));QCOMPARE(canvas->selectionHandles().size(),5);
         const auto& corners=controller.page()->images.front().corners;QVERIFY(length((corners[0]+corners[2])*.5-Point{50,120})<1e-8);
         // A drop in the browser's area must never be imported by the canvas.
         QDropEvent outside(QPointF(800,300),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(&window,&outside);QTest::qWait(30);QCOMPARE(controller.page()->images.size(),std::size_t(1));
@@ -330,6 +402,7 @@ private slots:
         QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(controller.page()->images.empty());
         QTRY_COMPARE_WITH_TIMEOUT(controller.page()->images.size(),std::size_t(1),5000);
         const auto& image=controller.page()->images.front();QCOMPARE(image.pixelWidth,16);QCOMPARE(image.pixelHeight,12);
+        QCOMPARE(canvas.tool(),QString("select"));QCOMPARE(canvas.selectedCount(),1);QCOMPARE(canvas.selectionHandles().size(),5);
         const auto center=(image.corners[0]+image.corners[2])*.5;QVERIFY(length(center-Point{70,90})<1e-8);
         const auto imported=importImageUrl(QUrl("data:image/png;base64,"+QString::fromLatin1(png.toBase64())),{},PageSize{});QVERIFY2(imported.error.isEmpty(),qPrintable(imported.error));QCOMPARE(imported.image.size(),bitmap.size());
         controller.undo();QVERIFY(controller.page()->images.empty());QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(controller.shutdown());
@@ -1086,6 +1159,35 @@ private slots:
         controller.upsertText({},QPointF(20,20),{{"source",QString::fromStdString(text.source)},{"latexEnabled",true},{"color","#ffffff"}});QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
         const auto path=directory.filePath("code.board");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.dirty());
         const auto loaded=ProjectStore::load(path);QVERIFY(loaded);QCOMPARE(loaded.project.pages.front().texts.front().source,text.source);QVERIFY(hasColors(textBitmap(loaded.project.pages.front().texts.front(),8)));QVERIFY(controller.shutdown());
+    }
+    void fencedCodeDelimitersAreHiddenAfterEditing(){
+        TextObject text;text.source="```java\nreturn 42;\n```";text.fontFamily=latexTextFont().toStdString();text.style.rgba=0xffffffff;text.boxWidthMm=100;text.latexEnabled=true;
+        const auto rendered=textBitmap(text,8);const auto natural=textNaturalSize(text);
+        auto alternate=text;alternate.source="````JAVA\nreturn 42;\n````\n";
+        QCOMPARE(textBitmap(alternate,8),rendered);QCOMPARE(textNaturalSize(alternate),natural);
+        QTextDocument singleLine;singleLine.setDocumentMargin(2);singleLine.setDefaultFont(documentFont(QFontDatabase::systemFont(QFontDatabase::FixedFont).family(),std::lround(text.fontSizePt*96/72)));
+        singleLine.setPlainText("return 42;");singleLine.setTextWidth(text.boxWidthMm*96/25.4);
+        QVERIFY(std::abs(natural.height()*96/25.4-singleLine.size().height())<1.);
+        QImage vector(rendered.size(),QImage::Format_ARGB32_Premultiplied);vector.fill(Qt::transparent);
+        QImage alternateVector(vector.size(),vector.format());alternateVector.fill(Qt::transparent);
+        {QPainter painter(&vector);painter.scale(8,8);QVERIFY(paintVectorText(painter,text).isEmpty());}
+        {QPainter painter(&alternateVector);painter.scale(8,8);QVERIFY(paintVectorText(painter,alternate).isEmpty());}QCOMPARE(vector,alternateVector);
+        // Original UTF-8/UTF-16 positions still address formulas and formatting.
+        text.source="Olá\n```java\nreturn 42;\n```\nFim $x^2$";
+        const auto source=QString::fromStdString(text.source);text.formats={{std::size_t(source.indexOf("Fim")),3,true,false,0xff0000ff}};
+        const auto mixed=prepareText(text);QVERIFY2(mixed.error.isEmpty(),qPrintable(mixed.error));QCOMPARE(mixed.object.math.size(),std::size_t(1));
+        alternate=text;alternate.source="Olá\n````JAVA\nreturn 42;\n````\nFim $x^2$";
+        alternate.formats[0].start=QString::fromStdString(alternate.source).indexOf("Fim");
+        const auto alternateMixed=prepareText(alternate);QVERIFY2(alternateMixed.error.isEmpty(),qPrintable(alternateMixed.error));
+        QCOMPARE(textBitmap(mixed.object,8),textBitmap(alternateMixed.object,8));QCOMPARE(mixed.geometry.size(),alternateMixed.geometry.size());
+        for(std::size_t i=0;i<mixed.geometry.size();++i){QCOMPARE(mixed.geometry[i].x,alternateMixed.geometry[i].x);QCOMPARE(mixed.geometry[i].y,alternateMixed.geometry[i].y);}
+        QCOMPARE(mixed.object.source,text.source);QCOMPARE(mixed.object.formats,text.formats);
+        // The editor always loads the original fences, including the language.
+        QQmlEngine engine;QQmlComponent component(&engine);component.setData("import QtQuick\nTextEdit { property bool latexEnabled: false }",QUrl());
+        std::unique_ptr<QObject> editor(component.create());QVERIFY(editor);editor->setProperty("text",source);
+        auto* wrapper=qobject_cast<QQuickTextDocument*>(editor->property("textDocument").value<QObject*>());QVERIFY(wrapper);restoreTextFormats(wrapper,{});
+        QCOMPARE(wrapper->textDocument()->toPlainText(),source);QVERIFY(wrapper->textDocument()->toPlainText().contains("```java"));
+        auto empty=text;empty.source="```java\n```\nFim";empty.formats.clear();auto plain=empty;plain.source="Fim";QCOMPARE(textBitmap(empty,8),textBitmap(plain,8));
     }
     void inlineMathUsesTextBaseline(){
         TextObject text;text.source="N $\\mathbb{N}$?";text.fontFamily=latexTextFont().toStdString();text.fontSizePt=18;text.boxWidthMm=100;text.style.rgba=0xffffffff;
@@ -2736,6 +2838,43 @@ private slots:
         bitmap.fill(Qt::red);controller.cacheImage(image.id,bitmap);canvas->update();QVERIFY(!window.grabWindow().isNull());QCOMPARE(destroyed.count(),1);
         window.hide();delete canvas;QVERIFY(controller.shutdown());
     }
+    void imageResizeHandleFollowsRapidPointerMoves(){
+        for(const auto angle:{0.,.6})for(const auto zoom:{.5,1.8}){
+            QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+            QImage bitmap(600,200,QImage::Format_ARGB32);bitmap.fill(Qt::cyan);auto imported=encodeImage(bitmap,{105,148.5},controller.page()->size);QVERIFY(imported.error.isEmpty());
+            const auto image=std::get<ImageObject>(transformed(CanvasObject(imported.object),{105,148.5},{},1,1,angle));
+            controller.cacheImage(image.id,imported.image);controller.changeObjects({{{},CanvasObject(image)}},CommandKind::AddObject);
+            InspectableCanvas canvas;canvas.setWidth(1200);canvas.setHeight(900);canvas.setController(&controller);canvas.restorePageView();canvas.setZoom(zoom);canvas.setTool("select");
+            const auto send=[&](QEvent::Type type,QPointF position,Qt::KeyboardModifiers modifiers=Qt::NoModifier){
+                QMouseEvent event(type,position,position,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,modifiers);
+                if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);
+            };
+            const auto center=canvas.screenPoint({105,148.5});send(QEvent::MouseButtonPress,center);send(QEvent::MouseButtonRelease,center);QCOMPARE(canvas.selectedCount(),1);
+            const auto handle=[&](int corner){for(const auto& value:canvas.selectionHandles()){const auto h=value.toMap();if(h["type"]=="resize"&&h["index"].toInt()==corner)return QPointF(h["x"].toDouble(),h["y"].toDouble());}return QPointF{};};
+            for(int corner=0;corner<4;++corner){
+                const auto fixed=image.corners[corner],moving=image.corners[(corner+2)%4];
+                const double signX=corner==0||corner==3?1:-1,signY=corner==0||corner==1?1:-1;
+                send(QEvent::MouseButtonPress,handle(corner));
+                for(int move=0;move<12;++move){
+                    const auto point=moving+rotatePoint({signX*(20+move%3*15),signY*(2+move%4*2)},{},angle);
+                    const auto target=canvas.screenPoint({point.x,point.y});send(QEvent::MouseMove,target);
+                    QVERIFY2(QLineF(handle(corner),target).length()<1e-6,"The dragged image corner must follow both pointer coordinates.");
+                }
+                // Release may be the only event containing the final position.
+                const auto point=moving+rotatePoint({signX*80,signY*3},{},angle);const auto target=canvas.screenPoint({point.x,point.y});
+                send(QEvent::MouseButtonRelease,target);QVERIFY(QLineF(handle(corner),target).length()<1e-6);
+                const auto resized=controller.page()->images.front();QVERIFY(length(resized.corners[corner]-fixed)<1e-8);
+                QVERIFY(length(resized.corners[(corner+2)%4]-point)<1e-8);
+                controller.undo();QCOMPARE(controller.page()->images.front().corners,image.corners);controller.redo();QCOMPARE(controller.page()->images.front().corners,resized.corners);controller.undo();
+            }
+            const auto start=handle(0);const auto target=start+QPointF(120,20);send(QEvent::MouseButtonPress,start);send(QEvent::MouseMove,target);
+            QKeyEvent press(QEvent::KeyPress,Qt::Key_Shift,Qt::ShiftModifier);canvas.keyPressEvent(&press);
+            const auto ratio=length(image.corners[1]-image.corners[0])/length(image.corners[3]-image.corners[0]);
+            QVERIFY(std::abs(canvas.selectionFrame().width()/canvas.selectionFrame().height()-ratio)<1e-8);
+            QKeyEvent release(QEvent::KeyRelease,Qt::Key_Shift,Qt::NoModifier);canvas.keyReleaseEvent(&release);
+            QVERIFY(QLineF(handle(0),target).length()<1e-6);send(QEvent::MouseButtonRelease,target);QVERIFY(controller.shutdown());
+        }
+    }
     void textResizeFromEveryCornerKeepsOppositeCornerFixed(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
         TextObject text;text.id=newId();text.source="A sentence long enough to reflow when resizing the text box from any corner.";text.boxWidthMm=80;text.boxHeightMm=25;text.corners={{50,80},{130,80},{130,105},{50,105}};
@@ -2773,6 +2912,7 @@ private slots:
         QDragEnterEvent enter(position,Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(window,&enter);QVERIFY(enter.isAccepted());
         QDropEvent drop(position,Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QCoreApplication::sendEvent(window,&drop);QVERIFY(drop.isAccepted());
         QTRY_COMPARE(controller.page()->images.size(),std::size_t(2));
+        QCOMPARE(canvas->tool(),QString("select"));QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionName(),QString("Imagem"));
         controller.undo();QCOMPARE(controller.page()->images.size(),std::size_t(1));controller.redo();QCOMPARE(controller.page()->images.size(),std::size_t(2));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
@@ -2780,7 +2920,9 @@ private slots:
         QTemporaryDir directory;AppController controller(nullptr,directory.filePath("data"));controller.newDefault();controller.addPage();
         QImage image(64,48,QImage::Format_RGB32);image.fill(QColor("#397ce0"));QVariantList urls;
         for(const auto& suffix:QStringList{"png","jpg","bmp"}){const auto path=directory.filePath("image."+suffix);QVERIFY(image.save(path));urls.append(QUrl::fromLocalFile(path));}
+        InspectableCanvas canvas;canvas.setController(&controller);canvas.setTool("pen");
         controller.importImages(urls,{50,60});QTRY_COMPARE(controller.page()->images.size(),std::size_t(3));
+        QCOMPARE(canvas.tool(),QString("select"));QCOMPARE(canvas.selectedCount(),3);QCOMPARE(canvas.selectionHandles().size(),5);
         controller.undo();QVERIFY(controller.page()->images.empty());controller.redo();QCOMPARE(controller.page()->images.size(),std::size_t(3));
         controller.selectPage(0);QVERIFY(controller.page()->images.empty());controller.selectPage(1);
         auto* mime=new QMimeData;mime->setUrls({urls[0].toUrl(),urls[1].toUrl()});QGuiApplication::clipboard()->setMimeData(mime);

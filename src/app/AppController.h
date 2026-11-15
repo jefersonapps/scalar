@@ -245,6 +245,7 @@ signals:
     void sessionLatexEnabledChanged();
     void sessionCompassMarkCenterChanged();
     void textCommitted(const QString& id);
+    void imagesImported(const QStringList& ids);
     void pagesChanged();
     void pageChanged();
     void pdfImportRequested();

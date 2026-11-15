@@ -76,6 +76,22 @@ std::vector<CodeSpan> codeSpans(const QString& source){
         for(auto span:result.spans){span.start+=offset;spans.push_back(span);}offset+=line.size()+1;
     }return spans;
 }
+std::vector<CodeSpan> codeFenceRanges(const QString& source){
+    std::vector<CodeSpan> ranges;
+    for(auto span:codeSpans(source)){
+        if(span.token!=CodeToken::Fence)continue;
+        const auto end=span.start+span.length;
+        // Remove the paragraph separator too. A final closing fence consumes
+        // the preceding separator, so it does not leave an empty last line.
+        if(end==source.size()||(end+1==source.size()&&source[end]=='\n')){
+            if(span.start>0&&source[span.start-1]=='\n'){--span.start;++span.length;}
+            if(end<source.size())++span.length;
+        }else if(end<source.size()&&source[end]=='\n')++span.length;
+        if(!ranges.empty()&&span.start<=ranges.back().start+ranges.back().length){
+            auto& previous=ranges.back();previous.length=std::max(previous.start+previous.length,span.start+span.length)-previous.start;
+        }else ranges.push_back(span);
+    }return ranges;
+}
 QTextCharFormat codeFormat(CodeToken token,bool dark){
     QTextCharFormat format;format.setFontFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});
     format.setFontStyleHint(QFont::Monospace);format.setFontFixedPitch(true);format.setFontItalic(false);

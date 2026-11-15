@@ -14,7 +14,7 @@ Item {
     property bool overlaysOpen: false
     property bool browserOpen: false
     property bool browserCreated: false
-    property real browserPreferredWidth: 460
+    property real browserPreferredWidth: width/3
     readonly property real browserWidth: browserOpen ? Math.min(Math.max(300,browserPreferredWidth),Math.max(300,width-320)) : 0
     readonly property bool browserFocused: browserOpen && browserLoader.item && browserLoader.item.browserFocused
     function popupOverlapsBrowser(popup) {

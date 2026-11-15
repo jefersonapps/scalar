@@ -1,10 +1,12 @@
 # Navegador lateral e desempenho da escrita
 
-O ícone de planeta na barra superior abre um painel à direita. A divisória entre o quadro e o painel pode ser arrastada para ajustar a largura. Fechar e reabrir o painel preserva a página e seu histórico durante a sessão do editor. A barra de endereço aceita URLs e pesquisas; os botões permitem voltar, avançar, recarregar e abrir a página no navegador padrão.
+O ícone de planeta na barra superior abre um painel à direita, ocupando inicialmente cerca de um terço da largura da janela. A divisória entre o quadro e o painel pode ser arrastada para ajustar a largura. Fechar e reabrir o painel preserva a página e seu histórico durante a sessão do editor. A barra de endereço aceita URLs e pesquisas; os botões permitem voltar, avançar, recarregar e abrir a página no navegador padrão.
 
 ## Runtime do sistema
 
 No Windows, o painel usa o **Microsoft Edge WebView2 Evergreen Runtime** instalado no computador. O Scalar liga apenas o pequeno loader estático do SDK; não inclui Chromium, Qt WebEngine, um runtime fixo do Edge nem um instalador de navegador. O runtime recebe suas atualizações pelo sistema. Quando ele não está disponível, o painel explica a situação e oferece abrir a página no navegador padrão. Não há instalação automática.
+
+No Windows, o painel ignora resultados de navegações já substituídas e mantém visíveis as páginas de verificação e de erro HTTP fornecidas pelo próprio site. Falhas temporárias de rede em requisições GET recebem uma nova tentativa automática, limitada a uma por navegação. Parar ou navegar para outro endereço cancela a tentativa pendente. O Scalar não repete envios POST.
 
 Na primeira configuração Windows, o CMake baixa do NuGet o SDK `Microsoft.Web.WebView2` 1.0.2903.40, com SHA-256 fixado. Esse SDK serve à compilação; o diretório do SDK não é instalado nem distribuído com o app. Para compilar sem acesso à rede, extraia esse pacote e configure `-DSCALAR_WEBVIEW2_SDK=<diretório extraído>`.
 
@@ -25,6 +27,8 @@ O script `scripts/package-appimage.sh` inclui WebKitGTK e seus processos auxilia
 ## Arrastar imagens
 
 As imagens são inseridas na posição onde são soltas e podem ser desfeitas normalmente. Quando o navegador fornece os pixels no arraste, o Scalar os incorpora diretamente, sem baixar o endereço novamente. Quando fornece HTML/URL, o Scalar prioriza o `src` da imagem sobre o link que a envolve e baixa HTTP/HTTPS em uma tarefa de fundo. URLs `data:image/` também são aceitas.
+
+Ao terminar a importação, a ferramenta Seleção é ativada e as imagens inseridas ficam selecionadas, com alças para redimensionar e girar. Para uma imagem selecionada, o redimensionamento é livre nos dois eixos; segure Shift para manter a proporção.
 
 Continuam valendo os limites de 8192 pixels por dimensão, 32 MP e 32 MiB por imagem. Downloads têm limite de tempo e de tamanho. Sites que não fornecem os pixels e exigem autenticação/cookies ou usam URLs `blob:` podem impedir a importação por URL; o importador de rede não compartilha cookies do navegador. A importação não executa scripts do HTML arrastado.
 

@@ -24,6 +24,16 @@ struct SystemBrowser::Native {
     bool ole=false,starting=false;
     QRect bounds;
     bool visible=false;
+    UINT64 navigationId=0;
+    quint64 generation=0;
+    QUrl navigationUrl,retryUrl,commandTarget;
+    QString method;
+    bool retryUsed=false,retrying=false,stopped=false;
+    void beginNavigation(const QUrl& target={}){++generation;navigationId=0;commandTarget=target;method.clear();retryUsed=false;retrying=false;stopped=false;}
+    static bool sameTarget(QUrl first,QUrl second){
+        if(first.path().isEmpty())first.setPath("/");if(second.path().isEmpty())second.setPath("/");
+        return first.adjusted(QUrl::RemoveFragment|QUrl::NormalizePathSegments)==second.adjusted(QUrl::RemoveFragment|QUrl::NormalizePathSegments);
+    }
     ~Native(){if(controller)controller->Close();view.Reset();controller.Reset();if(ole)OleUninitialize();}
 #endif
     QPointer<QQuickWindow> window;
@@ -34,7 +44,7 @@ SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std:
         if(native_->window){native_->window->removeEventFilter(this);disconnect(native_->window,nullptr,this,nullptr);}
 #ifdef Q_OS_WIN
         if(native_->controller)native_->controller->Close();
-        native_->view.Reset();native_->controller.Reset();native_->starting=false;native_->bounds={};native_->visible=false;
+        native_->view.Reset();native_->controller.Reset();native_->starting=false;native_->bounds={};native_->visible=false;native_->beginNavigation();
 #endif
         native_->window=next;ready_=false;
         if(next){
@@ -97,7 +107,7 @@ void SystemBrowser::navigate(const QString& address){
     const auto target=addressUrl(address);if(target.isEmpty())return;
     url_=target;error_.clear();
 #ifdef Q_OS_WIN
-    if(native_->view){loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail("Não foi possível abrir esse endereço.");}
+    if(native_->view){native_->beginNavigation(target);loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail("Não foi possível abrir esse endereço.");}
     else initialize();
 #else
     initialize();
@@ -130,19 +140,72 @@ void SystemBrowser::initialize(){
                     view->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>([guard](ICoreWebView2*,ICoreWebView2SourceChangedEventArgs*)->HRESULT{if(guard)guard->updateState();return S_OK;}).Get(),&token);
                     view->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>([guard](ICoreWebView2*,IUnknown*)->HRESULT{if(guard)guard->updateState();return S_OK;}).Get(),&token);
                     view->add_DocumentTitleChanged(Callback<ICoreWebView2DocumentTitleChangedEventHandler>([guard](ICoreWebView2*,IUnknown*)->HRESULT{if(guard)guard->updateState();return S_OK;}).Get(),&token);
-                    view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>([guard](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs*)->HRESULT{if(guard){guard->loading_=true;guard->error_.clear();emit guard->changed();}return S_OK;}).Get(),&token);
+                    view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>([guard](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args)->HRESULT{
+                        if(!guard)return S_OK;
+                        auto& native=*guard->native_;UINT64 id=0;args->get_NavigationId(&id);
+                        LPWSTR uri=nullptr;args->get_Uri(&uri);const QUrl target(QString::fromWCharArray(uri));CoTaskMemFree(uri);
+                        if(!native.commandTarget.isEmpty()&&!Native::sameTarget(target,native.commandTarget)){args->put_Cancel(TRUE);return S_OK;}
+                        native.commandTarget={};
+                        if(id!=native.navigationId){
+                            ++native.generation;
+                            if(!native.retrying||target!=native.retryUrl)native.retryUsed=false;
+                            native.retrying=false;native.navigationId=id;
+                        }
+                        native.navigationUrl=target;native.method.clear();native.stopped=false;
+                        guard->loading_=true;guard->error_.clear();emit guard->changed();return S_OK;
+                    }).Get(),&token);
+                    // Only confirmed GET documents may be retried. Never replay
+                    // a POST submission from the host application.
+                    view->AddWebResourceRequestedFilter(L"*",COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
+                    view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([guard](ICoreWebView2*,ICoreWebView2WebResourceRequestedEventArgs* args)->HRESULT{
+                        if(!guard)return S_OK;ComPtr<ICoreWebView2WebResourceRequest> request;args->get_Request(&request);if(!request)return S_OK;
+                        LPWSTR uri=nullptr,method=nullptr;request->get_Uri(&uri);request->get_Method(&method);
+                        if(guard->native_->method.isEmpty()&&QUrl(QString::fromWCharArray(uri)).adjusted(QUrl::RemoveFragment)==guard->native_->navigationUrl.adjusted(QUrl::RemoveFragment))guard->native_->method=QString::fromWCharArray(method);
+                        CoTaskMemFree(uri);CoTaskMemFree(method);return S_OK;
+                    }).Get(),&token);
                     view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>([guard](ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs* args)->HRESULT{
-                        if(guard){guard->loading_=false;BOOL success=FALSE;args->get_IsSuccess(&success);if(!success){COREWEBVIEW2_WEB_ERROR_STATUS error;args->get_WebErrorStatus(&error);if(error!=COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)guard->error_="Não foi possível carregar o site. Verifique o endereço e a conexão.";}guard->updateState();}return S_OK;
+                        if(!guard)return S_OK;auto& native=*guard->native_;UINT64 id=0;args->get_NavigationId(&id);
+                        if(id!=native.navigationId||native.stopped)return S_OK;
+                        BOOL success=FALSE;args->get_IsSuccess(&success);
+                        COREWEBVIEW2_WEB_ERROR_STATUS error=COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;args->get_WebErrorStatus(&error);
+                        int httpStatus=0;ComPtr<ICoreWebView2NavigationCompletedEventArgs2> response;
+                        if(SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&response))))response->get_HttpStatusCode(&httpStatus);
+                        const bool transient=error==COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN||error==COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT||error==COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+                            ||error==COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET||error==COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED
+                            ||error==COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE||error==COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT
+                            ||error==COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED;
+                        // An HTTP error/challenge still has web content. Hiding
+                        // it prevents verification pages from completing.
+                        if(success||(httpStatus>0&&(!transient||error==COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN||error==COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED))||error==COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED){
+                            guard->loading_=false;guard->error_.clear();guard->updateState();return S_OK;
+                        }
+                        if(transient&&native.method=="GET"&&!native.retryUsed){
+                            native.retryUsed=true;const auto generation=native.generation;
+                            QTimer::singleShot(300,guard.data(),[guard,id,generation]{
+                                if(!guard||!guard->native_->view)return;auto& native=*guard->native_;
+                                if(native.navigationId!=id||native.generation!=generation||native.stopped)return;
+                                native.retrying=true;native.retryUrl=native.navigationUrl;native.commandTarget=native.retryUrl;
+                                // Explicit navigation guarantees a GET for the
+                                // retry even when the previous document was a form.
+                                const auto target=native.retryUrl.toString(QUrl::FullyEncoded).toStdWString();
+                                if(FAILED(native.view->Navigate(target.c_str())))guard->fail("Não foi possível recarregar o site. Verifique a conexão.");
+                            });return S_OK;
+                        }
+                        guard->fail("Não foi possível carregar o site. Verifique o endereço e a conexão.");return S_OK;
                     }).Get(),&token);
                     // Keep target=_blank links in the research pane.
                     view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>([guard](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* args)->HRESULT{
-                        args->put_Handled(TRUE);if(guard){LPWSTR uri=nullptr;args->get_Uri(&uri);const auto url=QString::fromWCharArray(uri);CoTaskMemFree(uri);guard->navigate(url);}return S_OK;
+                        args->put_Handled(TRUE);if(!guard)return S_OK;
+                        LPWSTR uri=nullptr;args->get_Uri(&uri);const QUrl target(QString::fromWCharArray(uri));CoTaskMemFree(uri);
+                        if(target.scheme()!="http"&&target.scheme()!="https")return S_OK;
+                        const auto generation=guard->native_->generation;
+                        QTimer::singleShot(0,guard.data(),[guard,target,generation]{if(guard&&guard->native_->generation==generation)guard->navigate(target.toString());});return S_OK;
                     }).Get(),&token);
                     view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>([guard](ICoreWebView2*,ICoreWebView2ProcessFailedEventArgs* args)->HRESULT{
                         if(!guard)return S_OK;COREWEBVIEW2_PROCESS_FAILED_KIND kind;args->get_ProcessFailedKind(&kind);
                         QTimer::singleShot(0,guard.data(),[guard,kind]{if(!guard)return;
                             if(kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED){
-                                if(guard->native_->controller)guard->native_->controller->Close();guard->native_->view.Reset();guard->native_->controller.Reset();guard->native_->bounds={};guard->native_->visible=false;guard->ready_=false;guard->focused_=false;
+                                if(guard->native_->controller)guard->native_->controller->Close();guard->native_->view.Reset();guard->native_->controller.Reset();guard->native_->bounds={};guard->native_->visible=false;guard->native_->beginNavigation();guard->ready_=false;guard->focused_=false;
                             }
                             guard->fail("O processo do navegador foi interrompido. Tente recarregar a página.");
                         });return S_OK;
@@ -202,22 +265,22 @@ void SystemBrowser::updateState(){
 }
 void SystemBrowser::goBack(){
 #ifdef Q_OS_WIN
-    if(native_->view)native_->view->GoBack();
+    if(native_->view&&back_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoBack()))fail("Não foi possível voltar à página anterior.");emit changed();}
 #endif
 }
 void SystemBrowser::goForward(){
 #ifdef Q_OS_WIN
-    if(native_->view)native_->view->GoForward();
+    if(native_->view&&forward_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoForward()))fail("Não foi possível avançar à próxima página.");emit changed();}
 #endif
 }
 void SystemBrowser::reload(){
 #ifdef Q_OS_WIN
-    if(native_->view){error_.clear();native_->view->Reload();emit changed();}else {error_.clear();initialize();}
+    if(native_->view){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->Reload()))fail("Não foi possível recarregar a página.");emit changed();}else {error_.clear();initialize();}
 #endif
 }
 void SystemBrowser::stop(){
 #ifdef Q_OS_WIN
-    if(native_->view)native_->view->Stop();
+    if(native_->view){native_->beginNavigation();native_->stopped=true;native_->view->Stop();loading_=false;emit changed();}
 #endif
 }
 void SystemBrowser::openExternal(){QDesktopServices::openUrl(url_);}

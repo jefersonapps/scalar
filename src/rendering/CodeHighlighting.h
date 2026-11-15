@@ -14,6 +14,7 @@ struct CodeSpan {int start=0,length=0;CodeToken token=CodeToken::Plain;};
 struct CodeLine {bool code=false;CodeState next;std::vector<CodeSpan> spans;};
 CodeLine highlightCodeLine(const QString& text,CodeState previous);
 std::vector<CodeSpan> codeSpans(const QString& source);
+std::vector<CodeSpan> codeFenceRanges(const QString& source);
 QTextCharFormat codeFormat(CodeToken token,bool dark);
 std::string maskCodeForMath(const std::string& source);
 }

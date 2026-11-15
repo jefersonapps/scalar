@@ -249,6 +249,15 @@ void CanvasItem::updateSelection(Point p){
                 const auto shift=fixedCorner-text.corners[resizeCorner_];for(auto& corner:text.corners)corner=corner+shift;
                 ++text.properties.revision;
                 textResizeVisual_=textVisual(text,std::clamp(view_.zoom*view_.pixelsPerMm*gain,1.,8.),controller_?controller_->pageColor():QColor{});
+            }else if(auto* image=std::get_if<ImageObject>(&o);image&&!shiftHeld_){
+                // Scale in the image's own axes. Both coordinates of the
+                // grabbed corner follow the pointer, including on rotated images.
+                const auto sx=std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.),sy=std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
+                const auto map=[&](Point point){const auto p=rotatePoint(point-anchor,{},-editFrame_.angle);return anchor+rotatePoint({p.x*sx,p.y*sy},{},editFrame_.angle);};
+                for(auto& point:image->corners)point=map(point);
+                if(image->eraseMask)for(auto& point:image->eraseMask->corners)point=map(point);
+                for(auto& erased:image->erasedRegions){erased.from=map(erased.from);erased.to=map(erased.to);erased.radius*=std::min(sx,sy);}
+                ++image->properties.revision;
             }else{
                 const auto sx=std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.),sy=std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
                 const auto scale=std::min(sx,sy);o=transformed(o,anchor,{},scale,scale);

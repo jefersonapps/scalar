@@ -132,6 +132,12 @@ void CanvasItem::setController(AppController* c){
     });
     if(c)connect(c,&AppController::pageChanged,this,[this]{cancelStroke();resetGeometryTools();selection_.clear();selectionUpdated();restorePageView();});
     if(c)connect(c,&AppController::preferencesChanged,this,&CanvasItem::penChanged);
+    if(c)connect(c,&AppController::imagesImported,this,[this](const QStringList& ids){
+        if(ids.isEmpty())return;
+        setTool("select");selection_.clear();
+        for(const auto& id:ids)selection_.select(id.toStdString(),true);
+        selectionUpdated();if(isVisible())forceActiveFocus();
+    });
     if(c&&c->pageColor().lightness()<128)setPenColor(QColor("#f4f4f5"));emit controllerChanged();update();
 }
 void CanvasItem::setTool(const QString& t){
@@ -553,7 +559,7 @@ bool CanvasItem::tablet(QTabletEvent* e,QPointF local){
     if(changedMode&&wasContact&&continuingContact&&e->pressure()>0&&inside){
         startPointer(InputManager::tablet(*e,world(local)),e->modifiers());tabletActive_=true;
     }
-    angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser")shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);
+    angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser"||state_==State::Resizing)shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);
     if(e->type()==QEvent::TabletPress){
         if(!inside||!isVisible()||!isEnabled())return false;
         // Side-button presses in hover must not draw or erase until tip contact.
@@ -665,7 +671,7 @@ void CanvasItem::mousePressEvent(QMouseEvent* e){
     else startPointer(InputManager::mouse(*e,world(e->position())),e->modifiers());e->accept();
 }
 void CanvasItem::mouseMoveEvent(QMouseEvent* e){
-    angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser")shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);
+    angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser"||state_==State::Resizing)shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);
     if(tabletActive_){e->accept();return;}
     if(state_==State::Panning){const Point p{e->position().x(),e->position().y()};view_.pan=view_.pan+p-lastPan_;lastPan_=p;viewUpdated();}
     else movePointer(InputManager::mouse(*e,world(e->position())));e->accept();
@@ -681,7 +687,7 @@ void CanvasItem::mouseDoubleClickEvent(QMouseEvent* e){
     // It must still begin ink, otherwise its moves and release have no stroke.
     mousePressEvent(e);
 }
-void CanvasItem::mouseReleaseEvent(QMouseEvent* e){if(e->button()==Qt::RightButton){e->accept();return;}angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser")shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);if(tabletActive_){e->accept();return;}eraserCursorVisible_=false;emit selectionChanged();endPointer(InputManager::mouse(*e,world(e->position())));state_=State::Idle;updateCursor();e->accept();}
+void CanvasItem::mouseReleaseEvent(QMouseEvent* e){if(e->button()==Qt::RightButton){e->accept();return;}angleSnap_=e->modifiers().testFlag(Qt::ControlModifier);eraserCtrl_=angleSnap_;if(tool_=="eraser"||state_==State::Resizing)shiftHeld_=e->modifiers().testFlag(Qt::ShiftModifier);if(tabletActive_){e->accept();return;}eraserCursorVisible_=false;emit selectionChanged();endPointer(InputManager::mouse(*e,world(e->position())));state_=State::Idle;updateCursor();e->accept();}
 void CanvasItem::hoverMoveEvent(QHoverEvent* e){
     // X11 sends stale Virtual core pointer hover alongside genuine tablet events,
     // even with MouseEventNotSynthesized. The tablet alone owns the cursor in proximity.
@@ -772,9 +778,9 @@ void CanvasItem::setTemporaryHand(bool enabled){
     }else {const auto previous=handToolBefore_;setTool(previous);}
 }
 void CanvasItem::keyPressEvent(QKeyEvent* e){if(e->key()==Qt::Key_Shift){shiftHeld_=true;
-    if(state_==State::ShapePreview&&previewShape_){previewShape_->style.pattern=LinePattern::Dashed;recognitionDashed_=true;emit drawingChanged();update();}e->accept();}
+    if(state_==State::ShapePreview&&previewShape_){previewShape_->style.pattern=LinePattern::Dashed;recognitionDashed_=true;emit drawingChanged();update();}else if(state_==State::Resizing)updateSelection(lastPan_);e->accept();}
     else if(e->key()==Qt::Key_H&&!textInputFocused()&&!(e->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){if(!e->isAutoRepeat())setTemporaryHand(true);e->accept();}else if(e->key()==Qt::Key_Control){eraserCtrl_=angleSnap_=true;if(state_==State::ResizingCompass){auto sample=current_.samples.empty()?PointerSample{}:current_.samples.back();sample.position=lastPan_;moveGeometryPointer(sample);}else if(state_==State::RotatingRuler)moveGeometryPointer({lastPan_});else if(state_==State::Rotating||state_==State::EditingHandle)updateSelection(lastPan_);else if(state_==State::CreatingShape){previewShape_=directShape(dragStart_,lastPan_);selectionUpdated();}else if(state_==State::ShapePreview)updateRecognizedLine(lastPan_);e->accept();}else if(e->key()==Qt::Key_Space){space_=true;updateCursor();e->accept();}else if(e->key()==Qt::Key_Escape){cancelStroke();if(tool_=="compass"||tool_=="ruler"||tool_=="protractor")setTool("select");e->accept();}else QQuickItem::keyPressEvent(e);}
-void CanvasItem::keyReleaseEvent(QKeyEvent* e){if(e->key()==Qt::Key_Shift){shiftHeld_=false;e->accept();}else if(e->key()==Qt::Key_H&&!handToolBefore_.isEmpty()){if(!e->isAutoRepeat())setTemporaryHand(false);e->accept();}else if(e->key()==Qt::Key_Control){eraserCtrl_=angleSnap_=false;if(state_==State::ResizingCompass){auto sample=current_.samples.empty()?PointerSample{}:current_.samples.back();sample.position=lastPan_;moveGeometryPointer(sample);}else if(state_==State::RotatingRuler)moveGeometryPointer({lastPan_});else if(state_==State::Rotating||state_==State::EditingHandle)updateSelection(lastPan_);else if(state_==State::CreatingShape){previewShape_=directShape(dragStart_,lastPan_);selectionUpdated();}else if(state_==State::ShapePreview)updateRecognizedLine(lastPan_);e->accept();}else if(e->key()==Qt::Key_Space){space_=false;updateCursor();e->accept();}else QQuickItem::keyReleaseEvent(e);}
+void CanvasItem::keyReleaseEvent(QKeyEvent* e){if(e->key()==Qt::Key_Shift){shiftHeld_=false;if(state_==State::Resizing)updateSelection(lastPan_);e->accept();}else if(e->key()==Qt::Key_H&&!handToolBefore_.isEmpty()){if(!e->isAutoRepeat())setTemporaryHand(false);e->accept();}else if(e->key()==Qt::Key_Control){eraserCtrl_=angleSnap_=false;if(state_==State::ResizingCompass){auto sample=current_.samples.empty()?PointerSample{}:current_.samples.back();sample.position=lastPan_;moveGeometryPointer(sample);}else if(state_==State::RotatingRuler)moveGeometryPointer({lastPan_});else if(state_==State::Rotating||state_==State::EditingHandle)updateSelection(lastPan_);else if(state_==State::CreatingShape){previewShape_=directShape(dragStart_,lastPan_);selectionUpdated();}else if(state_==State::ShapePreview)updateRecognizedLine(lastPan_);e->accept();}else if(e->key()==Qt::Key_Space){space_=false;updateCursor();e->accept();}else QQuickItem::keyReleaseEvent(e);}
 void CanvasItem::geometryChange(const QRectF& current,const QRectF& previous){
     QQuickItem::geometryChange(current,previous);
     if(current.size()==previous.size()||current.isEmpty())return;
