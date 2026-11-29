@@ -44,7 +44,7 @@ Rectangle {
         RowLayout {
             id: row
             height: scroll.height; spacing: Theme.sm
-            Text { text: root.textContext ? "Fonte" : ({pen:"Caneta",marker:"Marcador",eraser:"Borracha",select:"Seleção",hand:"Mover",text:"Texto",protractor:"Transferidor",ruler:"Régua",compass:"Compasso",line:"Linha",circle:"Círculo",ellipse:"Elipse",triangle:"Triângulo",rectangle:"Retângulo"})[root.tool] || "Ferramenta"; font.pixelSize: Theme.caption; font.weight: Font.DemiBold; color: Theme.secondary }
+            Text { text: root.textContext ? "Fonte" : ({fragment:"Recortar trecho",pen:"Caneta",marker:"Marcador",eraser:"Borracha",select:"Seleção",hand:"Mover",text:"Texto",protractor:"Transferidor",ruler:"Régua",compass:"Compasso",line:"Linha",circle:"Círculo",ellipse:"Elipse",triangle:"Triângulo",rectangle:"Retângulo"})[root.tool] || "Ferramenta"; font.pixelSize: Theme.caption; font.weight: Font.DemiBold; color: Theme.secondary }
             C.SelectField { implicitHeight: 32; Layout.maximumHeight: 32; visible: root.shapes; Layout.preferredWidth: 132; model: ["Linha","Círculo","Elipse","Triângulo","Retângulo"]; currentIndex: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.tool); onActivated: {root.canvas.tool=["line","circle","ellipse","triangle","rectangle"][index];root.canvas.forceActiveFocus()} }
             C.ThicknessPresets { objectName: "toolbarThicknessPresets"; visible: root.ink; values: root.marker ? [1, 5.75, 10.5, 15.25, 20] : [0.1, 0.4, 1.6, 2.3, 3]; value: root.inkWidth; onPicked: thickness => { if(root.marker)root.canvas.markerWidth=thickness;else root.canvas.penWidth=thickness;root.canvas.forceActiveFocus() } }
             RowLayout {

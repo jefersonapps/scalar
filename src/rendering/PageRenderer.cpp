@@ -10,12 +10,12 @@
 #include <QPainter>
 #include <QPainterPath>
 namespace scalar {
-QString paintPage(QPainter& painter,const Page& page,double scale){
+QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBackground){
     painter.save();painter.setRenderHint(QPainter::Antialiasing);painter.setRenderHint(QPainter::SmoothPixmapTransform);
     QString error;
     const auto color=[](std::uint32_t c){return QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);};
     const auto area=pageRenderBounds(page);const QRectF pageRect(area.left,area.top,area.width(),area.height());
-    painter.fillRect(pageRect,color(page.background));
+    if(paintBackground)painter.fillRect(pageRect,color(page.background));
     painter.setClipRect(pageRect);painter.setPen(Qt::NoPen);
     if(page.pdf){const auto size=page.pdf->size.valid()?page.pdf->size:page.size;const auto pdf=renderPdf(*page.pdf,pdfRenderSize(size,scale),&error);if(pdf.isNull()){painter.restore();return error;}painter.drawImage(QRectF(0,0,size.widthMm,size.heightMm),pdf);}
     const auto grid=backgroundMesh(page.backgroundStyle,area,1/scale);

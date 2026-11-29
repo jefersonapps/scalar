@@ -45,12 +45,16 @@ Item {
         width: board.selectedCount>1 ? 400 : 300
         contentItem: ColumnLayout {
             spacing: Theme.sm
-            Text { text: board.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
-            C.SelectionAlignmentControls { canvas: board; showReference: true }
+            C.ActionButton { objectName: "contextCopySelectionButton"; text: "Copiar seleção"; iconName: "duplicate"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.copySelection();selectionMenu.close()} }
+            C.ActionButton { objectName: "contextCutSelectionButton"; text: "Recortar seleção"; iconName: "fragment"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.cutSelection();selectionMenu.close()} }
+            C.ActionButton { objectName: "contextPasteSelectionButton"; text: "Colar aqui"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.pasteSelection(true)} }
+            C.ActionButton { objectName: "contextClearSelectionButton"; text: "Desfazer seleção"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.clearSelection();selectionMenu.close()} }
+            Text { visible: !board.fragmentSelected && board.selectedCount>0; text: board.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
+            C.SelectionAlignmentControls { visible: !board.fragmentSelected && board.selectedCount>0; canvas: board; showReference: true }
             C.SelectionDistributionControls { canvas: board }
             C.ActionButton { text: "Cortar imagem"; iconName: "crop"; visible: board.selectionName==="Imagem"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.beginImageCrop()} }
-            C.ActionButton { objectName: "contextExportSelectionPdfButton"; text: "Exportar como PDF"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
-            C.ActionButton { objectName: "contextExportSelectionSvgButton"; text: "Exportar como SVG"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
+            C.ActionButton { objectName: "contextExportSelectionPdfButton"; text: "Exportar como PDF"; visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
+            C.ActionButton { objectName: "contextExportSelectionSvgButton"; text: "Exportar como SVG"; visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
         }
     }
     property var pressedTogglePanel: null
@@ -141,6 +145,12 @@ Item {
         C.RulerGuide { canvas: board }
         C.ProtractorGuide { canvas: board }
         C.CompassGuide { canvas: board }
+        C.SelectionOutline {
+            objectName: "fragmentSelectionFrame"
+            x: board.fragmentSelectionRect.x; y: board.fragmentSelectionRect.y
+            width: board.fragmentSelectionRect.width; height: board.fragmentSelectionRect.height
+            visible: width>0 && height>0
+        }
         Repeater {
             model: board.magneticAnchors
             Rectangle {
@@ -162,16 +172,12 @@ Item {
             }
         }
         Connections { target: board; function onViewChanged() { sectorLabels.model = Qt.binding(() => board.sectorAngles) } }
-        Rectangle {
+        C.SelectionOutline {
             objectName: "selectionFrame"
             x: board.selectionFrame.x; y: board.selectionFrame.y
             width: board.selectionFrame.width; height: board.selectionFrame.height
             rotation: board.selectionRotation; transformOrigin: Item.TopLeft
             visible: !inlineText.active && (width > 0 || height > 0)
-            radius: 3
-            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.035)
-            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.8)
-            border.width: 1.5
             Rectangle {
                 visible: board.selectedCount > 0 && !board.imageCropping
                 x: parent.width / 2; y: -23
@@ -454,7 +460,7 @@ Item {
     Text {
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.lg
         width: Math.min(implicitWidth, board.width-Theme.xxl)
-        text: board.drawing ? board.interactionHint : App.status
+        text: board.drawing || board.tool==="fragment" ? board.interactionHint : App.status
         color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight
     }
     Shortcut { sequence: "E"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "eraser" }
@@ -476,10 +482,11 @@ Item {
     readonly property bool eraserSizeShortcutsEnabled: board.tool === "eraser" && (board.enabled || eraserOptions.visible) && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing
     Shortcut { sequences: ["+", "]"]; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(true) }
     Shortcut { sequences: ["-", "["]; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(false) }
-    Shortcut { sequence: "Ctrl+C"; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !projectTitle.editing && !zoomControl.editing && board.selectedCount > 0; onActivated: board.copySelection() }
+    Shortcut { sequence: "Ctrl+C"; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !projectTitle.editing && !zoomControl.editing && (board.fragmentSelected || board.selectedCount > 0); onActivated: board.copySelection() }
+    Shortcut { sequence: "Ctrl+X"; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !inlineText.active && !projectTitle.editing && !zoomControl.editing && (board.fragmentSelected || board.selectedCount>0); onActivated: board.cutSelection() }
     Shortcut { sequence: "Ctrl+V"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing; onActivated: board.pasteSelection() }
     Shortcut { sequence: "V"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "select" }
-    Shortcut { sequence: "Delete"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && (board.selectedCount > 0 || board.selectedGuide !== ""); onActivated: board.deleteSelection() }
+    Shortcut { sequence: "Delete"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && (board.fragmentSelected || board.selectedCount > 0 || board.selectedGuide !== ""); onActivated: board.deleteSelection() }
     Shortcut { sequence: "Ctrl+D"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.duplicateSelection() }
     Shortcut { sequence: "Ctrl+Up"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.moveSelectionLayer(true) }
     Shortcut { sequence: "Ctrl+Down"; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.moveSelectionLayer(false) }

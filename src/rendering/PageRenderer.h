@@ -3,5 +3,5 @@
 #include <QString>
 class QPainter;
 namespace scalar {
-QString paintPage(QPainter& painter,const Page& page,double pixelsPerMm);
+QString paintPage(QPainter& painter,const Page& page,double pixelsPerMm,bool paintBackground=true);
 }

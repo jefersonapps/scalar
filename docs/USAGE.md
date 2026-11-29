@@ -16,6 +16,10 @@ Texto: selecione T e arraste para definir a caixa. Escreva diretamente no quadro
 
 Imagens: ao selecionar uma imagem, os quatro quadrados nos centros das bordas alteram só a largura ou só a altura, permitindo achatá-la. As alças dos cantos ajustam os dois eixos; Shift mantém a proporção em qualquer alça, incluindo as laterais.
 
+Seleções de objetos e trechos usam contorno pontilhado animado, sem alterar a cor do conteúdo selecionado. Ctrl+C também fornece uma imagem PNG com transparência para colar em outros aplicativos.
+
+Recortar trecho: use o botão na barra inferior e arraste para desenhar uma seleção retangular sobre imagens, formas ou traços. Arraste dentro da seleção para destacar o trecho e movê-lo, deixando um buraco transparente na origem. Ctrl+C copia sem alterar a origem; Ctrl+X recorta para a área de transferência e Ctrl+V cola na posição atual do cursor. O trecho extraído é uma imagem com transparência. O menu do botão direito oferece Copiar seleção, Recortar seleção, Colar aqui e Desfazer seleção; Esc também cancela a seleção sem alterar o conteúdo. Ctrl+Z desfaz o movimento ou recorte completo. Objetos bloqueados e textos ficam preservados.
+
 Recorte: use **Cortar imagem** na barra contextual, no menu de contexto ou no painel de propriedades. Arraste as alças em formato de traços para definir a área mantida; a parte descartada fica escurecida. **Aplicar recorte**, Enter ou um clique fora da imagem no canvas confirma; **Cancelar** ou Esc descarta a prévia. Ao ativar o recorte novamente, a imagem original reaparece com a área descartada escurecida para permitir reajustes, inclusive depois de salvar e reabrir o quadro. Ctrl+Z desfaz o recorte.
 
 Alinhamento: os controles permitem alinhar à esquerda, ao centro horizontal, à direita, ao topo, ao centro vertical ou à base. Para uma imagem, a referência é a página; em páginas infinitas, é a área visível do quadro. Seleções múltiplas, inclusive misturas de imagens, formas e traços, usam seus próprios limites como referência. Na barra contextual e no menu de contexto, o seletor permite trocar para a página ou para a área visível.
@@ -34,7 +38,7 @@ public class Main {
 ```
 ````
 
-Atalhos: V seleção, P caneta, M marcador, E borracha, T texto, H mão; Ctrl+Z/Ctrl+Shift+Z, Ctrl+D duplicar, Delete excluir selecionados, Ctrl+V colar imagem ou texto, Ctrl+S, Ctrl+Shift+S, Ctrl+O e Ctrl+N. Escape cancela a operação ativa.
+Atalhos: V seleção, P caneta, M marcador, E borracha, T texto, H mão; Ctrl+Z/Ctrl+Shift+Z, Ctrl+D duplicar, Delete excluir selecionados, Ctrl+C copiar seleção, Ctrl+X recortar seleção, Ctrl+V colar na posição do cursor, Ctrl+S, Ctrl+Shift+S, Ctrl+O e Ctrl+N. Escape cancela a operação ativa.
 
 Ao criar, mover ou editar uma reta, o quadro mostra seu ângulo de 0° a 360°, medido no sentido anti-horário a partir da horizontal para a direita. Segure Ctrl ao criar, girar ou arrastar uma extremidade para encaixar em múltiplos de 15°. O menu de formas e as propriedades do objeto permitem ajustar o comprimento dos traços, o intervalo do tracejado e a distância entre os pontos, em milímetros. Ao selecionar um setor circular, marque “Mostrar ângulo” para exibir sua abertura no quadro; essa opção fica salva por objeto.
 

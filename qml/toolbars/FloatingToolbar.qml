@@ -66,6 +66,7 @@ C.GlassPanel {
         y: (scroll.height-height)/2
         spacing: Theme.xs
         C.ToolButton { iconName: "select"; label: "Selecionar (V) · Shift para seleção múltipla"; selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }
+        C.ToolButton { objectName: "fragmentToolButton"; iconName: "fragment"; label: "Recortar trecho · selecione uma área e arraste para mover"; selected: root.activeTool === "fragment"; onClicked: root.toolSelected("fragment") }
         C.InkToolButton {
             id: penButton;objectName: "penToolButton"; iconName: "pen"
             inkColor: root.penColor

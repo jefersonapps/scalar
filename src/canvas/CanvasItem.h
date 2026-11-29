@@ -17,6 +17,8 @@ class CanvasItem : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(AppController* controller READ controller WRITE setController NOTIFY controllerChanged)
     Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
+    Q_PROPERTY(bool fragmentSelected READ fragmentSelected NOTIFY selectionChanged)
+    Q_PROPERTY(QRectF fragmentSelectionRect READ fragmentSelectionRect NOTIFY selectionChanged)
     Q_PROPERTY(QString editingTextId READ editingTextId WRITE setEditingTextId NOTIFY selectionChanged)
     Q_PROPERTY(QColor penColor READ penColor WRITE setPenColor NOTIFY penChanged)
     Q_PROPERTY(QColor markerColor READ markerColor WRITE setMarkerColor NOTIFY penChanged)
@@ -166,7 +168,12 @@ public:
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
     Q_INVOKABLE void copySelection();
-    Q_INVOKABLE void pasteSelection();
+    Q_INVOKABLE void pasteSelection(bool atContext=false);
+    Q_INVOKABLE void clearSelection();
+    Q_INVOKABLE void cutSelection();
+    bool fragmentSelected() const {return fragmentImage_.has_value();}
+    QRectF fragmentSelectionRect() const;
+    QPointF pastePosition() const;
     Q_INVOKABLE void exportSelection(const QUrl& url,bool svg=false){if(controller_)controller_->exportSelection(selectedObjects(),url,svg);}
     Q_INVOKABLE void moveSelectionLayer(bool forward);
     Q_INVOKABLE void recognizeSelection();
@@ -180,7 +187,7 @@ public:
     Q_INVOKABLE void importImages(const QVariantList& urls){if(controller_)controller_->importImages(urls,viewportCenter());}
     Q_INVOKABLE void importImagesAt(const QVariantList& urls,QPointF position){if(controller_){const auto p=view_.screenToWorld({position.x(),position.y()});controller_->importImages(urls,{p.x,p.y});}}
     Q_INVOKABLE void importDroppedImages(const QVariantList& urls,const QString& html,QPointF position);
-    Q_INVOKABLE void pasteImage(){if(controller_)controller_->pasteImage(viewportCenter());}
+    Q_INVOKABLE void pasteImage(){if(controller_)controller_->pasteImage(pastePosition());}
     Q_INVOKABLE void zoomBy(double factor);
     Q_INVOKABLE void restorePageView();
     Q_INVOKABLE bool setZoom(double value);
@@ -258,7 +265,7 @@ private:
     void panWheel(const QWheelEvent& event);
     double markerWidth_=4;
     double markerOpacity_=.10;
-    enum class State { Idle,Erasing,Drawing,PossibleHold,ShapePreview,CreatingShape,CreatingText,Panning,TouchGesture,Marquee,Moving,Resizing,Rotating,EditingHandle,MovingProtractor,RotatingProtractor,FlippingRuler,MovingRuler,RotatingRuler,ResizingRuler,MovingCompass,ResizingCompass,DrawingCompass };
+    enum class State { Idle,Erasing,Drawing,PossibleHold,ShapePreview,CreatingShape,CreatingText,SelectingFragment,MovingFragment,Panning,TouchGesture,Marquee,Moving,Resizing,Rotating,EditingHandle,MovingProtractor,RotatingProtractor,FlippingRuler,MovingRuler,RotatingRuler,ResizingRuler,MovingCompass,ResizingCompass,DrawingCompass };
     bool beginGeometryPointer(PointerSample sample);
     bool moveGeometryPointer(PointerSample sample);
     bool geometryGesture() const;
@@ -274,6 +281,13 @@ private:
     void startPointer(PointerSample sample,Qt::KeyboardModifiers modifiers);
     void movePointer(PointerSample sample);
     void endPointer(PointerSample sample);
+    void startFragment(Point point);
+    void moveFragment(Point point);
+    void finishFragment(Point point);
+    void captureFragment();
+    void prepareFragmentHoles();
+    void commitFragment(bool removeOnly=false);
+    void clearFragment();
     void beginRecognition();
     void eraseAt(Point point);
     void commitErase();
@@ -317,6 +331,12 @@ private:
     Point previewTransformCenter_,previewTranslation_;
     double previewScale_=1,previewRotation_=0;
     Point dragStart_;
+    QRectF fragmentArea_;
+    Point fragmentOffset_;
+    QImage fragmentBitmap_;
+    std::optional<ImageObject> fragmentImage_;
+    std::vector<CanvasObject> fragmentOriginals_,fragmentHoles_;
+    std::optional<QPointF> pointerPosition_,contextPointerPosition_;
     Bounds editBounds_;
     struct SelectionFrame {Point origin;double width=0,height=0,angle=0;};
     SelectionFrame selectionFrame_,editFrame_;

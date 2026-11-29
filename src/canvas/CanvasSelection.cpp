@@ -3,6 +3,9 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QBuffer>
+#include <QPainter>
+#include "rendering/PageRenderer.h"
 #include "persistence/ProjectStore.h"
 namespace scalar {
 bool CanvasItem::hasVisibleInk(const CanvasObject& object,std::optional<Point> near) const{
@@ -165,6 +168,7 @@ QColor CanvasItem::selectedBorderColor() const{
     },selected.front());return {};
 }
 QString CanvasItem::interactionHint() const{
+    if(tool_=="fragment")return fragmentSelected()?"Arraste dentro da seleção para mover · Ctrl+C: copiar · Ctrl+X: recortar · Esc: desfazer seleção":"Arraste para selecionar um trecho de imagens, formas ou traços";
     if(state_==State::DrawingCompass)return compassComplete_?"Circunferência completa · solte para confirmar":"Compasso · gire a ponta para desenhar um arco";
     if(drawing()&&guidedEdge_)return "Snap da régua · traço alinhado";
     if(state_==State::ShapePreview&&previewShape_){
@@ -307,6 +311,7 @@ void CanvasItem::commitSelection(){
 QString CanvasItem::selectedTextId() const {const auto& selected=selectedObjects();if(selected.size()==1&&std::holds_alternative<TextObject>(selected[0]))return QString::fromStdString(objectId(selected[0]));return {};}
 void CanvasItem::editSelectedText(){const auto id=selectedTextId();if(!id.isEmpty())emit textRequested({},id);}
 void CanvasItem::deleteSelection(){
+    if(fragmentSelected()){commitFragment(true);return;}
     if(selectedGuide_=="protractor"){setProtractorVisible(false);setTool("select");selectedGuide_.clear();emit geometryToolsChanged();return;}
     if(selectedGuide_=="compass"){setCompassVisible(false);setTool("select");selectedGuide_.clear();emit geometryToolsChanged();return;}
     if(selectedGuide_=="ruler"){setRulerVisible(false);setTool("select");selectedGuide_.clear();emit geometryToolsChanged();return;}
@@ -314,7 +319,7 @@ void CanvasItem::deleteSelection(){
 }
 void CanvasItem::copySelection(){
     if(!controller_||!controller_->page())return;
-    const auto& selected=selectedObjects();if(selected.empty())return;
+    const auto selected=fragmentSelected()?std::vector<CanvasObject>{*fragmentImage_}:selectedObjects();if(selected.empty())return;
     Page page;page.id=newId();page.size=controller_->page()->size;
     for(const auto& object:selected)std::visit([&](const auto& item){
         using T=std::decay_t<decltype(item)>;
@@ -324,21 +329,41 @@ void CanvasItem::copySelection(){
         else page.texts.push_back(item);
     },object);
     Project project;project.id=newId();project.name="Clipboard";project.pages.push_back(std::move(page));
+    QImage bitmap=fragmentSelected()?fragmentBitmap_:QImage{};
+    if(bitmap.isNull()){
+        auto preview=project.pages.front();preview.size.infinite=true;preview.background=controller_->page()->background;
+        const auto area=pageRenderBounds(preview,.5);
+        const double scale=std::min({8.,4096/std::max(area.width(),area.height()),std::sqrt(8000000/std::max(.001,area.width()*area.height()))});
+        bitmap=QImage(std::max(1,int(std::ceil(area.width()*scale))),std::max(1,int(std::ceil(area.height()*scale))),QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::transparent);
+        QPainter painter(&bitmap);painter.scale(scale,scale);painter.translate(-area.left,-area.top);
+        const auto error=paintPage(painter,preview,scale,false);painter.end();if(!error.isEmpty())return;
+    }
+    // Keep straight alpha for native bitmap consumers and advertise PNG first
+    // so other applications can read the original colors and transparency.
+    bitmap=bitmap.convertToFormat(QImage::Format_ARGB32);
+    QByteArray png;QBuffer buffer(&png);if(!buffer.open(QIODevice::WriteOnly)||!bitmap.save(&buffer,"PNG"))return;
     auto* mime=new QMimeData;
+    mime->setData("image/png",png);
+#ifdef Q_OS_WIN
+    mime->setData("application/x-qt-windows-mime;value=\"PNG\"",png);
+#endif
+    mime->setImageData(bitmap);
     mime->setData("application/x-scalar-selection",ProjectStore::serialize(project));
     QGuiApplication::clipboard()->setMimeData(mime);
 }
-void CanvasItem::pasteSelection(){
+void CanvasItem::pasteSelection(bool atContext){
     if(!controller_||!controller_->page()||controller_->documentBusy())return;
+    auto center=pastePosition();
+    if(atContext&&contextPointerPosition_){const auto p=world(*contextPointerPosition_);center={p.x,p.y};}
     const auto* mime=QGuiApplication::clipboard()->mimeData();
-    if(!mime||!mime->hasFormat("application/x-scalar-selection")){pasteImage();return;}
+    if(!mime||!mime->hasFormat("application/x-scalar-selection")){controller_->pasteImage(center);return;}
     const auto loaded=ProjectStore::deserialize(mime->data("application/x-scalar-selection"));
     if(!loaded||loaded.project.pages.empty())return;
     auto copied=objects(loaded.project.pages.front());if(copied.empty())return;
-    // Keep relative geometry and place the copied group at the viewport center.
+    // Keep relative geometry and center the pasted group under the mouse.
     auto box=bounds(copied.front());
     for(const auto& object:copied){const auto b=bounds(object);box.left=std::min(box.left,b.left);box.top=std::min(box.top,b.top);box.right=std::max(box.right,b.right);box.bottom=std::max(box.bottom,b.bottom);}
-    const auto center=viewportCenter();const Point offset{center.x()-(box.left+box.right)/2,center.y()-(box.top+box.bottom)/2};
+    const Point offset{center.x()-(box.left+box.right)/2,center.y()-(box.top+box.bottom)/2};
     std::stable_sort(copied.begin(),copied.end(),[](const auto& a,const auto& b){return properties(a).zIndex<properties(b).zIndex;});
     selection_.clear();std::vector<ObjectChange> changes;auto z=controller_->nextZIndex();
     for(auto object:copied){object=transformed(object,{},offset);const auto id=newId();

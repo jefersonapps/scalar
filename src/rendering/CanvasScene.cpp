@@ -246,7 +246,12 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
             return (state_==State::Erasing&&std::any_of(eraseBefore_.begin(),eraseBefore_.end(),[&](const auto& s){return s.id==id;}))
                 ||(state_==State::Erasing&&std::any_of(eraseShapesBefore_.begin(),eraseShapesBefore_.end(),[&](const auto& s){return s.id==id;}))
                 ||(state_==State::Erasing&&std::any_of(eraseFillsBefore_.begin(),eraseFillsBefore_.end(),[&](const auto& s){return s.id==id;}))
-                ||(!editPreview_.empty()&&selection_.contains(id));});
+                ||(!editPreview_.empty()&&selection_.contains(id))
+                ||(!fragmentHoles_.empty()&&std::any_of(fragmentOriginals_.begin(),fragmentOriginals_.end(),[&](const auto& original){return objectId(original)==id;}));});
+        if(!fragmentHoles_.empty()){
+            for(const auto& object:fragmentHoles_)std::visit([&](const auto& item){all.emplace_back(&item);},object);
+            if(fragmentImage_)all.emplace_back(&*fragmentImage_);
+        }
         for(const auto& stroke:erasePreview_)all.emplace_back(&stroke);
         for(const auto& shape:eraseShapesPreview_)all.emplace_back(&shape);
         for(const auto& fill:eraseFillsPreview_)all.emplace_back(&fill);

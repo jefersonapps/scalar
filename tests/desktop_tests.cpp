@@ -45,6 +45,7 @@
 #include <QBuffer>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#include <ole2.h>
 #include <dwmapi.h>
 #endif
 #include <memory>
@@ -4183,6 +4184,133 @@ private slots:
         scene.reset(canvas.updatePaintNode(scene.release(),nullptr));
         QCOMPARE(scene->firstChild()->nextSibling()->lastChild()->type(),QSGNode::TransformNodeType);
         QVERIFY(controller.shutdown());
+    }
+    void clipboardPngPreservesColorsAndTransparency(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(64,32,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::transparent);
+        {QPainter painter(&bitmap);painter.fillRect(QRect(4,4,56,24),QColor(235,190,100,80));painter.fillRect(QRect(12,8,3,16),QColor(242,201,102));}
+        auto imported=encodeImage(bitmap,{48,44},controller.page()->size);imported.object.corners={{40,40},{56,40},{56,48},{40,48}};controller.cacheImage(imported.object.id,bitmap);controller.changeObjects({{{},CanvasObject(imported.object)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.selectText(QString::fromStdString(imported.object.id));
+        const auto verify=[&]{
+            canvas.copySelection();const auto* mime=QGuiApplication::clipboard()->mimeData();QVERIFY(mime);QCOMPARE(mime->formats().first(),QString("image/png"));QVERIFY(mime->hasImage());
+            const auto png=QImage::fromData(mime->data("image/png"),"PNG");QVERIFY(!png.isNull());QCOMPARE(png.pixelColor(0,0).alpha(),0);
+            const auto center=png.pixelColor(png.width()/2,png.height()/2);QCOMPARE(center.alpha(),80);QVERIFY(std::abs(center.red()-235)<=2);QVERIFY(std::abs(center.green()-190)<=2);QVERIFY(std::abs(center.blue()-100)<=2);
+            const auto native=qvariant_cast<QImage>(mime->imageData());QCOMPARE(native.format(),QImage::Format_ARGB32);QCOMPARE(native.pixelColor(native.width()/2,native.height()/2),center);
+            const auto loaded=ProjectStore::deserialize(mime->data("application/x-scalar-selection"));QVERIFY2(loaded,qPrintable(loaded.error));QCOMPARE(loaded.project.pages[0].images.size(),std::size_t(1));
+#ifdef Q_OS_WIN
+            const auto windowsPng=mime->data("application/x-qt-windows-mime;value=\"PNG\"");QCOMPARE(QImage::fromData(windowsPng,"PNG"),png);
+            if(QGuiApplication::platformName()=="windows"){
+                const auto format=RegisterClipboardFormatW(L"PNG");QVERIFY(IsClipboardFormatAvailable(format));
+                IDataObject* clipboard=nullptr;HRESULT readResult=CLIPBRD_E_CANT_OPEN;
+                QTRY_VERIFY_WITH_TIMEOUT(SUCCEEDED(readResult)||SUCCEEDED(readResult=OleGetClipboard(&clipboard)),5000);QVERIFY(clipboard);
+                FORMATETC request{};request.cfFormat=CLIPFORMAT(format);request.dwAspect=DVASPECT_CONTENT;request.lindex=-1;request.tymed=TYMED_HGLOBAL;
+                STGMEDIUM medium{};const auto status=clipboard->GetData(&request,&medium);QByteArray bytes;
+                if(SUCCEEDED(status)){
+                    const auto* memory=static_cast<const char*>(GlobalLock(medium.hGlobal));if(memory){bytes=QByteArray(memory,int(GlobalSize(medium.hGlobal)));GlobalUnlock(medium.hGlobal);}
+                    ReleaseStgMedium(&medium);
+                }
+                clipboard->Release();QCOMPARE(status,HRESULT(S_OK));QCOMPARE(QImage::fromData(bytes,"PNG"),png);
+            }
+#endif
+        };
+        verify();
+        canvas.setTool("fragment");
+        const auto send=[&](QEvent::Type type,QPointF point){const auto local=canvas.screenPoint(point);QMouseEvent event(type,local,local,Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        send(QEvent::MouseButtonPress,{40,40});send(QEvent::MouseButtonRelease,{56,48});QVERIFY(canvas.fragmentSelected());verify();
+        QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void rectangularFragmentsCopyMoveAndLeavePersistentHoles(){
+        for(const auto kind:{QString("image"),QString("shape"),QString("stroke"),QString("marker")}){
+            QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+            CanvasObject original;
+            if(kind=="image"){
+                QImage bitmap(200,200,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);auto imported=encodeImage(bitmap,{60,60},controller.page()->size);
+                imported.object.corners={{40,40},{80,40},{80,80},{40,80}};original=imported.object;controller.cacheImage(imported.object.id,bitmap);
+            }else if(kind=="shape"){
+                ShapeObject shape;shape.id=newId();shape.kind=ShapeKind::Rectangle;shape.vertices={{40,40},{80,40},{80,80},{40,80}};shape.fillOpacity=1;shape.style.rgba=0xff0000ff;original=shape;
+            }else{
+                StrokeObject stroke;stroke.id=newId();stroke.samples={{{40,60},1},{{80,60},1}};stroke.style.rgba=0xff0000ff;stroke.style.minWidthMm=stroke.style.maxWidthMm=6;stroke.marker=kind=="marker";original=stroke;
+            }
+            controller.changeObjects({{{},original}},CommandKind::AddObject);
+            InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("fragment");
+            const auto send=[&](QEvent::Type type,Point point){const auto p=canvas.screenPoint({point.x,point.y});QMouseEvent event(type,p,p,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+            const auto select=[&]{canvas.setTool("fragment");send(QEvent::MouseButtonPress,{50,55});send(QEvent::MouseMove,{70,65});send(QEvent::MouseButtonRelease,{70,65});};
+            select();QVERIFY(canvas.fragmentSelected());QCOMPARE(objects(*controller.page()).size(),std::size_t(1));
+            canvas.copySelection();const auto* mime=QGuiApplication::clipboard()->mimeData();QVERIFY(mime->hasImage());QVERIFY(mime->hasFormat("application/x-scalar-selection"));
+            const auto patch=qvariant_cast<QImage>(mime->imageData());QVERIFY(!patch.isNull());QVERIFY(patch.pixelColor(patch.width()/2,patch.height()/2).red()>200);
+            if(kind=="stroke"||kind=="marker")QCOMPARE(patch.pixelColor(0,0).alpha(),0);
+            canvas.clearSelection();QVERIFY(!canvas.fragmentSelected());QCOMPARE(objects(*controller.page()).size(),std::size_t(1));
+            select();send(QEvent::MouseButtonPress,{60,60});send(QEvent::MouseMove,{100,100});send(QEvent::MouseButtonRelease,{100,100});
+            QCOMPARE(objects(*controller.page()).size(),std::size_t(2));QCOMPARE(canvas.selectedCount(),1);QVERIFY(!canvas.fragmentSelected());
+            const auto source=findObject(*controller.page(),objectId(original));QVERIFY(source);QVERIFY(std::visit([](const auto& item){if constexpr(requires{item.eraseMask;})return item.eraseMask.has_value();else return false;},*source));
+            QVERIFY(!hitTest(*source,{60,60},0));QVERIFY(hitTest(*source,{45,60},0));
+            const auto paint=[](const Page& page){QImage image(840,1188,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::transparent);QPainter painter(&image);painter.scale(4,4);const auto error=paintPage(painter,page,4);painter.end();return std::pair{image,error};};
+            const auto [moved,error]=paint(*controller.page());QVERIFY2(error.isEmpty(),qPrintable(error));QCOMPARE(moved.pixelColor(240,240),QColor(Qt::white));QVERIFY(moved.pixelColor(400,400).red()>200);QVERIFY(moved.pixelColor(400,400).green()<20);
+            Project project;project.id=newId();project.name="Fragments";project.pages.push_back(*controller.page());const auto path=directory.filePath("fragment.scalar");QVERIFY(ProjectStore::save(path,project).isEmpty());const auto loaded=ProjectStore::load(path);QVERIFY2(loaded,qPrintable(loaded.error));const auto [saved,savedError]=paint(loaded.project.pages[0]);QVERIFY(savedError.isEmpty());QCOMPARE(saved.pixelColor(240,240),QColor(Qt::white));QCOMPARE(saved.pixelColor(400,400),moved.pixelColor(400,400));
+            controller.undo();QCOMPARE(objects(*controller.page()).size(),std::size_t(1));const auto restored=findObject(*controller.page(),objectId(original));QVERIFY(restored);QVERIFY(hitTest(*restored,{60,60},0));controller.redo();QCOMPARE(objects(*controller.page()).size(),std::size_t(2));QVERIFY(controller.shutdown());
+        }
+        QGuiApplication::clipboard()->clear();
+    }
+    void fragmentSelectionKeepsExistingErasureAndLockedObjects(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        ShapeObject locked;locked.id=newId();locked.kind=ShapeKind::Rectangle;locked.vertices={{40,40},{80,40},{80,80},{40,80}};locked.fillOpacity=1;locked.style.rgba=0x0000ffff;locked.properties.locked=true;
+        auto source=locked;source.id=newId();source.properties.locked=false;source.properties.zIndex=1;source.style.rgba=0xff0000ff;source.erasedRegions={{{55,60},{55,60},1,false}};
+        QImage mask(32,32,QImage::Format_ARGB32_Premultiplied);mask.fill(Qt::black);QByteArray data;QBuffer buffer(&data);QVERIFY(buffer.open(QIODevice::WriteOnly));QVERIFY(mask.save(&buffer,"PNG"));
+        source.eraseMask=EraseMask{{{45,44},{49,44},{49,48},{45,48}},std::make_shared<const std::vector<std::uint8_t>>(data.begin(),data.end()),32,32,std::make_shared<const std::vector<std::uint8_t>>(1024,255)};
+        controller.changeObjects({{{},CanvasObject(locked)},{{},CanvasObject(source)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("fragment");
+        const auto send=[&](QEvent::Type type,Point point){const auto p=canvas.screenPoint({point.x,point.y});QMouseEvent event(type,p,p,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        send(QEvent::MouseButtonPress,{50,55});send(QEvent::MouseButtonRelease,{70,65});QVERIFY(canvas.fragmentSelected());canvas.copySelection();const auto bitmap=qvariant_cast<QImage>(QGuiApplication::clipboard()->mimeData()->imageData());QVERIFY(!bitmap.isNull());QCOMPARE(bitmap.pixelColor(bitmap.width()/4,bitmap.height()/2).alpha(),0);
+        send(QEvent::MouseButtonPress,{60,60});send(QEvent::MouseMove,{100,100});send(QEvent::MouseButtonRelease,{100,100});
+        QCOMPARE(controller.page()->shapes.size(),std::size_t(2));QVERIFY(!controller.page()->shapes[0].eraseMask);QVERIFY(controller.page()->shapes[0].properties.locked);
+        const auto cut=findObject(*controller.page(),source.id);QVERIFY(cut);QVERIFY(!hitTest(*cut,{47,46},0));QVERIFY(!hitTest(*cut,{60,60},0));
+        controller.undo();const auto restored=findObject(*controller.page(),source.id);QVERIFY(restored);QVERIFY(!hitTest(*restored,{47,46},0));QVERIFY(hitTest(*restored,{60,60},0));QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void fragmentDragPreviewsHoleAndCanBeCancelled(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        // Image nodes render on both the software and GPU test backends.
+        QImage bitmap(240,200,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);auto imported=encodeImage(bitmap,{70,85},controller.page()->size);imported.object.corners={{40,60},{100,60},{100,110},{40,110}};controller.cacheImage(imported.object.id,bitmap);controller.changeObjects({{{},CanvasObject(imported.object)}},CommandKind::AddObject);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1400,1000);QVERIFY(QTest::qWaitForWindowExposed(window));QCoreApplication::processEvents();auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->fitPage();canvas->setTool("fragment");
+        const auto point=[&](QPointF p){return canvas->mapToScene(canvas->screenPoint(p)).toPoint();};
+        QTRY_VERIFY(window->grabWindow().pixelColor(point({65,80})).green()<40);
+        const auto select=[&]{QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point({50,70}));QTest::mouseMove(window,point({80,95}));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point({80,95}));};
+        select();QTRY_VERIFY(canvas->fragmentSelected());QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point({65,80}));QTest::mouseMove(window,point({140,160}));
+        QTRY_COMPARE(window->grabWindow().pixelColor(point({65,80})),QColor(Qt::white));QVERIFY(window->grabWindow().pixelColor(point({140,160})).red()>200);QVERIFY(window->grabWindow().pixelColor(point({140,160})).green()<40);QVERIFY(!controller.page()->images[0].eraseMask);QCOMPARE(controller.page()->images.size(),std::size_t(1));
+        QTest::keyClick(window,Qt::Key_Escape);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point({140,160}));QVERIFY(!canvas->fragmentSelected());QTRY_VERIFY(window->grabWindow().pixelColor(point({65,80})).green()<40);QVERIFY(!controller.page()->images[0].eraseMask);QCOMPARE(controller.page()->images.size(),std::size_t(1));
+        select();QTRY_VERIFY(canvas->fragmentSelected());QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point({65,80}));QTest::mouseMove(window,point({140,160}));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point({140,160}));QCOMPARE(controller.page()->images.size(),std::size_t(2));QVERIFY(controller.page()->images[0].eraseMask);QTRY_COMPARE(window->grabWindow().pixelColor(point({65,80})),QColor(Qt::white));
+        QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void fragmentToolbarShortcutsAndContextMenu(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        ShapeObject shape;shape.id=newId();shape.kind=ShapeKind::Rectangle;shape.vertices={{40,60},{100,60},{100,110},{40,110}};shape.fillOpacity=1;shape.style.rgba=0x397ce0ff;controller.addShape(shape);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1500,1000);QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        QCoreApplication::processEvents();canvas->fitPage();
+        auto* button=findVisualItem(window->contentItem(),"fragmentToolButton");QVERIFY(button);QVERIFY(QMetaObject::invokeMethod(button,"clicked"));QCOMPARE(canvas->tool(),QString("fragment"));
+        const auto point=[&](QPointF p){return canvas->mapToScene(canvas->screenPoint(p)).toPoint();};
+        const auto select=[&]{canvas->setTool("fragment");QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point({50,70}));QTest::mouseMove(window,point({80,95}));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point({80,95}));};
+        select();QTRY_VERIFY(canvas->fragmentSelected());auto* frame=findVisualItem(window->contentItem(),"fragmentSelectionFrame");QVERIFY(frame);QVERIFY(frame->isVisible());QVERIFY(frame->property("animating").toBool());const auto phase=frame->property("dashOffset").toDouble();QTRY_VERIFY(frame->property("dashOffset").toDouble()!=phase);
+        QTest::keyClick(window,Qt::Key_C,Qt::ControlModifier);QVERIFY(QGuiApplication::clipboard()->mimeData()->hasImage());QVERIFY(!controller.page()->shapes[0].eraseMask);
+        QTest::mouseClick(window,Qt::RightButton,Qt::NoModifier,point({65,80}));auto* menu=window->findChild<QObject*>("selectionContextMenu");QVERIFY(menu);QTRY_VERIFY(menu->property("opened").toBool());
+        for(const auto* name:{"contextCopySelectionButton","contextCutSelectionButton","contextPasteSelectionButton","contextClearSelectionButton"})QVERIFY(findVisualItem(window->contentItem(),name));
+        auto* clear=findVisualItem(window->contentItem(),"contextClearSelectionButton");QVERIFY(QMetaObject::invokeMethod(clear,"clicked"));QTRY_VERIFY(!canvas->fragmentSelected());QVERIFY(!controller.page()->shapes[0].eraseMask);QTRY_VERIFY(!menu->property("visible").toBool());
+        select();QTRY_VERIFY(canvas->fragmentSelected());QTest::keyClick(window,Qt::Key_X,Qt::ControlModifier);QTRY_VERIFY(!canvas->fragmentSelected());QVERIFY(controller.page()->shapes[0].eraseMask);
+        controller.undo();QVERIFY(!controller.page()->shapes[0].eraseMask);
+        const auto destination=point({140,150});QTest::mouseMove(window,destination);QCursor::setPos(window->mapToGlobal(destination));const auto expected=canvas->pastePosition();
+        QTest::keyClick(window,Qt::Key_V,Qt::ControlModifier);QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));const auto b=bounds(CanvasObject(controller.page()->images[0]));QVERIFY(std::abs((b.left+b.right)/2-expected.x())<1e-6);QVERIFY(std::abs((b.top+b.bottom)/2-expected.y())<1e-6);
+        QTest::mouseClick(window,Qt::RightButton,Qt::NoModifier,point({160,200}));QTRY_VERIFY(menu->property("opened").toBool());auto* paste=findVisualItem(window->contentItem(),"contextPasteSelectionButton");QVERIFY(paste);QVERIFY(QMetaObject::invokeMethod(paste,"clicked"));QTRY_COMPARE(controller.page()->images.size(),std::size_t(2));const auto pasted=bounds(CanvasObject(controller.page()->images.back()));QVERIFY(std::abs((pasted.left+pasted.right)/2-160)<.5);QVERIFY(std::abs((pasted.top+pasted.bottom)/2-200)<.5);
+        QVERIFY(warnings.isEmpty());QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void pasteUsesMousePositionForObjectsAndExternalImages(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        StrokeObject stroke;stroke.id=newId();stroke.samples={{{40,40},1},{{60,50},1}};controller.addStroke(stroke);
+        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.selectText(QString::fromStdString(stroke.id));canvas.copySelection();
+        const auto hover=[&](QPointF point){const auto local=canvas.screenPoint(point);QHoverEvent event(QEvent::HoverMove,local,local,local);canvas.hoverMoveEvent(&event);};
+        for(const double zoom:{.5,2.}){
+            canvas.setZoom(zoom);hover({135,110});canvas.pasteSelection();const auto b=bounds(CanvasObject(controller.page()->strokes.back()));QVERIFY(std::abs((b.left+b.right)/2-135)<1e-6);QVERIFY(std::abs((b.top+b.bottom)/2-110)<1e-6);
+        }
+        QImage image(80,40,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::green);QGuiApplication::clipboard()->setImage(image);hover({90,180});canvas.pasteSelection();QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));const auto b=bounds(CanvasObject(controller.page()->images.back()));QVERIFY(std::abs((b.left+b.right)/2-90)<1e-6);QVERIFY(std::abs((b.top+b.bottom)/2-180)<1e-6);
+        QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
     }
     void selectionClipboardAcrossPages(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
