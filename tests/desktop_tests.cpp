@@ -866,6 +866,31 @@ private slots:
         }
         delete scene;QCOMPARE(controller.page()->strokes.size(),std::size_t(2));QVERIFY(controller.shutdown());
     }
+    void predefinedShapesRequireDragging(){
+        for(const auto tool:{QString("rectangle"),QString("circle"),QString("ellipse"),QString("triangle"),QString("line")})for(const bool tablet:{false,true})for(const double zoom:{.25,1.,4.}){
+            QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+            InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.setZoom(zoom);canvas.setTool(tool);
+            QPointingDevice pen("Shape test pen",1,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+            const auto send=[&](QEvent::Type type,QPointF position){
+                if(tablet){
+                    const auto tabletType=type==QEvent::MouseButtonPress?QEvent::TabletPress:type==QEvent::MouseMove?QEvent::TabletMove:QEvent::TabletRelease;
+                    QTabletEvent event(tabletType,&pen,position,position,type==QEvent::MouseButtonRelease?0.:.7,0,0,0,0,0,Qt::NoModifier,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton);QCoreApplication::sendEvent(&canvas,&event);
+                }else{
+                    QMouseEvent event(type,position,position,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                    if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);
+                }
+            };
+            const auto start=canvas.screenPoint({100,140});
+            for(const auto delta:{QPointF(),QPointF(1,1)}){
+                send(QEvent::MouseButtonPress,start);send(QEvent::MouseMove,start+delta);send(QEvent::MouseButtonRelease,start+delta);
+                QVERIFY(controller.page()->shapes.empty());QVERIFY(controller.page()->strokes.empty());QVERIFY(!controller.canUndo());QVERIFY(!canvas.drawing());QCOMPARE(canvas.tool(),tool);
+            }
+            // A small intentional drag remains valid even when zoomed out.
+            const auto end=start+QPointF(4,4);send(QEvent::MouseButtonPress,start);send(QEvent::MouseMove,end);send(QEvent::MouseButtonRelease,end);
+            QCOMPARE(controller.page()->shapes.size(),std::size_t(1));QVERIFY(controller.page()->strokes.empty());QVERIFY(controller.canUndo());
+            controller.undo();QVERIFY(controller.page()->shapes.empty());QVERIFY(!controller.canUndo());controller.redo();QCOMPARE(controller.page()->shapes.size(),std::size_t(1));QVERIFY(controller.shutdown());
+        }
+    }
     void predefinedShapesKeepInitialAnchor(){
         for(const auto tool:{QString("circle"),QString("ellipse"),QString("triangle"),QString("rectangle"),QString("line")})for(const auto delta:{Point{20,15},Point{-20,15},Point{20,-15},Point{-20,-15}}){
             QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.setTool(tool);

@@ -359,6 +359,8 @@ void CanvasItem::beginRecognition(){
 }
 void CanvasItem::commit(){
     if(state_==State::DrawingCompass){finishGeometryPointer();return;}
+    // Treat clicks and pointer jitter as an aborted shape, at any zoom level.
+    if(state_==State::CreatingShape&&length(lastPan_-dragStart_)*view_.pixelsPerMm*view_.zoom<3){cancelStroke();return;}
     if(!drawing())return;holdTimer_.stop();++inputEpoch_;
     if(controller_){if(previewShape_&&state_==State::ShapePreview)controller_->addRecognizedStroke(current_,*previewShape_);else if(previewShape_&&state_==State::CreatingShape)controller_->addShape(*previewShape_);else controller_->addStroke(current_);}
     state_=State::Idle;current_={};previewShape_.reset();guidedArc_=false;guidedArcBoundary_.reset();guidedEdge_.reset();emit drawingChanged();selectionUpdated();
