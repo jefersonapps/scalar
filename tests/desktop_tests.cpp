@@ -905,10 +905,11 @@ private slots:
         QVERIFY(controller.textEmphasis(source->property("textDocument").value<QObject*>(),0,7)["bold"].toBool());
         QVERIFY(QMetaObject::invokeMethod(editor,"finish"));QTRY_VERIFY(!editor->property("active").toBool());QCOMPARE(controller.page()->texts[0].fontSizePt,24.);QCOMPARE(controller.page()->texts[0].lineSpacing,2.);
         auto* alignment=findVisualItem(window->contentItem(),"toolbarTextAlignment");QVERIFY(alignment);
-        auto* alignmentPopup=alignment->property("popup").value<QObject*>();QVERIFY(alignmentPopup);
-        const auto trigger=alignment->mapToScene({alignment->width()/2,alignment->height()/2}).toPoint();
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,trigger);QTRY_VERIFY(alignmentPopup->property("opened").toBool());
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,trigger);QTRY_VERIFY(!alignmentPopup->property("visible").toBool());
+        qreal previousRight=-1;
+        for(const auto key:{"left","center","right","justify"}){
+            auto* button=findVisualItem(window->contentItem(),"toolbarTextAlignment_"+QString(key));QVERIFY(button);
+            QVERIFY(button->x()>=previousRight);previousRight=button->x()+button->width();
+        }
         auto* font=findVisualItem(window->contentItem(),"toolbarTextFont");QVERIFY(font);
         const auto fontTrigger=font->mapToScene({font->width()/2,font->height()/2}).toPoint();
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,fontTrigger);QTRY_VERIFY(font->property("expanded").toBool());
@@ -921,6 +922,67 @@ private slots:
             QTRY_VERIFY(!editor->property("active").toBool());QCOMPARE(canvas->tool(),QString("select"));QCOMPARE(controller.page()->texts.size(),std::size_t(1));
         }
         QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void justifiedTextCanBeSelectedEditedAndCommitted(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        controller.upsertText({},QPointF(80,100),{{"source","One two three four five six seven eight nine ten"},{"boxWidthMm",60},{"latexEnabled",false}});
+        QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->setTool("select");canvas->selectText(QString::fromStdString(controller.page()->texts[0].id));canvas->editSelectedText();
+        auto* editor=window->findChild<QObject*>("inlineTextEditor");QVERIFY(editor);QTRY_VERIFY(editor->property("active").toBool());
+        QCoreApplication::processEvents();
+        auto* alignment=findVisualItem(window->contentItem(),"toolbarTextAlignment_justify");QVERIFY(alignment);
+        QVERIFY(QMetaObject::invokeMethod(alignment,"clicked"));QCOMPARE(editor->property("draft").toMap()["alignment"].toInt(),3);QVERIFY(alignment->property("selected").toBool());
+        auto* source=findVisualItem(window->contentItem(),"textSource");QVERIFY(source);QCOMPARE(controller.textAlignment(source->property("textDocument").value<QObject*>(),0),3);
+        QVERIFY(QMetaObject::invokeMethod(editor,"finish"));QTRY_VERIFY(!editor->property("active").toBool());QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts[0].alignment,3);
+        controller.undo();QCOMPARE(controller.page()->texts[0].alignment,0);controller.redo();QCOMPARE(controller.page()->texts[0].alignment,3);
+        canvas->selectText(QString::fromStdString(controller.page()->texts[0].id));canvas->editSelectedText();QTRY_VERIFY(editor->property("active").toBool());QCOMPARE(editor->property("draft").toMap()["alignment"].toInt(),3);
+        QVERIFY(QMetaObject::invokeMethod(editor,"cancel"));QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void alignmentAppliesOnlyToSelectedParagraphsAndSurvivesReopen(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        const QString text=QString::fromUtf8("Primeiro parágrafo à esquerda.\nCentralizar apenas este trecho.\nÚltimo parágrafo à esquerda.");
+        controller.upsertText({},QPointF(40,80),{{"source",text},{"boxWidthMm",80},{"latexEnabled",false}});QTRY_VERIFY(!controller.textBusy());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->setTool("select");canvas->selectText(QString::fromStdString(controller.page()->texts[0].id));canvas->editSelectedText();
+        auto* editor=window->findChild<QObject*>("inlineTextEditor");QVERIFY(editor);QTRY_VERIFY(editor->property("active").toBool());QCoreApplication::processEvents();
+        auto* source=findVisualItem(window->contentItem(),"textSource");QVERIFY(source);auto* doc=source->property("textDocument").value<QObject*>();QVERIFY(doc);
+        const int second=text.indexOf('\n')+1,third=text.lastIndexOf('\n')+1;
+        // Select part of the middle paragraph, ending at the next paragraph's start.
+        QVERIFY(QMetaObject::invokeMethod(source,"select",Q_ARG(int,second+2),Q_ARG(int,third)));
+        auto* alignment=findVisualItem(window->contentItem(),"toolbarTextAlignment_center");QVERIFY(alignment);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,alignment->mapToScene({alignment->width()/2,alignment->height()/2}).toPoint());
+        QVERIFY(alignment->property("selected").toBool());
+        QCOMPARE(controller.textAlignment(doc,0),0);QCOMPARE(controller.textAlignment(doc,second),1);QCOMPARE(controller.textAlignment(doc,third),0);
+        QCOMPARE(source->property("selectionStart").toInt(),second+2);QCOMPARE(source->property("selectionEnd").toInt(),third);
+        QVERIFY(QMetaObject::invokeMethod(editor,"finish"));QTRY_VERIFY(!editor->property("active").toBool());QTRY_VERIFY(!controller.textBusy());
+        const auto paragraphs=controller.page()->texts[0].paragraphs;QCOMPARE(paragraphs.size(),std::size_t(3));QCOMPARE(paragraphs[0].alignment,0);QCOMPARE(paragraphs[1].alignment,1);QCOMPARE(paragraphs[2].alignment,0);
+        const auto path=directory.filePath("paragraphs.scalar");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.dirty());controller.openPath(path);QTRY_VERIFY(!controller.loading());QCOMPARE(controller.page()->texts[0].paragraphs,paragraphs);
+        canvas->selectText(QString::fromStdString(controller.page()->texts[0].id));canvas->editSelectedText();QTRY_VERIFY(editor->property("active").toBool());QCoreApplication::processEvents();
+        QCOMPARE(controller.textAlignment(doc,0),0);QCOMPARE(controller.textAlignment(doc,second),1);QCOMPARE(controller.textAlignment(doc,third),0);
+        // With only a cursor, align the current paragraph.
+        source->setProperty("cursorPosition",third+2);
+        auto* right=findVisualItem(window->contentItem(),"toolbarTextAlignment_right");QVERIFY(right);QVERIFY(QMetaObject::invokeMethod(right,"clicked"));
+        QCOMPARE(controller.textAlignment(doc,0),0);QCOMPARE(controller.textAlignment(doc,second),1);QCOMPARE(controller.textAlignment(doc,third),2);
+        QVERIFY(right->property("selected").toBool());QVERIFY(!alignment->property("selected").toBool());
+        source->setProperty("cursorPosition",0);auto* left=findVisualItem(window->contentItem(),"toolbarTextAlignment_left");QVERIFY(left);QVERIFY(left->property("selected").toBool());QVERIFY(!right->property("selected").toBool());
+        QVERIFY(QMetaObject::invokeMethod(editor,"cancel"));QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void openedBoardHasTextVisualsBeforePageIsShown(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        for(int i=0;i<20;++i){
+            TextObject text;text.id=newId();text.source="Saved text "+std::to_string(i);text.fontFamily=latexTextFont().toStdString();text.corners={{20.,20.+i*10}};text=prepareText(text).object;
+            controller.changeObjects({{{},CanvasObject(text)}},CommandKind::AddObject);
+        }
+        const auto path=directory.filePath("ready-texts.scalar");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.dirty());controller.home();
+        bool shown=false,ready=false;
+        const auto connection=connect(&controller,&AppController::pageChanged,&controller,[&]{
+            if(!controller.page())return;shown=true;ready=true;
+            for(const auto& text:controller.page()->texts)ready&=!controller.image(text.id).isNull();
+        });
+        controller.openPath(path);QTRY_VERIFY(!controller.loading());QVERIFY(shown);QVERIFY(ready);QCOMPARE(controller.page()->texts.size(),std::size_t(20));disconnect(connection);QVERIFY(controller.shutdown());
     }
     void rotatedTextControlsAndInlineCornerResize(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
@@ -2593,6 +2655,63 @@ private slots:
         QVERIFY(options->property("height").toDouble()<window->height());QVERIFY(options->property("y").toDouble()>=0);QVERIFY(options->property("y").toDouble()+options->property("height").toDouble()<=window->height());
         QVERIFY(window->grabWindow().save("screenshots/milestone5-ruler-options-small.png"));QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
     }
+    void tabletPageNavigation_data(){
+        QTest::addColumn<bool>("zeroPressurePress");
+        QTest::addColumn<bool>("compact");
+        for(bool zero:{false,true})for(bool compact:{false,true})
+            QTest::newRow(qPrintable(QString("pressure-%1-compact-%2").arg(zero).arg(compact)))<<zero<<compact;
+    }
+    void tabletPageNavigation(){
+        QFETCH(bool,zeroPressurePress);QFETCH(bool,compact);
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        if(compact)window->resize(520,640);
+        QVERIFY(QTest::qWaitForWindowExposed(window));QTRY_VERIFY(!controller.busy());
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);QTRY_VERIFY(canvas->isEnabled());
+        QPointingDevice pen("UI test stylus",981,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
+            QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+        auto send=[&](QEvent::Type type,QPointF position,double pressure){
+            QTabletEvent event(type,&pen,position,window->mapToGlobal(position.toPoint()),pressure,0,0,0,0,0,Qt::NoModifier,
+                type==QEvent::TabletMove?Qt::NoButton:Qt::LeftButton,type==QEvent::TabletRelease?Qt::NoButton:Qt::LeftButton);
+            event.setAccepted(false);
+            QCoreApplication::sendEvent(window,&event);
+            // Platform delivery synthesizes mouse input for unhandled tablet
+            // events. sendEvent bypasses that QGuiApplication platform step.
+            if(!event.isAccepted()){
+                const auto mouseType=type==QEvent::TabletPress?QEvent::MouseButtonPress:type==QEvent::TabletRelease?QEvent::MouseButtonRelease:QEvent::MouseMove;
+                QMouseEvent mouse(mouseType,position,position,window->mapToGlobal(position.toPoint()),
+                    event.button(),event.buttons(),event.modifiers(),Qt::MouseEventSynthesizedByQt);
+                QCoreApplication::sendEvent(window,&mouse);
+            }
+        };
+        auto click=[&](const QString& name){
+            auto* button=findVisualItem(window->contentItem(),name);if(!button||!button->isVisible())return false;
+            const auto position=button->mapToScene({button->width()/2,button->height()/2});
+            send(QEvent::TabletPress,position,zeroPressurePress?0.:.6);
+            send(QEvent::TabletMove,position+QPointF(1,0),.6);
+            send(QEvent::TabletRelease,position+QPointF(1,0),0);
+            return true;
+        };
+        QVERIFY(click("newPageButton"));QCOMPARE(controller.pageCount(),2);QCOMPARE(controller.currentPage(),1);
+        QTRY_VERIFY(!controller.busy());QVERIFY(click("previousPageButton"));QCOMPARE(controller.currentPage(),0);
+        QVERIFY(click("nextPageButton"));QCOMPARE(controller.currentPage(),1);
+        QVERIFY(controller.page()->strokes.empty());QVERIFY(!canvas->drawing());
+        QVERIFY(click("pageCounterButton"));auto* panel=window->findChild<QObject*>("pagesPanel");QVERIFY(panel);
+        QTRY_VERIFY(panel->property("opened").toBool());QVERIFY(QMetaObject::invokeMethod(panel,"close"));
+        QTRY_VERIFY(!panel->property("visible").toBool());QTRY_VERIFY(canvas->isEnabled());
+        // Disabled controls and a drag starting on the navigator must never ink the board.
+        QVERIFY(click("nextPageButton"));QCOMPARE(controller.currentPage(),1);
+        auto* navigator=findVisualItem(window->contentItem(),"pageNavigator");QVERIFY(navigator);
+        const auto start=navigator->mapToScene({2,2});const auto center=canvas->mapToScene({canvas->width()/2,canvas->height()/2});
+        send(QEvent::TabletPress,start,.6);send(QEvent::TabletMove,center,.6);send(QEvent::TabletRelease,center,0);
+        QVERIFY(controller.page()->strokes.empty());QVERIFY(!canvas->drawing());
+        // A subsequent stroke still works, including a release over the navigator.
+        send(QEvent::TabletPress,center,.6);send(QEvent::TabletMove,center+QPointF(20,0),.6);send(QEvent::TabletRelease,start,0);
+        QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(!canvas->drawing());
+        QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
+    }
     void quickPageNavigation(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.setTheme("Dark");controller.newDefault();controller.addPage();controller.selectPage(0);
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
@@ -2928,6 +3047,61 @@ private slots:
             controller.undo();controller.undo();
         }
         QVERIFY(controller.shutdown());
+    }
+    void selectionDistributionKeepsSizesEndpointsAndUndo(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(64,32,QImage::Format_ARGB32);bitmap.fill(Qt::cyan);auto first=encodeImage(bitmap,{20,20},controller.page()->size);auto last=encodeImage(bitmap,{170,180},controller.page()->size);
+        ShapeObject rectangle;rectangle.id=newId();rectangle.kind=ShapeKind::Rectangle;rectangle.vertices={{50,50},{75,50},{75,80},{50,80}};
+        StrokeObject stroke;stroke.id=newId();stroke.samples={{{95,100},1},{{105,110},1}};
+        controller.cacheImage(first.object.id,first.image);controller.cacheImage(last.object.id,last.image);
+        controller.changeObjects({{{},CanvasObject(first.object)},{{},CanvasObject(rectangle)},{{},CanvasObject(stroke)},{{},CanvasObject(last.object)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1200);canvas.setHeight(1000);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("select");
+        const auto send=[&](QEvent::Type type,Point point){const auto p=canvas.screenPoint({point.x,point.y});QMouseEvent event(type,p,p,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        send(QEvent::MouseButtonPress,{1,1});send(QEvent::MouseMove,{205,260});send(QEvent::MouseButtonRelease,{205,260});QCOMPARE(canvas.selectedCount(),4);
+        const auto ordered=[&](bool horizontal){auto all=objects(*controller.page());std::sort(all.begin(),all.end(),[&](const auto& a,const auto& b){const auto x=bounds(a),y=bounds(b);return horizontal?x.left+x.right<y.left+y.right:x.top+x.bottom<y.top+y.bottom;});return all;};
+        for(const bool horizontal:{true,false}){
+            const auto before=ordered(horizontal);canvas.distributeSelection(horizontal?"horizontal":"vertical");const auto after=ordered(horizontal);QCOMPARE(canvas.selectedCount(),4);
+            const auto gap=[&](std::size_t i){const auto a=bounds(after[i-1]),b=bounds(after[i]);return horizontal?b.left-a.right:b.top-a.bottom;};
+            for(std::size_t i=1;i<after.size();++i)QVERIFY(std::abs(gap(i)-gap(1))<1e-8);
+            for(std::size_t i=0;i<after.size();++i){const auto a=bounds(before[i]),b=bounds(after[i]);QCOMPARE(objectId(before[i]),objectId(after[i]));QVERIFY(std::abs(a.width()-b.width())<1e-8);QVERIFY(std::abs(a.height()-b.height())<1e-8);
+                QVERIFY(std::abs((horizontal?a.top:a.left)-(horizontal?b.top:b.left))<1e-8);if(i==0||i+1==after.size()){QVERIFY(std::abs(a.left-b.left)<1e-8);QVERIFY(std::abs(a.top-b.top)<1e-8);}}
+            controller.undo();for(const auto& object:before){const auto restored=findObject(*controller.page(),objectId(object));QVERIFY(restored);QCOMPARE(bounds(*restored).left,bounds(object).left);QCOMPARE(bounds(*restored).top,bounds(object).top);}
+            controller.redo();QCOMPARE(canvas.selectedCount(),4);controller.undo();
+        }
+        auto locked=rectangle;locked.properties.locked=true;++locked.properties.revision;controller.changeObjects({{CanvasObject(rectangle),CanvasObject(locked)}},CommandKind::ChangeStyle);
+        QVERIFY(controller.setPageSize("Infinito",210,297,false));canvas.distributeSelection("horizontal");QCOMPARE(canvas.selectedCount(),4);
+        QCOMPARE(controller.page()->shapes.front().vertices,rectangle.vertices);const auto distributed=ordered(true);const auto a=bounds(distributed[1]),b=bounds(distributed[2]),c=bounds(distributed[3]);QVERIFY(std::abs((b.left-a.right)-(c.left-b.right))<1e-8);
+        QVERIFY(controller.shutdown());
+    }
+    void selectionDistributionButtonsOperateOnThreeImages(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1500,950);QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        QImage bitmap(64,32,QImage::Format_ARGB32);bitmap.fill(Qt::cyan);std::vector<ObjectChange> changes;
+        for(const double x:{50.,90.,165.}){auto image=encodeImage(bitmap,{x,100},controller.page()->size);controller.cacheImage(image.object.id,image.image);changes.push_back({{},CanvasObject(image.object)});}
+        controller.changeObjects(std::move(changes),CommandKind::AddObject);canvas->fitPage();canvas->setTool("select");
+        const auto first=canvas->mapToScene(canvas->screenPoint({20,80})).toPoint(),last=canvas->mapToScene(canvas->screenPoint({195,120})).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,first);QTest::mouseMove(window,last);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,last);QCOMPARE(canvas->selectedCount(),3);
+        auto* bar=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(bar);auto* horizontal=findVisualItem(bar,"distributeSelection_horizontal");auto* vertical=findVisualItem(bar,"distributeSelection_vertical");QVERIFY(horizontal&&vertical);QVERIFY(horizontal->isVisible());QVERIFY(vertical->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(horizontal,"clicked"));auto images=controller.page()->images;std::sort(images.begin(),images.end(),[](const auto& a,const auto& b){return bounds(CanvasObject(a)).left<bounds(CanvasObject(b)).left;});const auto a=bounds(CanvasObject(images[0])),b=bounds(CanvasObject(images[1])),c=bounds(CanvasObject(images[2]));QVERIFY(std::abs((b.left-a.right)-(c.left-b.right))<1e-8);
+        canvas->selectText(QString::fromStdString(images.front().id));QVERIFY(!horizontal->isVisible());QVERIFY(!vertical->isVisible());QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
+    }
+    void imageSelectionSurvivesZoomPanAndRenderRefresh(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1500,950);QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        QImage bitmap(64,32,QImage::Format_ARGB32);bitmap.fill(Qt::green);controller.importImageData(bitmap,{60,100});QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));QTRY_VERIFY(!controller.documentBusy());
+        const auto id=controller.page()->images.front().id;QCOMPARE(canvas->selectedCount(),1);canvas->fitPage();const auto initialZoom=canvas->zoom();
+        const auto position=canvas->mapToScene(canvas->screenPoint({165,210}));
+        const auto wheel=[&](int angle,Qt::KeyboardModifiers modifiers=Qt::NoModifier){QWheelEvent event(position,window->mapToGlobal(position.toPoint()),{},QPoint(0,angle),Qt::NoButton,modifiers,Qt::NoScrollPhase,false);QCoreApplication::sendEvent(window,&event);};
+        wheel(120*40);QVERIFY(canvas->zoom()>initialZoom*5);QVERIFY(!canvas->selectionFrame().intersects(QRectF(0,0,canvas->width(),canvas->height())));
+        QTest::qWait(200);QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionHandles().size(),9);auto* panel=findVisualItem(window->contentItem(),"objectPropertiesPanel");QVERIFY(panel&&panel->isVisible());
+        wheel(-120*40);QVERIFY(std::abs(canvas->zoom()-initialZoom)<1e-8);QVERIFY(canvas->selectionFrame().intersects(QRectF(0,0,canvas->width(),canvas->height())));QCOMPARE(canvas->selectedCount(),1);
+        wheel(120*25,Qt::ControlModifier);QCOMPARE(canvas->selectedCount(),1);wheel(-120*25,Qt::ControlModifier);QCOMPARE(canvas->selectedCount(),1);
+        // Render availability and edits to unrelated objects do not own selection.
+        const auto cached=controller.image(id);controller.cacheImage(id,QImage{});StrokeObject stroke;stroke.id=newId();stroke.samples={{{20,20},1},{{30,30},1}};controller.addStroke(stroke);
+        QCOMPARE(canvas->selectedCount(),1);controller.cacheImage(id,cached);controller.undo();QCOMPARE(canvas->selectedCount(),1);
+        canvas->alignSelection("hcenter","page");QCOMPARE(canvas->selectedCount(),1);QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
     void imageCropControlsPreviewAndCancel(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();

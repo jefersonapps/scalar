@@ -20,6 +20,11 @@
 #include <QSet>
 #include <QHash>
 namespace scalar {
+struct OpenProjectResult {
+    LoadResult document;
+    QHash<QString,TextVisual> texts;
+    double scale=8;
+};
 class AppController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* constructionRecorder READ constructionRecorder CONSTANT)
@@ -104,6 +109,10 @@ public:
     Q_INVOKABLE QVariantList textFormats(QObject* document,bool defaultBold,bool defaultItalic) const;
     Q_INVOKABLE void setTextLineSpacing(QObject* document,double value);
     Q_INVOKABLE void restoreTextFormats(QObject* document,const QVariantList& formats);
+    Q_INVOKABLE void alignTextSelection(QObject* document,int start,int end,int alignment);
+    Q_INVOKABLE int textAlignment(QObject* document,int position) const;
+    Q_INVOKABLE QVariantList textParagraphs(QObject* document) const;
+    Q_INVOKABLE void restoreTextParagraphs(QObject* document,int alignment,const QVariantList& paragraphs);
     QString textError() const {return textError_;}
     Q_INVOKABLE QVariantMap textValues(const QString& id) const;
     Q_INVOKABLE void upsertText(const QString& id,QPointF position,const QVariantMap& values);
@@ -282,7 +291,7 @@ private:
     QString pendingImportFolder_;
     bool importingProject_=false;
     bool openImportedProject_=false;
-    void install(Project project,const QString& path);
+    void install(Project project,const QString& path,const OpenProjectResult* prepared=nullptr);
     Page& current(){return project_.pages[currentPage_];}
     History& history(){return histories_[current().id];}
     void scheduleThumbnails();
@@ -312,7 +321,7 @@ private:
     QFutureWatcher<SaveResult> renameWatcher_;
     bool renamePending_=false;
     void finishRename();
-    QFutureWatcher<LoadResult> loadWatcher_;
+    QFutureWatcher<OpenProjectResult> loadWatcher_;
     QFutureWatcher<std::vector<ImportedImage>> imageWatcher_;
     QFutureWatcher<PageImages> pageImagesWatcher_;
     bool pageImagesPending_=false;

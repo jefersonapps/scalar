@@ -125,12 +125,24 @@ void CanvasItem::setController(AppController* c){
     selectedObjectsCacheValid_=false;
     if(controller_==c)return;cancelImageCrop();if(controller_)disconnect(controller_,nullptr,this,nullptr);controller_=c;viewPageId_.clear();magneticPage_=nullptr;magneticRevision_=~std::uint64_t(0);compassMagnet_.reset();rulerMagnet_.reset();
     if(c)connect(c,&AppController::documentChanged,this,[this]{
+        struct SelectionRevision {std::string id;std::size_t kind;std::uint64_t revision;};
+        std::vector<SelectionRevision> previouslySelected;previouslySelected.reserve(selectedObjectsCache_.size());
+        for(const auto& object:selectedObjectsCache_)previouslySelected.push_back({objectId(object),object.index(),properties(object).revision});
         cancelImageCrop();
         if(compassMagnet_||rulerMagnet_||protractorMagnet_){protractorMagnet_.reset();compassMagnet_.reset();rulerMagnet_.reset();emit geometryToolsChanged();}
         // An external edit/undo invalidates the gesture's spatial snapshot.
         // commitErase switches to Idle before publishing its own changes.
         if(state_==State::Erasing||affineSelectionPreview_)cancelStroke();
-        if(controller_->page()){selection_.prune(*controller_->page());const auto ids=selection_.ids();for(const auto& id:ids)if(auto object=findObject(*controller_->page(),id);object&&!hasVisibleInk(*object))selection_.select(id,true);}else selection_.clear();selectionUpdated();update();
+        if(controller_->page()){
+            selection_.prune(*controller_->page());const auto ids=selection_.ids();
+            for(const auto& id:ids)if(auto object=findObject(*controller_->page(),id)){
+                const auto previous=std::find_if(previouslySelected.begin(),previouslySelected.end(),[&](const auto& item){return item.id==id;});
+                // Zoom can asynchronously refresh other objects' textures. An
+                // unchanged selection must not depend on those render updates.
+                const bool changed=previous==previouslySelected.end()||previous->kind!=object->index()||previous->revision!=properties(*object).revision;
+                if(!properties(*object).visible||(changed&&!hasVisibleInk(*object)))selection_.select(id,true);
+            }
+        }else selection_.clear();selectionUpdated();update();
     });
     if(c)connect(c,&AppController::pageChanged,this,[this]{cancelStroke();resetGeometryTools();selection_.clear();selectionUpdated();restorePageView();});
     if(c)connect(c,&AppController::preferencesChanged,this,&CanvasItem::penChanged);
@@ -535,7 +547,18 @@ bool CanvasItem::tablet(QTabletEvent* e,QPointF local){
     TabletEventTrace diagnostic(this,e,local);
     if(!isVisible()||!isEnabled())return false;
     tabletInProximity_=true;
-    const bool inside=QRectF(0,0,width(),height()).contains(local)&&!toolbarExclusion_.contains(local)&&!optionsExclusion_.contains(local);
+    const bool overControl=std::any_of(tabletInputExclusions_.cbegin(),tabletInputExclusions_.cend(),[&](QQuickItem* item){
+        return item&&item->isVisible()&&item->contains(item->mapFromItem(this,local));
+    });
+    // A floating control owns the whole pen gesture, even if the tip moves onto
+    // the board. Let Qt Quick deliver it to buttons, sliders and pointer handlers.
+    if(!tabletActive_){
+        const bool uiGesture=tabletUiActive_;
+        if(e->type()==QEvent::TabletPress&&overControl)tabletUiActive_=true;
+        if(e->type()==QEvent::TabletRelease&&!e->buttons().testFlag(Qt::LeftButton))tabletUiActive_=false;
+        if(overControl||uiGesture)return false;
+    }
+    const bool inside=QRectF(0,0,width(),height()).contains(local)&&!toolbarExclusion_.contains(local)&&!optionsExclusion_.contains(local)&&!overControl;
     const bool eraserPointer=e->pointerType()==QPointingDevice::PointerType::Eraser;
     auto buttons=e->buttons();
     if(e->type()==QEvent::TabletPress)buttons|=e->button();
@@ -646,7 +669,7 @@ bool CanvasItem::eventFilter(QObject* object,QEvent* e){
             }
         }
         if(!imageCropping_&&(e->type()==QEvent::TabletPress||e->type()==QEvent::TabletMove||e->type()==QEvent::TabletRelease)){auto* t=static_cast<QTabletEvent*>(e);return tablet(t,mapFromScene(t->position()));}
-        if(e->type()==QEvent::WindowDeactivate){tabletInProximity_=false;tabletButtons_=Qt::NoButton;space_=false;cancelStroke();setTemporaryHand(false);setTabletEraser(false);}
+        if(e->type()==QEvent::WindowDeactivate){tabletUiActive_=false;tabletInProximity_=false;tabletButtons_=Qt::NoButton;space_=false;cancelStroke();setTemporaryHand(false);setTabletEraser(false);}
         if(e->type()==QEvent::NativeGesture && isVisible() && isEnabled() && !drawing()) {
             auto* gesture=static_cast<QNativeGestureEvent*>(e);
             const auto local=mapFromScene(gesture->position());

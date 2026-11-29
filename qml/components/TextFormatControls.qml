@@ -5,10 +5,16 @@ import "../theme"
 RowLayout {
     id: root
     property var editor
-    readonly property bool popupOpen: fonts.expanded || alignment.popup.visible || customColor.visible
+    readonly property bool popupOpen: fonts.expanded || customColor.visible
     property var canvas
     readonly property string selectedId: canvas.selectedCount===1 && canvas.selectionName==="Texto" ? canvas.selectedTextId() : ""
-    readonly property var values: editor.active ? editor.draft : selectedId ? App.textValues(selectedId) : editor.defaults
+    readonly property var values: {
+        if(editor.active)return Object.assign({},editor.draft,{alignment:editor.currentAlignment})
+        const values=selectedId ? App.textValues(selectedId) : editor.defaults
+        if(selectedId && values.paragraphs && values.paragraphs.length && values.paragraphs[0].start===0)
+            return Object.assign({},values,{alignment:values.paragraphs[0].alignment})
+        return values
+    }
     readonly property var emphasis: editor.active ? editor.selectionStyle : values
     function apply(action) {
         if(!editor.active && selectedId){editor.begin(Qt.rect(0,0,60,18),selectedId);Qt.callLater(action)}
@@ -75,14 +81,12 @@ RowLayout {
         checked: root.editor.active || root.selectedId ? root.values.latexEnabled!==false : App.sessionLatexEnabled
         onClicked: root.change("latexEnabled",!checked)
     }
-    SelectField {
-        id: alignment
+    TextAlignmentControls {
         objectName: "toolbarTextAlignment"
-        implicitWidth: 114; implicitHeight: 32; Layout.maximumHeight: 32
-        model: ["Esquerda","Centro","Direita"]
-        currentIndex: root.values.alignment || 0
+        Layout.maximumHeight: 32
+        alignment: root.values.alignment || 0
         Accessible.name: "Alinhamento do texto"
-        onActivated: index => root.change("alignment",index)
+        onPicked: value => root.change("alignment",value)
     }
     SelectField {
         objectName: "toolbarTextLineSpacing"

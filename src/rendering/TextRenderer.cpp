@@ -13,6 +13,7 @@
 #include <QTextBoundaryFinder>
 #include <QTextDocument>
 #include <QTextCursor>
+#include <QTextBlock>
 #include <memory>
 #include <QFontDatabase>
 static void initializeTextFontResources(){Q_INIT_RESOURCE(text_fonts);}
@@ -43,6 +44,11 @@ QFont documentFont(const QString& family,int pixelSize,bool bold,bool italic){
 }
 namespace {
 constexpr double baseScale=96./25.4;
+int alignmentAt(const TextObject& t,std::size_t paragraphStart){
+    const auto it=std::lower_bound(t.paragraphs.begin(),t.paragraphs.end(),paragraphStart,[](const TextParagraph& p,std::size_t start){return p.start<start;});
+    return it!=t.paragraphs.end()&&it->start==paragraphStart?it->alignment:t.alignment;
+}
+Qt::Alignment qtAlignment(int value){return value==1?Qt::AlignHCenter:value==2?Qt::AlignRight:value==3?Qt::AlignJustify:Qt::AlignLeft;}
 QColor textColor(const TextObject& t){const auto c=t.style.rgba;return QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);}
 QFont font(const TextObject& t,double scale){return documentFont(QString::fromStdString(t.fontFamily),int(std::round(t.fontSizePt*25.4/72*scale)),t.bold,t.italic);}
 bool darkCode(const TextObject& t,const QColor& background){return background.isValid()?background.lightnessF()<.5:textColor(t).lightnessF()>.5;}
@@ -54,11 +60,14 @@ std::unique_ptr<QTextDocument> plainDocument(const TextObject& t,const QColor& b
     auto option=doc->defaultTextOption();
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     option.setUseDesignMetrics(true);
-    option.setAlignment(t.alignment==1?Qt::AlignHCenter:t.alignment==2?Qt::AlignRight:Qt::AlignLeft);
+    option.setAlignment(t.alignment==1?Qt::AlignHCenter:t.alignment==2?Qt::AlignRight:t.alignment==3?Qt::AlignJustify:Qt::AlignLeft);
     doc->setDefaultTextOption(option);
     doc->setPlainText(QString::fromStdString(t.source));
     QTextCursor cursor(doc.get());cursor.select(QTextCursor::Document);
     QTextBlockFormat block;block.setLineHeight(t.lineSpacing*100,QTextBlockFormat::ProportionalHeight);cursor.mergeBlockFormat(block);
+    for(auto paragraph=doc->begin();paragraph.isValid();paragraph=paragraph.next()){
+        QTextCursor c(paragraph);QTextBlockFormat format;format.setAlignment(qtAlignment(alignmentAt(t,paragraph.position())));c.mergeBlockFormat(format);
+    }
     QTextCharFormat base;base.setForeground(textColor(t));cursor.mergeCharFormat(base);
     const int limit=doc->characterCount()-1;
     for(const auto& f:t.formats){
@@ -124,8 +133,9 @@ Layout layout(const TextObject& t,const QColor& background={}){
         code.push_back({span.start,span.length,(std::uint32_t(color.red())<<24)|(std::uint32_t(color.green())<<16)|(std::uint32_t(color.blue())<<8)|255});
     }
     std::size_t lineStart=0;
-    std::vector<std::tuple<std::size_t,std::size_t,double>> lines;
-    auto finishLine=[&]{
+    int alignment=alignmentAt(t,0);
+    std::vector<std::tuple<std::size_t,std::size_t,double,bool,int>> lines;
+    auto finishLine=[&](bool wrapped=false){
         double ascent=metrics.ascent(),descent=metrics.descent();
         for(std::size_t i=lineStart;i<out.runs.size();++i){const auto& run=out.runs[i];
             const auto rf=runFont(f,run.bold,run.italic,run.monospace);const QFontMetricsF rm(rf);
@@ -136,15 +146,20 @@ Layout layout(const TextObject& t,const QColor& background={}){
             const auto rf=runFont(f,run.bold,run.italic,run.monospace);
             run.y+=ascent-(run.math?mathAscent(*run.math,em):QFontMetricsF(rf).ascent());
         }
-        lines.emplace_back(lineStart,out.runs.size(),x);
+        if(alignment==3){
+            auto end=out.runs.size();
+            while(end>lineStart&&!out.runs[end-1].math&&out.runs[end-1].text.trimmed().isEmpty())--end;
+            if(end>lineStart)x=out.runs[end-1].x+out.runs[end-1].width;
+        }
+        lines.emplace_back(lineStart,out.runs.size(),x,wrapped,alignment);
         h=std::max(lineHeight,ascent+descent);lineStart=out.runs.size();
     };
-    auto newline=[&]{finishLine();out.width=std::max(out.width,x);x=0;y+=h*t.lineSpacing;h=lineHeight;};
+    auto newline=[&](bool wrapped=false){finishLine(wrapped);out.width=std::max(out.width,x);x=0;y+=h*t.lineSpacing;h=lineHeight;};
     auto add=[&](QString word,const MathFragment* math,bool bold,bool italic,std::uint32_t rgba,bool monospace=false){
         const QFontMetricsF runMetrics(runFont(f,bold,italic,monospace));
         const double w=math?math->widthEm*em:runMetrics.horizontalAdvance(word),height=math?math->heightEm*em:runMetrics.height();
         if(math&&math->display&&x>0)newline();
-        if(x>0&&x+w>maxWidth)newline();
+        if(x>0&&x+w>maxWidth&&!(alignment==3&&!math&&word.trimmed().isEmpty()))newline(!(math&&math->display));
         out.runs.push_back({word,math,x,y,w,height,bold,italic,rgba,monospace});x+=w;h=std::max(h,height);
         if(math&&math->display)newline();
     };
@@ -174,9 +189,10 @@ Layout layout(const TextObject& t,const QColor& background={}){
             wordRun(word.mid(first,last-first),std::get<0>(style),std::get<1>(style),std::get<2>(style),std::get<3>(style));first=last;
         }
     };
-    auto plain=[&](std::string value,std::size_t byteStart){const auto text=QString::fromStdString(value);const auto pieces=text.split(QRegularExpression("(?<=\\s)|(?=\\n)"));
+    const bool hasJustified=t.alignment==3||std::any_of(t.paragraphs.begin(),t.paragraphs.end(),[](const TextParagraph& p){return p.alignment==3;});
+    auto plain=[&](std::string value,std::size_t byteStart){const auto text=QString::fromStdString(value);const auto pieces=text.split(QRegularExpression(hasJustified?"(?<=\\s)|(?=\\s)":"(?<=\\s)|(?=\\n)"));
         std::size_t position=QString::fromStdString(t.source.substr(0,byteStart)).size();
-        for(const auto& word:pieces){if(word.contains('\n')){auto parts=word.split('\n');for(int i=0;i<parts.size();++i){if(!parts[i].isEmpty())styledWord(parts[i],position);position+=parts[i].size();if(i+1<parts.size()){newline();++position;}}}else if(!word.isEmpty()){styledWord(word,position);position+=word.size();}}
+        for(const auto& word:pieces){if(word.contains('\n')){auto parts=word.split('\n');for(int i=0;i<parts.size();++i){if(!parts[i].isEmpty())styledWord(parts[i],position);position+=parts[i].size();if(i+1<parts.size()){newline();++position;alignment=alignmentAt(t,position);}}}else if(!word.isEmpty()){styledWord(word,position);position+=word.size();}}
     };
     const auto source=QString::fromStdString(t.source);
     std::vector<std::pair<std::size_t,std::size_t>> fences;
@@ -194,7 +210,25 @@ Layout layout(const TextObject& t,const QColor& background={}){
     out.width=std::max(1.,std::max(out.width,x));out.height=std::max(lineHeight,y+h);
     if(t.boxWidthMm>0)out.width=std::max(out.width,t.boxWidthMm*baseScale-4);
     if(t.boxHeightMm>0)out.height=std::max(out.height,t.boxHeightMm*baseScale-4);
-    if(t.alignment)for(const auto& [first,last,right]:lines)for(auto i=first;i<last;++i)out.runs[i].x+=(out.width-right)*(t.alignment==1?.5:1.);
+    for(const auto& [first,last,right,wrapped,lineAlignment]:lines){
+        if(lineAlignment==1||lineAlignment==2){
+            for(auto i=first;i<last;++i)out.runs[i].x+=(out.width-right)*(lineAlignment==1?.5:1.);
+        }else if(lineAlignment==3&&wrapped){
+            // Stretch only inter-word spaces on automatically wrapped lines.
+            // Paragraph endings and display equations retain their natural spacing.
+            auto begin=first,end=last;
+            const auto space=[&](std::size_t i){return !out.runs[i].math&&out.runs[i].text.trimmed().isEmpty();};
+            while(begin<end&&space(begin))++begin;
+            while(end>begin&&space(end-1))--end;
+            std::size_t gaps=0;
+            for(auto i=begin;i<end;++i)if(space(i))++gaps;
+            if(!gaps)continue;
+            const auto& tail=out.runs[end-1];
+            const double extra=std::max(0.,maxWidth-tail.x-tail.width)/gaps;
+            double shift=0;
+            for(auto i=begin;i<end;++i){out.runs[i].x+=shift;if(space(i))shift+=extra;}
+        }
+    }
     return out;
 }
 }

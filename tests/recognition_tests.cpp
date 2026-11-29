@@ -255,6 +255,46 @@ int main(){try{
     for(auto [vertices,kind]:std::vector<std::pair<std::vector<Point>,ShapeKind>>{{{{0,0},{40,0},{40,20},{0,20}},ShapeKind::Rectangle},{{{0,0},{20,0},{20,20},{0,20}},ShapeKind::Square},{{{0,30},{20,0},{40,30}},ShapeKind::Triangle}}){
         for(auto& p:vertices)p=rotatePoint(p,{20,20},0.43)+Point{30,40};const auto r=recognizeShape(path(vertices,true));check(r.shape&&r.shape->kind==kind,"polygon recognition");
     }
+    // Rectangles and squares snap within 30 degrees of either page axis,
+    // independently of drawing direction and the starting point on the outline.
+    for(const double height:{20.,40.})for(const double degrees:{-150.,-135.,-90.,-60.,-45.,-30.1,-30.,-29.9,-5.,0.,5.,29.9,30.,30.1,35.,45.,55.,60.,90.,120.,135.,150.})
+        for(const int seam:{0,13,35})for(const bool reverse:{false,true}){
+            const Point center{70,80};const double angle=degrees*std::numbers::pi/180;
+            std::vector<Point> corners{{-20,-height/2},{20,-height/2},{20,height/2},{-20,height/2}};
+            for(auto& point:corners)point=rotatePoint(point,{0,0},angle)+center;
+            auto stroke=path(corners,true);stroke.samples.pop_back();
+            std::rotate(stroke.samples.begin(),stroke.samples.begin()+seam,stroke.samples.end());
+            if(reverse)std::reverse(stroke.samples.begin(),stroke.samples.end());
+            stroke.samples.push_back(stroke.samples.front());
+            // Fit the same contour at 45 degrees to obtain its unsnapped
+            // geometry, including the recognizer's corner-resampling error.
+            auto diagonal=stroke;
+            for(auto& sample:diagonal.samples)sample.position=rotatePoint(sample.position,center,std::numbers::pi/4-angle);
+            const auto reference=recognizeShape(diagonal);
+            check(reference.shape&&reference.shape->vertices.size()==4,"diagonal rectangle reference absent");
+            const auto referenceEdge=reference.shape->vertices[1]-reference.shape->vertices[0];
+            const auto result=recognizeShape(stroke);
+            check(result.shape&&result.shape->kind==(height==40?ShapeKind::Square:ShapeKind::Rectangle),"rectangle snap changes recognized kind");
+            const auto& vertices=result.shape->vertices;check(vertices.size()==4,"rectangle snap loses corners");
+            const double tilt=std::remainder(std::atan2(referenceEdge.y,referenceEdge.x)+angle-std::numbers::pi/4,std::numbers::pi/2);
+            const double expected=std::abs(tilt)<=std::numbers::pi/6+1e-10?0.:tilt;
+            for(std::size_t i=0;i<vertices.size();++i){
+                const auto edge=vertices[(i+1)%4]-vertices[i];
+                check(std::abs(std::remainder(std::atan2(edge.y,edge.x)-expected,std::numbers::pi/2))<1e-8,"rectangle rotation does not respect 30-degree threshold");
+            }
+        }
+    // Handwritten box from the screenshot: bowed sides and a small retraced
+    // hook where the outline closes must not turn its four sides into an ellipse.
+    const std::vector<Point> hookedBox{{207,262},{205,230},{194,162},{190,125},{210,126},{245,121},{293,107},{340,91},{399,76},{451,67},{492,64},{493,93},{499,132},{506,176},{518,223},{525,248},{527,274},{524,294},{517,305},{495,310},{456,312},{417,309},{373,301},{323,294},{275,286},{242,281},{218,282},{206,278},{180,271},{145,268},{136,266},{147,262},{171,258},{192,257},{205,260},{207,262}};
+    for(double rotation:{0.,.65})for(bool reverse:{false,true})for(int seam:{0,51,211}){
+        auto points=hookedBox;for(auto& point:points)point=rotatePoint(point*.15,{50,30},rotation);
+        auto stroke=path(points,false);stroke.samples.pop_back();
+        std::rotate(stroke.samples.begin(),stroke.samples.begin()+seam,stroke.samples.end());
+        if(reverse)std::reverse(stroke.samples.begin(),stroke.samples.end());
+        stroke.samples.push_back(stroke.samples.front());
+        const auto result=recognizeShape(stroke);
+        check(result.shape&&result.shape->vertices.size()==4&&(result.shape->kind==ShapeKind::Rectangle||result.shape->kind==ShapeKind::Square||result.shape->kind==ShapeKind::Polygon),"hooked handwritten box becomes an ellipse");
+    }
     // Bowed sides, seam in the middle of an edge, rotation and uneven sampling.
     for(const auto kind : {ShapeKind::Square,ShapeKind::Triangle}) {
         const std::vector<Point> corners=kind==ShapeKind::Square
@@ -332,7 +372,19 @@ int main(){try{
         check(result.shape&&result.shape->kind==ShapeKind::Polygon,"many-sided polygon recognition");
         check(result.shape->vertices.size()==std::size_t(sides),"many-sided polygon lost corners");
     }
-    for(auto polygon:std::vector<std::vector<Point>>{{{10,0},{30,0},{45,40},{0,40}},{{0,0},{40,0},{40,40},{30,40},{30,10},{10,10},{10,40},{0,40}}}){
+    // Trapezoids and irregular quadrilaterals retain their sides and corners.
+    for(const double rotation:{0.,.6})for(const int seam:{0,35,110})for(const bool reverse:{false,true}){
+        const std::vector<Point> vertices{{10,0},{40,0},{52,47},{0,40}};StrokeObject quadrilateral{newId(),{}, {}};
+        for(std::size_t edge=0;edge<4;++edge){const auto a=vertices[edge],delta=vertices[(edge+1)%4]-a;const Point normal{-delta.y/length(delta),delta.x/length(delta)};
+            for(int i=0;i<80;++i){const double t=i/80.;const auto p=a+delta*t+normal*(1.5*std::sin(std::numbers::pi*t));quadrilateral.samples.push_back({rotatePoint(p,{25,22},rotation)+Point{50,60}});}}
+        std::rotate(quadrilateral.samples.begin(),quadrilateral.samples.begin()+seam,quadrilateral.samples.end());if(reverse)std::reverse(quadrilateral.samples.begin(),quadrilateral.samples.end());quadrilateral.samples.push_back(quadrilateral.samples.front());
+        const auto result=recognizeShape(quadrilateral);check(result.shape&&result.shape->kind==ShapeKind::Polygon&&result.shape->vertices.size()==4,"irregular quadrilateral misclassified as round shape");
+    }
+    auto handwritten=path({{95,272},{98,217},{110,147},{121,105},{124,78},{175,73},{226,73},{273,77},{281,97},{291,149},{303,202},{321,258},{325,297},{319,304},{299,304},{247,292},{185,280},{127,273},{105,273}},false);
+    for(auto& sample:handwritten.samples)sample.position=sample.position*.2;
+    const auto handwrittenFit=recognizeShape(handwritten);check(handwrittenFit.shape&&handwrittenFit.shape->vertices.size()==4&&(handwrittenFit.shape->kind==ShapeKind::Polygon||handwrittenFit.shape->kind==ShapeKind::Rectangle||handwrittenFit.shape->kind==ShapeKind::Square),"handwritten four-sided contour lost its corners");
+    const auto trapezoid=recognizeShape(path({{10,0},{30,0},{45,40},{0,40}},true));check(trapezoid.shape&&trapezoid.shape->kind==ShapeKind::Polygon&&trapezoid.shape->vertices.size()==4,"trapezoid lost its corners");
+    for(auto polygon:std::vector<std::vector<Point>>{{{0,0},{40,0},{40,40},{30,40},{30,10},{10,10},{10,40},{0,40}}}){
         const auto result=recognizeShape(path(polygon,true));check(result.shape.has_value(),"hold produced no shape");
         check(result.shape->kind!=ShapeKind::Polygon,"arbitrary polygon recognition retained");
     }

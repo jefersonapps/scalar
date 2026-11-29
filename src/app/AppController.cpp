@@ -38,9 +38,21 @@ bool sameTextVisual(const TextObject& a,const TextObject& b){
     return a.source==b.source&&a.fontFamily==b.fontFamily&&a.style.rgba==b.style.rgba
         &&a.lineSpacing==b.lineSpacing&&a.fontSizePt==b.fontSizePt&&a.boxWidthMm==b.boxWidthMm&&a.boxHeightMm==b.boxHeightMm
         &&a.bold==b.bold&&a.italic==b.italic&&a.alignment==b.alignment&&a.latexEnabled==b.latexEnabled
-        &&a.corners==b.corners&&a.math==b.math&&a.formats==b.formats;
+        &&a.corners==b.corners&&a.math==b.math&&a.formats==b.formats&&a.paragraphs==b.paragraphs;
 }
 QString now(){return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);}
+OpenProjectResult prepareOpenedProject(LoadResult loaded,double scale){
+    OpenProjectResult result{std::move(loaded),{},scale};
+    if(!result.document||result.document.project.pages.empty())return result;
+    const auto& page=result.document.project.pages.front();const auto c=page.background;
+    const QColor background((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);
+    for(const auto& text:page.texts){
+        const auto natural=textNaturalSize(text);double gain=1;
+        if(text.corners.size()==4)gain=std::max({1.,length(text.corners[1]-text.corners[0])/natural.width(),length(text.corners[3]-text.corners[0])/natural.height()});
+        result.texts.insert(QString::fromStdString(text.id),textVisual(text,scale*gain,background));
+    }
+    return result;
+}
 void applyWindowTheme(QWindow* window,bool dark){
 #ifdef Q_OS_WIN
     if(!window||!window->handle()||QGuiApplication::platformName()!=QStringLiteral("windows"))return;
@@ -183,13 +195,13 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     leaveTimer_.setInterval(16);
     connect(&leaveTimer_,&QTimer::timeout,this,&AppController::continueLeaving);
     connect(&renameWatcher_,&QFutureWatcher<SaveResult>::finished,this,&AppController::finishRename);
-    connect(&loadWatcher_,&QFutureWatcher<LoadResult>::finished,this,[this]{
-        loading_=false; const auto result=loadWatcher_.result();
+    connect(&loadWatcher_,&QFutureWatcher<OpenProjectResult>::finished,this,[this]{
+        loading_=false;const auto opened=loadWatcher_.result();const auto& result=opened.document;
         const bool imported=importingProject_;importingProject_=false;
         if(result){
             const bool recovered=pendingOpenPath_==dataDir_+"/session.board";
             const auto target=recovered ? dataDir_+"/projects/"+QString::fromStdString(result.project.id)+".board" : pendingOpenPath_;
-            if(!imported||openImportedProject_){install(result.project,target);images_=result.images;refreshTextTextures(textRasterRequestedScale_);emit documentChanged();}
+            if(!imported||openImportedProject_){install(result.project,target,&opened);refreshTextTextures(textRasterRequestedScale_);}
             library_->remember(QString::fromStdString(result.project.id),QString::fromStdString(result.project.name),target,QString::fromStdString(result.project.updatedAt));
             if(imported&&!pendingImportFolder_.isEmpty())library_->moveToFolder(QString::fromStdString(result.project.id),pendingImportFolder_);
             emit recentChanged();status_=recovered?"Quadro recuperado":"Projeto aberto";
@@ -235,7 +247,26 @@ bool AppController::defaultLandscape() const{return library_->setting("defaultLa
 void AppController::setDefaultLandscape(bool v){library_->setSetting("defaultLandscape",v);emit preferencesChanged();}
 QString AppController::defaultBackground() const{const auto value=library_->setting("defaultBackground","Pautado").toString();return value=="Branco"||value=="Preto"||value=="Verde"?"Sem grade":value;}
 void AppController::setDefaultBackground(const QString& v){bool found=false;for(const auto& preset:gridPresets())if(preset.toMap().value("name").toString()==v)found=true;if(!found)return;library_->setSetting("defaultBackground",v);emit preferencesChanged();}
-void AppController::install(Project p,const QString& path){setSessionLatexEnabled(defaultLatexEnabled());setSessionCompassMarkCenter(true);project_=std::move(p);currentPage_=0;path_=path;coverDirty_=!QFileInfo::exists(path+".png");images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();for(const auto& page:project_.pages)dirtyThumbnails_.insert(QString::fromStdString(page.id));pdfCache_.clear();dirty_=false;++revision_;textRasterRevision_=0;scheduleThumbnails();refreshPdf(textRasterScale_);emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();}
+void AppController::install(Project p,const QString& path,const OpenProjectResult* prepared){
+    setSessionLatexEnabled(defaultLatexEnabled());setSessionCompassMarkCenter(true);
+    project_=std::move(p);currentPage_=0;path_=path;coverDirty_=!QFileInfo::exists(path+".png");
+    images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();
+    thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();
+    for(const auto& page:project_.pages)dirtyThumbnails_.insert(QString::fromStdString(page.id));
+    pdfCache_.clear();dirty_=false;++revision_;textRasterRevision_=0;
+    // Install the first page's visuals before notifying the canvas: opening a
+    // board must never expose empty text boxes while a second job renders them.
+    if(prepared){
+        images_=prepared->document.images;
+        for(const auto& t:page()->texts){
+            const auto key=QString::fromStdString(t.id);const auto visual=prepared->texts.constFind(key);
+            if(visual==prepared->texts.cend())continue;
+            cacheTextVisual(t.id,*visual);textRasterInputs_.insert(key,{t,prepared->scale,pageColor()});
+        }
+    }
+    scheduleThumbnails();refreshPdf(textRasterScale_);
+    emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();
+}
 void AppController::newProject(const QString& name,const QString& preset,double width,double height,bool landscape,const QString& background,const QString& pageColor) {
     if(loading_)return;
     PageSize size=preset=="A4"?PageSize::a4():preset=="Carta"?PageSize::letter():PageSize{width,height};
@@ -435,18 +466,20 @@ void AppController::beginProjectImport(){
     const auto source=pendingImportSource_;pendingImportSource_.clear();
     const auto id=newId();const auto target=dataDir_+"/projects/"+QString::fromStdString(id)+".scalar";
     loading_=true;importingProject_=true;pendingOpenPath_=target;pendingFolderId_.clear();status_="Importando projeto…";
-    loadWatcher_.setFuture(QtConcurrent::run([source,target,id]{
-        auto result=ProjectStore::load(source,ImageLoading::FirstPage);if(!result)return result;
+    const double scale=std::pow(2.,std::ceil(std::log2(std::clamp(textRasterRequestedScale_*1.5,1.,64.))));
+    loadWatcher_.setFuture(QtConcurrent::run([source,target,id,scale]{
+        auto result=ProjectStore::load(source,ImageLoading::FirstPage);if(!result)return prepareOpenedProject(std::move(result),scale);
         // Keep all document metadata and assets, with an independent library identity.
         result.project.id=id;result.error=ProjectStore::save(target,result.project);
         if(result.error.isEmpty())saveThumbnail(result.project,target+".png");
-        return result;
+        return prepareOpenedProject(std::move(result),scale);
     }));emit changed();
 }
 void AppController::openPath(const QString& path){
     for(const auto& value:library_->trash()){const auto e=value.toMap();if(QFileInfo(e["originalPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()||QFileInfo(e["trashPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){status_="Restaure o quadro na lixeira antes de abri-lo.";emit changed();return;}}
     if(trashPending_||loading_||!flush())return;loading_=true;pendingOpenPath_=path;status_="Abrindo projeto…";
-    loadWatcher_.setFuture(QtConcurrent::run([path]{return ProjectStore::load(path,ImageLoading::FirstPage);}));emit changed();
+    const double scale=std::pow(2.,std::ceil(std::log2(std::clamp(textRasterRequestedScale_*1.5,1.,64.))));
+    loadWatcher_.setFuture(QtConcurrent::run([path,scale]{return prepareOpenedProject(ProjectStore::load(path,ImageLoading::FirstPage),scale);}));emit changed();
 }
 void AppController::home(){if(loading_||!flush())return;project_={};status_.clear();currentPage_=0;images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();thumbnails_.clear();pdfCache_.clear();thumbnailsTimer_.stop();++revision_;emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();}
 void AppController::requestNewInCurrentFolder(){if(active()&&!loading_&&!leaving())beginLeaving(LeaveAction::NewProject);}
@@ -524,13 +557,18 @@ void AppController::colorTextSelection(QObject* document,int start,int end,const
 QVariantList AppController::textFormats(QObject* document,bool bold,bool italic) const {return scalar::textFormats(document,bold,italic);}
 void AppController::setTextLineSpacing(QObject* document,double value){scalar::setTextLineSpacing(document,value);}
 void AppController::restoreTextFormats(QObject* document,const QVariantList& formats){scalar::restoreTextFormats(document,formats);}
+void AppController::alignTextSelection(QObject* document,int start,int end,int alignment){scalar::alignTextSelection(document,start,end,alignment);}
+int AppController::textAlignment(QObject* document,int position) const {return scalar::textAlignment(document,position);}
+QVariantList AppController::textParagraphs(QObject* document) const {return scalar::textParagraphs(document);}
+void AppController::restoreTextParagraphs(QObject* document,int alignment,const QVariantList& paragraphs){scalar::restoreTextParagraphs(document,alignment,paragraphs);}
 QVariantMap AppController::textValues(const QString& id) const {
     if(page())if(auto object=findObject(*page(),id.toStdString()))if(const auto* t=std::get_if<TextObject>(&*object)){
         const auto c=t->style.rgba;const auto origin=t->corners[0],edge=t->corners[1]-origin;
+        QVariantList paragraphs;for(const auto& p:t->paragraphs)paragraphs.append(QVariantMap{{"start",int(p.start)},{"alignment",p.alignment}});
         QVariantList formats;for(const auto& f:t->formats){QVariantMap span{{"start",int(f.start)},{"length",int(f.length)},{"bold",f.bold},{"italic",f.italic}};
             if(f.rgba){const auto c=*f.rgba;span.insert("color",QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255).name(QColor::HexArgb));}formats.append(span);}
         return {{"latexEnabled",t->latexEnabled},{"source",QString::fromStdString(t->source)},{"fontFamily",QString::fromStdString(t->fontFamily)},{"fontSizePt",t->fontSizePt},{"lineSpacing",t->lineSpacing},{"bold",t->bold},{"italic",t->italic},{"alignment",t->alignment},{"color",QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255).name()},
-            {"formats",formats},{"x",origin.x},{"y",origin.y},{"width",length(edge)},{"height",length(t->corners[3]-origin)},{"rotation",std::atan2(edge.y,edge.x)*180/std::numbers::pi},{"boxWidthMm",t->boxWidthMm},{"boxHeightMm",t->boxHeightMm}};
+            {"paragraphs",paragraphs},{"formats",formats},{"x",origin.x},{"y",origin.y},{"width",length(edge)},{"height",length(t->corners[3]-origin)},{"rotation",std::atan2(edge.y,edge.x)*180/std::numbers::pi},{"boxWidthMm",t->boxWidthMm},{"boxHeightMm",t->boxHeightMm}};
     }return {};
 }
 void AppController::upsertText(const QString& id,QPointF position,const QVariantMap& v){
@@ -545,7 +583,15 @@ void AppController::upsertText(const QString& id,QPointF position,const QVariant
     t.boxWidthMm=v.value("boxWidthMm",t.boxWidthMm).toDouble();t.boxHeightMm=v.value("boxHeightMm",t.boxHeightMm).toDouble();
     if(t.fontFamily.empty())t.fontFamily=defaultTextFont().toStdString();
     if(!std::isfinite(t.boxWidthMm)||!std::isfinite(t.boxHeightMm)||t.boxWidthMm<0||t.boxWidthMm>10000||t.boxHeightMm<0||t.boxHeightMm>10000){textError_="Dimensões da caixa de texto inválidas.";emit changed();return;}
-    if(source.trimmed().isEmpty()||t.source.size()>32768||!c.isValid()||!std::isfinite(t.fontSizePt)||!std::isfinite(t.lineSpacing)||t.lineSpacing<.5||t.lineSpacing>3||t.fontSizePt<6||t.fontSizePt>144||t.alignment<0||t.alignment>2){textError_="Use texto de até 32 KiB e tamanho de 6 a 144 pt.";emit changed();return;}
+    if(source.trimmed().isEmpty()||t.source.size()>32768||!c.isValid()||!std::isfinite(t.fontSizePt)||!std::isfinite(t.lineSpacing)||t.lineSpacing<.5||t.lineSpacing>3||t.fontSizePt<6||t.fontSizePt>144||t.alignment<0||t.alignment>3){textError_="Use texto de até 32 KiB e tamanho de 6 a 144 pt.";emit changed();return;}
+    if(v.contains("paragraphs")){
+        t.paragraphs.clear();int previous=-1;
+        for(const auto& value:v["paragraphs"].toList()){
+            const auto p=value.toMap();const int start=p.value("start",-1).toInt(),alignment=p.value("alignment",-1).toInt();
+            if(start<=previous||start>source.size()||alignment<0||alignment>3||(start>0&&source[start-1]!='\n')){textError_="Alinhamento de parágrafo inválido.";emit changed();return;}
+            t.paragraphs.push_back({std::size_t(start),alignment});previous=start;
+        }
+    }
     if(v.contains("formats")){
         t.formats.clear();int previous=0;
         for(const auto& value:v["formats"].toList()){const auto f=value.toMap();const int start=f["start"].toInt(),length=f["length"].toInt();

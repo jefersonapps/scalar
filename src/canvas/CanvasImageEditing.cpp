@@ -1,6 +1,32 @@
 #include "CanvasItem.h"
 #include <QBuffer>
 namespace scalar {
+void CanvasItem::distributeSelection(const QString& axis){
+    if(!controller_||!controller_->page()||controller_->documentBusy()||imageCropping_||(axis!="horizontal"&&axis!="vertical"))return;
+    auto selected=selectedObjects();if(selected.size()<3)return;
+    const bool horizontal=axis=="horizontal";
+    const auto start=[&](const Bounds& box){return horizontal?box.left:box.top;};
+    const auto end=[&](const Bounds& box){return horizontal?box.right:box.bottom;};
+    std::stable_sort(selected.begin(),selected.end(),[&](const auto& a,const auto& b){const auto x=bounds(a),y=bounds(b);return start(x)+end(x)<start(y)+end(y);});
+    // Endpoints and locked objects anchor each interval. Preserve object sizes
+    // and distribute the remaining objects by equal edge-to-edge gaps.
+    std::vector<std::size_t> anchors{0};
+    for(std::size_t i=1;i+1<selected.size();++i)if(properties(selected[i]).locked)anchors.push_back(i);
+    anchors.push_back(selected.size()-1);std::vector<ObjectChange> changes;
+    for(std::size_t interval=1;interval<anchors.size();++interval){
+        const auto first=anchors[interval-1],last=anchors[interval];if(last<=first+1)continue;
+        double occupied=0;for(auto i=first;i<=last;++i){const auto box=bounds(selected[i]);occupied+=end(box)-start(box);}
+        const double gap=(end(bounds(selected[last]))-start(bounds(selected[first]))-occupied)/double(last-first);
+        double position=end(bounds(selected[first]))+gap;
+        for(auto i=first+1;i<last;++i){
+            const auto box=bounds(selected[i]);const double delta=position-start(box);
+            if(std::abs(delta)>1e-9)changes.push_back({selected[i],transformed(selected[i],{},horizontal?Point{delta,0}:Point{0,delta})});
+            position+=end(box)-start(box)+gap;
+        }
+    }
+    if(!changes.empty())controller_->changeObjects(std::move(changes),CommandKind::TransformObject);
+    selectionUpdated();forceActiveFocus();
+}
 void CanvasItem::alignSelection(const QString& alignment,const QString& reference){
     if(!controller_||!controller_->page()||controller_->documentBusy()||imageCropping_)return;
     const auto selected=selectedObjects();if(selected.empty())return;

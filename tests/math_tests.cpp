@@ -5,6 +5,7 @@
 #include <QFontMetricsF>
 #include <QRawFont>
 #include <QTextDocument>
+#include <QPainter>
 #include "math/MathRenderer.h"
 #include "math/SvgValidation.h"
 #include "rendering/TextRenderer.h"
@@ -20,6 +21,54 @@ using namespace scalar;
 class MathTests : public QObject {
     Q_OBJECT
 private slots:
+    void paragraphAlignmentKeepsOtherLinesAndExports(){
+        TextObject text;text.id=newId();text.source="one $x$\ntwo $x$\nthree $x$";text.fontFamily=latexTextFont().toStdString();text.boxWidthMm=80;
+        const std::string svg="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"M0 0H1000V1000H0Z\"/></svg>";
+        text.math={{"x",svg,false,4,3,1,1},{"x",svg,false,12,3,1,1},{"x",svg,false,22,3,1,1}};
+        const auto left=textVisual(text,4);QVERIFY(left.error.isEmpty());QCOMPARE(left.mathColors.size(),std::size_t(3));
+        text.paragraphs={{0,0},{8,1},{16,0}};const auto mixed=textVisual(text,4);QVERIFY(mixed.error.isEmpty());
+        for(std::size_t line=0;line<3;++line){
+            const auto start=left.mathColors[line].start;
+            if(line==1)QVERIFY(mixed.math[start].x>left.math[start].x+10);
+            else QCOMPARE(mixed.math[start],left.math[start]);
+        }
+        QImage vectorImage(400,200,QImage::Format_ARGB32_Premultiplied);vectorImage.fill(Qt::transparent);
+        QPainter painter(&vectorImage);painter.scale(4,4);QVERIFY(paintVectorText(painter,text).isEmpty());painter.end();
+        Project project;project.id=newId();project.name="Paragraphs";Page page;page.id=newId();text.corners={{0,0},{80,0},{80,40},{0,40}};page.texts.push_back(text);project.pages.push_back(page);
+        const auto loaded=ProjectStore::deserialize(ProjectStore::serialize(project));QVERIFY2(loaded,qPrintable(loaded.error));QCOMPARE(loaded.project.pages[0].texts[0].paragraphs,text.paragraphs);
+        QCOMPARE(textBitmap(loaded.project.pages[0].texts[0],4),textBitmap(text,4));
+        text.math.clear();text.source="one\ntwo\nthree";text.paragraphs={{0,0},{4,1},{8,0}};
+        const auto plainMixed=textBitmap(text,4);text.paragraphs.clear();QVERIFY(plainMixed!=textBitmap(text,4));
+    }
+    void justifiedTextStretchesWrappedLinesAndPersists(){
+        TextObject text;text.id=newId();text.source="one two three four five six seven eight nine ten";
+        text.fontFamily=latexTextFont().toStdString();text.boxWidthMm=45;
+        const auto left=textBitmap(text,96./25.4);
+        text.alignment=3;const auto justified=textBitmap(text,96./25.4);
+        QCOMPARE(justified.size(),left.size());QVERIFY(justified!=left);
+        text.source="one two";const auto shortJustified=textBitmap(text,96./25.4);
+        text.alignment=0;QCOMPARE(textBitmap(text,96./25.4),shortJustified);
+        text.alignment=3;
+        Project project;project.id=newId();project.name="Justified";Page page;page.id=newId();page.texts.push_back(prepareText(text).object);project.pages.push_back(page);
+        const auto loaded=ProjectStore::deserialize(ProjectStore::serialize(project));QVERIFY2(loaded,qPrintable(loaded.error));
+        QCOMPARE(loaded.project.pages[0].texts[0].alignment,3);
+    }
+    void justifiedMathStretchesSpacesOnlyOnWrappedLines(){
+        TextObject text;text.source="one two $x$ abcdefghijklmnopqrstuvwxyz";text.fontFamily=latexTextFont().toStdString();
+        text.math={{"x","<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"M0 0H1000V1000H0Z\"/></svg>",false,8,3,1,1}};
+        const double scale=96./25.4;
+        const auto font=documentFont(QString::fromStdString(text.fontFamily),int(std::round(text.fontSizePt*96./72)));
+        text.boxWidthMm=(QFontMetricsF(font).horizontalAdvance("one two ")+font.pixelSize()+25+4)/scale;
+        const auto left=textVisual(text,scale);QVERIFY(left.error.isEmpty());QVERIFY(!left.math.empty());
+        text.alignment=3;const auto justified=textVisual(text,scale);QVERIFY(justified.error.isEmpty());QCOMPARE(justified.math.size(),left.math.size());
+        const auto right=[](const TextVisual& visual){double x=0;for(auto p:visual.math)x=std::max(x,p.x);return x;};
+        QVERIFY(right(justified)>right(left)+1);
+        QVERIFY(std::abs(right(justified)-(text.boxWidthMm-2/scale))<1e-6);
+        // A manual newline ends a paragraph, so its spaces must not stretch.
+        text.source="one two $x$\nshort";
+        const auto paragraphEnd=textVisual(text,scale);text.alignment=0;
+        QVERIFY(std::abs(right(paragraphEnd)-right(textVisual(text,scale)))<1e-6);
+    }
     void plainTextKeepsCurrencyAndPersistsLatexChoice(){
         TextObject text;text.id=newId();text.source="Investiu R$ 8.000,00 e recebeu R$ 10.464,98. $x$";text.latexEnabled=false;
         const auto prepared=prepareText(text);QVERIFY2(prepared.error.isEmpty(),qPrintable(prepared.error));QVERIFY(prepared.object.math.empty());QVERIFY(prepared.geometry.empty());QCOMPARE(prepared.object.source,text.source);

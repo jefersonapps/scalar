@@ -47,6 +47,7 @@ Item {
             spacing: Theme.sm
             Text { text: board.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
             C.SelectionAlignmentControls { canvas: board; showReference: true }
+            C.SelectionDistributionControls { canvas: board }
             C.ActionButton { text: "Cortar imagem"; iconName: "crop"; visible: board.selectionName==="Imagem"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.beginImageCrop()} }
             C.ActionButton { objectName: "contextExportSelectionPdfButton"; text: "Exportar como PDF"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
             C.ActionButton { objectName: "contextExportSelectionSvgButton"; text: "Exportar como SVG"; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
@@ -123,6 +124,7 @@ Item {
         enabled: !App.constructionPlayback && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !fileOptions.visible && !pagesPanel.visible && !geometryOptions.visible && !penOptions.visible && !penOptions.colorDialogOpen && !shapeOptions.visible && !eraserOptions.visible && !backgroundOptions.visible && !backgroundOptions.colorDialogOpen
         toolbarExclusion: Qt.rect(toolbar.x, toolbar.y-y, toolbar.width, toolbar.height)
         optionsExclusion: properties.visible ? Qt.rect(properties.x,properties.y-y,properties.width,properties.height) : Qt.rect(0,0,0,0)
+        tabletInputExclusions: [toolbar, properties, navigator, constructionTimeline]
         onTextRequested: (position, id) => inlineText.begin(Qt.rect(position.x,position.y,60,18),id)
         onTextBoxRequested: box => inlineText.begin(box,"")
         onSelectionContextRequested: position => {

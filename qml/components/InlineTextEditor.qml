@@ -22,6 +22,10 @@ Item {
     property int formatRevision: 0
     property int formatStart: 0
     property int formatEnd: 0
+    readonly property int currentAlignment: {
+        const revision=formatRevision;const position=editor.selectionStart;const text=editor.text
+        return App.textAlignment(editor.textDocument,position)
+    }
     property color dialogColor: Theme.text
     readonly property var selectionStyle: {
         const revision=formatRevision;const text=editor.text;const cursor=editor.cursorPosition
@@ -42,10 +46,15 @@ Item {
         editor.text=draft.source
         canvas.editingTextId=id
         active=true
-        Qt.callLater(function(){ App.restoreTextFormats(editor.textDocument,root.draft.formats || []);root.formatRevision++;App.setTextLineSpacing(editor.textDocument,root.draft.lineSpacing || 1);editor.forceActiveFocus();if(id)editor.selectAll() })
+        Qt.callLater(function(){ App.restoreTextFormats(editor.textDocument,root.draft.formats || []);App.restoreTextParagraphs(editor.textDocument,root.draft.alignment || 0,root.draft.paragraphs || []);root.formatRevision++;App.setTextLineSpacing(editor.textDocument,root.draft.lineSpacing || 1);editor.forceActiveFocus();if(id)editor.selectAll() })
     }
     function focusText() { editor.forceActiveFocus() }
     function change(key,value) {
+        if(key==="alignment"){
+            const start=editor.selectionStart,end=editor.selectionEnd
+            App.alignTextSelection(editor.textDocument,start,end,value)
+            formatRevision++;editor.select(start,end)
+        }
         const next=Object.assign({},draft);next[key]=value;draft=next
         if(key==="lineSpacing")App.setTextLineSpacing(editor.textDocument,value)
         if(key==="latexEnabled")App.sessionLatexEnabled=value
@@ -53,7 +62,7 @@ Item {
     function openFormatting() {
         formatStart=editor.selectionStart;formatEnd=editor.selectionEnd
         change("source",editor.text)
-        const values=Object.assign({},draft)
+        const values=Object.assign({},draft,{alignment:currentAlignment})
         if(formatStart!==formatEnd && selectionStyle.color)values.color=selectionStyle.color
         dialogColor=values.color || Theme.text
         formatting.begin(values)
@@ -77,6 +86,7 @@ Item {
         if(App.textBusy)return
         change("source",editor.text)
         change("formats",App.textFormats(editor.textDocument,draft.bold || false,draft.italic || false))
+        change("paragraphs",App.textParagraphs(editor.textDocument))
         change("boxWidthMm",boxWidth)
         change("boxHeightMm",boxHeight)
         committing=true
@@ -121,7 +131,7 @@ Item {
             placeholderText: "Escreva aqui…"
             placeholderTextColor: App.pageColor.hslLightness<0.5 ? "#a1a1aa" : "#66798b"
             font: App.textFont(root.draft.fontFamily || App.defaultTextFont,Math.max(1,Math.round(root.draft.fontSizePt*96/72)),root.draft.bold || false,root.draft.italic || false)
-            horizontalAlignment: root.draft.alignment===1 ? TextEdit.AlignHCenter : root.draft.alignment===2 ? TextEdit.AlignRight : TextEdit.AlignLeft
+            horizontalAlignment: TextEdit.AlignLeft
             wrapMode: TextEdit.Wrap; selectByMouse: true
             persistentSelection: true
             textFormat: TextEdit.PlainText
@@ -195,6 +205,8 @@ Item {
     TextDialog {
         id: formatting
         onApplied: values => {
+            App.alignTextSelection(editor.textDocument,root.formatStart,root.formatEnd,values.alignment || 0)
+            root.formatRevision++
             const changedColor=!Qt.colorEqual(values.color || Theme.text,root.dialogColor)
             if(values.latexEnabled!==root.draft.latexEnabled)App.sessionLatexEnabled=values.latexEnabled!==false
             root.draft=Object.assign({},values,{color:root.draft.color})

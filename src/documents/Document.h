@@ -108,6 +108,11 @@ struct TextFormat {
     std::optional<std::uint32_t> rgba;
     bool operator==(const TextFormat&) const=default;
 };
+struct TextParagraph {
+    std::size_t start=0; // UTF-16 paragraph start
+    int alignment=0;
+    bool operator==(const TextParagraph&) const=default;
+};
 struct TextObject {
     std::string id,source,fontFamily;
     PenStyle style; // shared RGBA color, retained across text and math edits
@@ -115,7 +120,8 @@ struct TextObject {
     double lineSpacing=1;
     double boxWidthMm=0,boxHeightMm=0; // zero retains legacy automatic sizing
     bool bold=false,italic=false;
-    int alignment=0; // left, center, right
+    int alignment=0; // left, center, right, justify
+    std::vector<TextParagraph> paragraphs;
     std::vector<Point> corners;
     std::vector<MathFragment> math;
     std::vector<TextFormat> formats;

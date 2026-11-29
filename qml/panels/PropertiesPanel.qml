@@ -39,6 +39,7 @@ C.GlassPanel {
                 width: options.availableWidth; spacing: Theme.sm
                 Text { text: root.canvas && root.canvas.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
                 C.SelectionAlignmentControls { canvas: root.canvas }
+                C.SelectionDistributionControls { canvas: root.canvas }
                 C.ActionButton { text: "Cortar imagem"; iconName: "crop"; visible: root.imageSelected; enabled: !root.canvas.imageCropping; Layout.fillWidth: true; onClicked: root.canvas.beginImageCrop() }
                 Text { visible: !root.imageSelected; text: root.textSelected ? "Texto" : "Contorno"; color: Theme.text; font.pixelSize: Theme.caption; font.weight: Font.DemiBold }
                 Flow {

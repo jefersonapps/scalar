@@ -31,7 +31,7 @@ C.ModernDialog {
             onTextEdited: if(acceptableInput)root.change("fontSizePt",Number(text))
         }
         RowLayout {
-            C.SelectField { Layout.fillWidth: true;model: ["Esquerda","Centro","Direita"];currentIndex: root.draft.alignment || 0;onActivated: root.change("alignment",index) }
+            C.TextAlignmentControls { objectName: "dialogTextAlignment"; alignment: root.draft.alignment || 0; onPicked: value => root.change("alignment",value) }
         }
         Text { text: "Cor";color: Theme.secondary;font.pixelSize: Theme.caption }
         C.ColorPicker { Layout.fillWidth: true;selectedColor: root.draft.color || "#263345";onPicked: value => root.change("color",value.toString()) }

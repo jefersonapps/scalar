@@ -11,6 +11,12 @@ Item {
     // clipping when icons are inside a horizontally scrolling toolbar.
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
     readonly property var paths: ({
+        textAlignLeft: "M3 5 H21 M3 10 H15 M3 15 H21 M3 20 H15",
+        textAlignCenter: "M3 5 H21 M6 10 H18 M3 15 H21 M6 20 H18",
+        textAlignRight: "M3 5 H21 M9 10 H21 M3 15 H21 M9 20 H21",
+        textAlignJustify: "M3 5 H21 M3 10 H21 M3 15 H21 M3 20 H21",
+        distributeHorizontal: "M3 3 V21 M21 3 V21 M9 6 H15 V18 H9 Z M3 12 H9 M15 12 H21 M5 10 L3 12 L5 14 M7 10 L9 12 L7 14 M17 10 L15 12 L17 14 M19 10 L21 12 L19 14",
+        distributeVertical: "M3 3 H21 M3 21 H21 M6 9 H18 V15 H6 Z M12 3 V9 M12 15 V21 M10 5 L12 3 L14 5 M10 7 L12 9 L14 7 M10 17 L12 15 L14 17 M10 19 L12 21 L14 19",
         alignLeft: "M3 3 V21 M7 5 H20 V10 H7 Z M7 14 H16 V19 H7 Z",
         alignHCenter: "M12 2 V22 M4 5 H20 V10 H4 Z M7 14 H17 V19 H7 Z",
         alignRight: "M21 3 V21 M4 5 H17 V10 H4 Z M8 14 H17 V19 H8 Z",

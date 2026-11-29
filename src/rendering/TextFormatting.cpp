@@ -120,6 +120,30 @@ void setTextLineSpacing(QObject* wrapper,double value){
     auto cursor=range(doc,0,doc->characterCount()-1);QTextBlockFormat format;
     format.setLineHeight(std::clamp(value,.5,3.)*100,QTextBlockFormat::ProportionalHeight);cursor.mergeBlockFormat(format);
 }
+namespace {
+Qt::Alignment paragraphAlignment(int value){return value==1?Qt::AlignHCenter:value==2?Qt::AlignRight:value==3?Qt::AlignJustify:Qt::AlignLeft;}
+}
+void alignTextSelection(QObject* wrapper,int start,int end,int alignment){
+    auto* doc=document(wrapper);if(!doc||alignment<0||alignment>3)return;
+    // A selection ending exactly at the next paragraph does not include it.
+    auto cursor=range(doc,std::min(start,end),start==end?end:std::max(start,end)-1);
+    QTextBlockFormat format;format.setAlignment(paragraphAlignment(alignment));cursor.mergeBlockFormat(format);
+}
+int textAlignment(QObject* wrapper,int position){
+    auto* doc=document(wrapper);if(!doc)return 0;
+    const auto alignment=range(doc,position,position).blockFormat().alignment();
+    return alignment.testFlag(Qt::AlignJustify)?3:alignment.testFlag(Qt::AlignHCenter)?1:alignment.testFlag(Qt::AlignRight)?2:0;
+}
+QVariantList textParagraphs(QObject* wrapper){
+    QVariantList result;auto* doc=document(wrapper);if(!doc)return result;
+    for(auto block=doc->begin();block.isValid();block=block.next())result.append(QVariantMap{{"start",block.position()},{"alignment",textAlignment(wrapper,block.position())}});
+    return result;
+}
+void restoreTextParagraphs(QObject* wrapper,int alignment,const QVariantList& paragraphs){
+    auto* doc=document(wrapper);if(!doc)return;
+    auto cursor=range(doc,0,doc->characterCount()-1);QTextBlockFormat format;format.setAlignment(paragraphAlignment(alignment));cursor.mergeBlockFormat(format);
+    for(const auto& value:paragraphs){const auto p=value.toMap();alignTextSelection(wrapper,p["start"].toInt(),p["start"].toInt(),p["alignment"].toInt());}
+}
 void restoreTextFormats(QObject* wrapper,const QVariantList& formats){
     auto* doc=document(wrapper);if(!doc)return;
     auto all=range(doc,0,doc->characterCount()-1);all.setCharFormat(QTextCharFormat{});

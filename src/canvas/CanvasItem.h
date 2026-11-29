@@ -60,6 +60,7 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(QString interactionHint READ interactionHint NOTIFY drawingChanged)
     Q_PROPERTY(QRectF toolbarExclusion MEMBER toolbarExclusion_)
     Q_PROPERTY(QRectF optionsExclusion MEMBER optionsExclusion_)
+    Q_PROPERTY(QList<QQuickItem*> tabletInputExclusions MEMBER tabletInputExclusions_)
     Q_PROPERTY(QVariantMap protractorGeometry READ protractorGeometry NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool protractorVisible READ protractorVisible WRITE setProtractorVisible NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool protractorNumbers READ protractorNumbers WRITE setProtractorNumbers NOTIFY geometryToolsChanged)
@@ -144,6 +145,7 @@ public:
     Q_INVOKABLE void cancelImageCrop();
     Q_INVOKABLE void applyImageCrop();
     Q_INVOKABLE void alignSelection(const QString& alignment,const QString& reference="selection");
+    Q_INVOKABLE void distributeSelection(const QString& axis);
     double selectedFill() const;
     QColor selectedFillColor() const;
     QColor selectedBorderColor() const;
@@ -356,6 +358,8 @@ private:
     Qt::MouseButtons tabletButtons_=Qt::NoButton;
     QString handToolBefore_;
     QRectF toolbarExclusion_,optionsExclusion_;
+    QList<QQuickItem*> tabletInputExclusions_;
+    bool tabletUiActive_=false;
     bool geometryMagnet_=false;
     MagneticGeometry magneticGeometry_;
     std::uint64_t magneticRevision_=~std::uint64_t(0);

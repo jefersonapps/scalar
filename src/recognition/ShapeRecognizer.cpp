@@ -187,10 +187,9 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
     for(auto v:p)mean=mean+v;
     mean=mean*(1./p.size());
 
-    // Split a closed path far from its start;
-    // Merge collinear vertices at the seam.
+    auto contour=p;
     std::size_t far=1;
-    for(std::size_t i=2;i+1<p.size();++i)if(length(p[i]-p[0])>length(p[far]-p[0]))far=i;
+    for(std::size_t i=2;i+1<contour.size();++i)if(length(contour[i]-contour[0])>length(contour[far]-contour[0]))far=i;
 
     // Smooth circles have gradual turns. Several localized sharp turns indicate
     // a polygon rather than a circle or ellipse.
@@ -218,15 +217,24 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
         last=step;
     }
 
+    // Extra turns can come from a closure hook. Start its simplification at a
+    // geometric extremum so pen-down on the hook does not dictate the RDP split.
+    if(corners.size()>4){
+        contour.pop_back();
+        const auto start=std::max_element(contour.begin(),contour.end(),[&](Point a,Point b){return length(a-mean)<length(b-mean);});
+        std::rotate(contour.begin(),start,contour.end());contour.push_back(contour.front());
+        far=1;
+        for(std::size_t i=2;i+1<contour.size();++i)if(length(contour[i]-contour[0])>length(contour[far]-contour[0]))far=i;
+    }
     RecognitionResult polygonFallback,regularPolygon;
     double regularScore=1e9;
     // Try progressively larger simplification scales for bowed handwritten sides.
     // Keep a relaxed polygon candidate while checking for smooth round shapes.
     for (const double tolerance : {0.003, 0.006, 0.012, 0.022, 0.035, 0.055, 0.08, 0.11, 0.15}) {
     shape.vertices.clear();
-    auto left=simplifyRdp(std::vector<Point>(p.begin(),p.begin()+std::ptrdiff_t(far+1)),diagonal*tolerance);
+    auto left=simplifyRdp(std::vector<Point>(contour.begin(),contour.begin()+std::ptrdiff_t(far+1)),diagonal*tolerance);
 
-    auto right=simplifyRdp(std::vector<Point>(p.begin()+std::ptrdiff_t(far),p.end()),diagonal*tolerance);
+    auto right=simplifyRdp(std::vector<Point>(contour.begin()+std::ptrdiff_t(far),contour.end()),diagonal*tolerance);
 
     left.pop_back();
     left.insert(left.end(),right.begin(),right.end());
@@ -291,7 +299,19 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
                 if(!polygonFallback.shape) polygonFallback={shape,1-error*4};
                 continue;
                 }
-            if(left.size()!=4||corners.size()!=4)continue;
+            if(left.size()!=4||corners.size()<4)continue;
+            // A retraced closure can contribute several sharp turns around one
+            // corner. Require support for all four corners, with extra turns
+            // localized near those corners rather than along the sides.
+            std::array<bool,4> supported{};bool localized=true;
+            for(const auto corner:corners){
+                std::size_t nearest=0;double distance=diagonal;
+                for(std::size_t i=0;i<left.size();++i){const double candidate=length(p[corner]-left[i]);
+                    if(candidate<distance){distance=candidate;nearest=i;}}
+                if(distance>diagonal*.17){localized=false;break;}
+                supported[nearest]=true;
+            }
+            if(!localized||std::find(supported.begin(),supported.end(),false)!=supported.end())continue;
             bool rightAngles=true;
             for(int i=0;i<4;++i){const auto a=left[(i+1)%4]-left[i],c=left[(i+2)%4]-left[(i+1)%4];
                 if(std::abs(a.x*c.x+a.y*c.y)/(length(a)*length(c))>0.32)rightAngles=false;
@@ -302,7 +322,11 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
                 center=center*0.25;
 
                 const auto edge=left[1]-left[0];
-                const auto angle=std::atan2(edge.y,edge.x);
+                auto angle=std::atan2(edge.y,edge.x);
+                // Either edge can be first, in either drawing direction. Measure
+                // tilt from the nearest page axis so the snap is seam independent.
+                const double axis=std::round(angle/(std::numbers::pi/2))*(std::numbers::pi/2);
+                if(std::abs(angle-axis)<=std::numbers::pi/6+1e-10)angle=axis;
 
                 double w=(length(left[1]-left[0])+length(left[3]-left[2]))/2,h=(length(left[2]-left[1])+length(left[0]-left[3]))/2;
 
@@ -336,15 +360,22 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
                     if(error<0.035)return {shape,1-error*4};
                     if(!polygonFallback.shape)polygonFallback={shape,1-error*4};
                     shape.vertices.clear();
+                }else{
+                    // Trapezoids and irregular convex quadrilaterals still have
+                    // four sides; do not force them into a round fallback.
+                    shape.kind=ShapeKind::Polygon;shape.vertices=left;
+                    if(error<0.035)return {shape,1-error*4};
+                    if(!polygonFallback.shape)polygonFallback={shape,1-error*4};
+                    shape.vertices.clear();
                 }
             }
         }
     }
     }
     if(!polygonFallback.shape)polygonFallback=regularPolygon;
-    const bool hasParallelogramCorners=corners.size()==4&&polygonFallback.shape
-        &&polygonFallback.shape->kind==ShapeKind::Polygon&&polygonFallback.shape->vertices.size()==4;
-    const bool hasStrongCorners=hasParallelogramCorners||(corners.size()>=3&&regularPolygon.shape
+    const bool hasQuadrilateralCorners=polygonFallback.shape&&polygonFallback.shape->vertices.size()==4
+        &&(polygonFallback.shape->kind==ShapeKind::Polygon||polygonFallback.shape->kind==ShapeKind::Rectangle||polygonFallback.shape->kind==ShapeKind::Square);
+    const bool hasStrongCorners=hasQuadrilateralCorners||(corners.size()>=3&&regularPolygon.shape
         &&std::abs(double(corners.size())-double(regularPolygon.shape->vertices.size()))<=2);
     if(const auto center=circleCenter(p,mean)){
         double radius=0;
