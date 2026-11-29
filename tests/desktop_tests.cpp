@@ -2997,12 +2997,9 @@ private slots:
             const auto target=start+QPointF(delta.x,delta.y);const auto modifiers=shift?Qt::ShiftModifier:Qt::NoModifier;send(QEvent::MouseButtonPress,start,modifiers);send(QEvent::MouseMove,target,modifiers);send(QEvent::MouseButtonRelease,target,modifiers);
             const auto after=controller.page()->images.front();const auto oldW=length(image.corners[1]-image.corners[0]),oldH=length(image.corners[3]-image.corners[0]);
             const auto newW=length(after.corners[1]-after.corners[0]),newH=length(after.corners[3]-after.corners[0]);
-            if(shift){
-                QVERIFY(std::abs(newW/newH-oldW/oldH)<1e-8);
-                QVERIFY(std::abs((edge%2?newW-oldW:newH-oldH)-(edge%2?20:15))<1e-8);
-                const int opposite=(edge+2)%4;const auto fixed=(image.corners[opposite]+image.corners[(opposite+1)%4])*.5;
-                const auto fixedAfter=(after.corners[opposite]+after.corners[(opposite+1)%4])*.5;QVERIFY(length(fixedAfter-fixed)<1e-8);
-            }else {QVERIFY(std::abs(newW-(oldW+(edge%2?20:0)))<1e-8);QVERIFY(std::abs(newH-(oldH+(edge%2?0:15)))<1e-8);}
+            QVERIFY(std::abs(newW-(oldW+(edge%2?20:0)))<1e-8);QVERIFY(std::abs(newH-(oldH+(edge%2?0:15)))<1e-8);
+            const int opposite=(edge+2)%4;const auto fixed=(image.corners[opposite]+image.corners[(opposite+1)%4])*.5;
+            const auto fixedAfter=(after.corners[opposite]+after.corners[(opposite+1)%4])*.5;QVERIFY(length(fixedAfter-fixed)<1e-8);
             controller.undo();QCOMPARE(controller.page()->images.front().corners,image.corners);
         }QVERIFY(controller.shutdown());
     }
@@ -3156,7 +3153,7 @@ private slots:
         QVERIFY(std::abs(bounds(CanvasObject(controller.page()->images.front())).left-bounds(CanvasObject(controller.page()->strokes.front())).left)<1e-8);
         QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
-    void imageResizeHandleFollowsRapidPointerMoves(){
+    void imageCornerResizePreservesRatioDuringRapidMoves(){
         for(const auto angle:{0.,.6})for(const auto zoom:{.5,1.8}){
             QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
             QImage bitmap(600,200,QImage::Format_ARGB32);bitmap.fill(Qt::cyan);auto imported=encodeImage(bitmap,{105,148.5},controller.page()->size);QVERIFY(imported.error.isEmpty());
@@ -3169,6 +3166,7 @@ private slots:
             };
             const auto center=canvas.screenPoint({105,148.5});send(QEvent::MouseButtonPress,center);send(QEvent::MouseButtonRelease,center);QCOMPARE(canvas.selectedCount(),1);
             const auto handle=[&](int corner){for(const auto& value:canvas.selectionHandles()){const auto h=value.toMap();if(h["type"]=="resize"&&h["index"].toInt()==corner)return QPointF(h["x"].toDouble(),h["y"].toDouble());}return QPointF{};};
+            const auto constrained=[&](int corner,Point point){const auto fixed=image.corners[corner],diagonal=image.corners[(corner+2)%4]-fixed,delta=point-fixed;const auto scale=std::clamp((delta.x*diagonal.x+delta.y*diagonal.y)/(diagonal.x*diagonal.x+diagonal.y*diagonal.y),.05,20.);return fixed+diagonal*scale;};
             for(int corner=0;corner<4;++corner){
                 const auto fixed=image.corners[corner],moving=image.corners[(corner+2)%4];
                 const double signX=corner==0||corner==3?1:-1,signY=corner==0||corner==1?1:-1;
@@ -3176,21 +3174,23 @@ private slots:
                 for(int move=0;move<12;++move){
                     const auto point=moving+rotatePoint({signX*(20+move%3*15),signY*(2+move%4*2)},{},angle);
                     const auto target=canvas.screenPoint({point.x,point.y});send(QEvent::MouseMove,target);
-                    QVERIFY2(QLineF(handle(corner),target).length()<1e-6,"The dragged image corner must follow both pointer coordinates.");
+                    const auto expected=constrained(corner,point);QVERIFY(QLineF(handle(corner),canvas.screenPoint({expected.x,expected.y})).length()<1e-6);
+                    QVERIFY(std::abs(canvas.selectionFrame().width()/canvas.selectionFrame().height()-length(image.corners[1]-image.corners[0])/length(image.corners[3]-image.corners[0]))<1e-8);
                 }
                 // Release may be the only event containing the final position.
                 const auto point=moving+rotatePoint({signX*80,signY*3},{},angle);const auto target=canvas.screenPoint({point.x,point.y});
-                send(QEvent::MouseButtonRelease,target);QVERIFY(QLineF(handle(corner),target).length()<1e-6);
+                send(QEvent::MouseButtonRelease,target);const auto expected=constrained(corner,point);QVERIFY(QLineF(handle(corner),canvas.screenPoint({expected.x,expected.y})).length()<1e-6);
                 const auto resized=controller.page()->images.front();QVERIFY(length(resized.corners[corner]-fixed)<1e-8);
-                QVERIFY(length(resized.corners[(corner+2)%4]-point)<1e-8);
+                QVERIFY(length(resized.corners[(corner+2)%4]-expected)<1e-8);
                 controller.undo();QCOMPARE(controller.page()->images.front().corners,image.corners);controller.redo();QCOMPARE(controller.page()->images.front().corners,resized.corners);controller.undo();
             }
             const auto start=handle(0);const auto target=start+QPointF(120,20);send(QEvent::MouseButtonPress,start);send(QEvent::MouseMove,target);
+            const auto constrainedHandle=handle(0);
             QKeyEvent press(QEvent::KeyPress,Qt::Key_Shift,Qt::ShiftModifier);canvas.keyPressEvent(&press);
             const auto ratio=length(image.corners[1]-image.corners[0])/length(image.corners[3]-image.corners[0]);
             QVERIFY(std::abs(canvas.selectionFrame().width()/canvas.selectionFrame().height()-ratio)<1e-8);
             QKeyEvent release(QEvent::KeyRelease,Qt::Key_Shift,Qt::NoModifier);canvas.keyReleaseEvent(&release);
-            QVERIFY(QLineF(handle(0),target).length()<1e-6);send(QEvent::MouseButtonRelease,target);QVERIFY(controller.shutdown());
+            QVERIFY(QLineF(handle(0),constrainedHandle).length()<1e-6);send(QEvent::MouseButtonRelease,target);QVERIFY(std::abs(canvas.selectionFrame().width()/canvas.selectionFrame().height()-ratio)<1e-8);QVERIFY(controller.shutdown());
         }
     }
     void textResizeFromEveryCornerKeepsOppositeCornerFixed(){

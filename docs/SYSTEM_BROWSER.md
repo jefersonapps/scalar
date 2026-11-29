@@ -28,7 +28,7 @@ O script `scripts/package-appimage.sh` inclui WebKitGTK e seus processos auxilia
 
 As imagens são inseridas na posição onde são soltas e podem ser desfeitas normalmente. Quando o navegador fornece os pixels no arraste, o Scalar os incorpora diretamente, sem baixar o endereço novamente. Quando fornece HTML/URL, o Scalar prioriza o `src` da imagem sobre o link que a envolve e baixa HTTP/HTTPS em uma tarefa de fundo. URLs `data:image/` também são aceitas.
 
-Ao terminar a importação, a ferramenta Seleção é ativada e as imagens inseridas ficam selecionadas, com alças para redimensionar e girar. Para uma imagem selecionada, o redimensionamento é livre nos dois eixos; segure Shift para manter a proporção.
+Ao terminar a importação, a ferramenta Seleção é ativada e as imagens inseridas ficam selecionadas, com alças para redimensionar e girar. Para uma imagem selecionada, as quatro alças dos cantos sempre mantêm a proporção. As alças nos pontos médios das bordas alteram apenas a largura ou a altura.
 
 Continuam valendo os limites de 8192 pixels por dimensão, 32 MP e 32 MiB por imagem. Downloads têm limite de tempo e de tamanho. Sites que não fornecem os pixels e exigem autenticação/cookies ou usam URLs `blob:` podem impedir a importação por URL; o importador de rede não compartilha cookies do navegador. A importação não executa scripts do HTML arrastado.
 

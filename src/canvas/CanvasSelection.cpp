@@ -262,15 +262,14 @@ void CanvasItem::updateSelection(Point p){
                 const auto shift=fixedCorner-text.corners[resizeCorner_];for(auto& corner:text.corners)corner=corner+shift;
                 ++text.properties.revision;
                 textResizeVisual_=textVisual(text,std::clamp(view_.zoom*view_.pixelsPerMm*gain,1.,8.),controller_?controller_->pageColor():QColor{});
-            }else if(auto* image=std::get_if<ImageObject>(&o);image&&(!shiftHeld_||resizeEdge_>=0)){
-                // Scale in the image's own axes. Both coordinates of the
-                // grabbed corner follow the pointer, including on rotated images.
+            }else if(auto* image=std::get_if<ImageObject>(&o)){
+                // Corners scale uniformly around the opposite corner. Side
+                // handles change only their own axis, including on rotated images.
                 auto sx=resizeEdge_==0||resizeEdge_==2?1.:std::clamp(local.x/std::max(.1,editFrame_.width),.05,20.);
                 auto sy=resizeEdge_==1||resizeEdge_==3?1.:std::clamp(local.y/std::max(.1,editFrame_.height),.05,20.);
-                if(shiftHeld_&&resizeEdge_>=0){
-                    sx=sy=resizeEdge_%2?sx:sy;
-                    const Point fixed=resizeEdge_==0?Point{editFrame_.width/2,editFrame_.height}:resizeEdge_==1?Point{0,editFrame_.height/2}:resizeEdge_==2?Point{editFrame_.width/2,0}:Point{editFrame_.width,editFrame_.height/2};
-                    anchor=editFrame_.origin+rotatePoint(fixed,{},editFrame_.angle);
+                if(resizeEdge_<0){
+                    const auto w=editFrame_.width,h=editFrame_.height;
+                    sx=sy=std::clamp((local.x*w+local.y*h)/std::max(.01,w*w+h*h),.05,20.);
                 }
                 const auto map=[&](Point point){const auto p=rotatePoint(point-anchor,{},-editFrame_.angle);return anchor+rotatePoint({p.x*sx,p.y*sy},{},editFrame_.angle);};
                 for(auto& point:image->corners)point=map(point);
