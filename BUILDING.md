@@ -22,7 +22,7 @@ O instalador usa uma pasta fixa (`C:\Program Files\Scalar` na instalação padr�
 
 Instaladores anteriores criavam pastas como `Scalar 1.2.0` e `Scalar 1.2.1`, com chaves de instalação separadas. Na primeira instalação com o caminho fixo, desafixe o atalho antigo, abra o Scalar pelo novo atalho do menu Iniciar e fixe-o novamente. Essa transição é necessária uma vez; o novo instalador não altera os atalhos fixados nem desinstala automaticamente as cópias das pastas antigas. Elas podem ser removidas em **Configurações > Aplicativos** do Windows, selecionando a versão anterior.
 
-**Instalador para distribuir:** `build-package\packages\Scalar-1.2.1-win64.exe` (o nome acompanha a versão do projeto). O executável `build-package\scalar.exe` é uma saída de compilação; distribua o instalador em `packages/`, que inclui as dependências.
+**Instalador para distribuir:** `build-package\packages\Scalar-1.3.0-win64.exe` (o nome acompanha a versão do projeto). O executável `build-package\scalar.exe` é uma saída de compilação; distribua o instalador em `packages/`, que inclui as dependências.
 
 ### Ferramentas necessárias
 
@@ -92,14 +92,14 @@ O script compila em `python:3.12-bookworm` (Debian 12), sem instalar as dependê
 
 Saídas em `build-package/packages/`:
 
-- `Scalar-1.2.1-x86_64.AppImage` (a versão acompanha o CMake).
-- `Scalar-1.2.1-x86_64.AppImage.sha256`.
+- `Scalar-1.3.0-x86_64.AppImage` (a versão acompanha o CMake).
+- `Scalar-1.3.0-x86_64.AppImage.sha256`.
 
 ```sh
-chmod +x build-package/packages/Scalar-1.2.1-x86_64.AppImage
-./build-package/packages/Scalar-1.2.1-x86_64.AppImage
+chmod +x build-package/packages/Scalar-1.3.0-x86_64.AppImage
+./build-package/packages/Scalar-1.3.0-x86_64.AppImage
 # Alternativa sem FUSE:
-./build-package/packages/Scalar-1.2.1-x86_64.AppImage --appimage-extract-and-run
+./build-package/packages/Scalar-1.3.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 A base visa sistemas x86_64 com **glibc >= 2.36**, como Debian 12+, Ubuntu 24.04+ e Mint 22+. Ubuntu 22.04/Mint 21 e sistemas musl (Alpine) não são alvos desse pacote. A glibc, o servidor X11/XWayland e os drivers gráficos continuam sendo fornecidos pelo sistema. Isso amplia a compatibilidade, mas não substitui testes nas distribuições e GPUs de destino. O navegador conserva o sandbox do WebKit e exige que o sistema permita namespaces de usuário; o script não desativa essa proteção. O contêiner de compilação também precisa permitir esses namespaces para o teste do navegador.

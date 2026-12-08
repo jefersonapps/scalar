@@ -7,14 +7,14 @@
 <p align="center">Um quadro branco para pensar, escrever e explorar ideias.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.1-087caa" alt="Versão 1.2.1">
+  <img src="https://img.shields.io/badge/version-1.3.0-087caa" alt="Versão 1.3.0">
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&amp;logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Qt-6-41CD52?logo=qt&amp;logoColor=white" alt="Qt 6">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-64748b" alt="Windows e Linux">
 </p>
 
 <p align="center">
-  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.2.1-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
+  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.3.0-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
 </p>
 
 <p align="center"><a href="https://github.com/jefersonapps/scalar/releases">Ver todas as versões e downloads</a></p>
@@ -34,9 +34,9 @@ O Scalar reúne escrita à mão, geometria, texto e documentos em um espaço de 
 
 ![Ferramentas e recursos do Scalar](assets/branding/features.png)
 
-## Novidades da versão 1.2.1
+## Novidades da versão 1.3.0
 
-A versão 1.2.1 corrige a perda de foco que impedia a digitação nos campos dos sites no navegador integrado no Windows, incluindo pesquisas, áreas de texto e editores. Confira os detalhes nas [notas da versão 1.2.1](docs/RELEASE_NOTES_1.2.1.md).
+A versão 1.3.0 traz atalhos personalizáveis, uma biblioteca renovada e novas ferramentas de edição: recortes de áreas do quadro, recorte reajustável de imagens, alinhamento e distribuição de objetos, formatação de parágrafos e realce de código. Também melhora a navegação, o carregamento dos quadros e a consistência visual nos temas claro e escuro. Confira os detalhes nas [notas da versão 1.3.0](docs/RELEASE_NOTES_1.3.0.md).
 
 ## Comece a usar
 
