@@ -2719,6 +2719,26 @@ private slots:
             send(QEvent::MouseMove,body+delta);send(QEvent::MouseButtonRelease,body+delta);
             QVERIFY(std::abs(canvas.rulerGeometry()["x"].toDouble()-ruler["x"].toDouble()-delta.x())<1e-8);
         }
+        // Move the protractor away from the other guides, then switch in both
+        // directions without reselecting their toolbar buttons.
+        canvas.setProtractorVisible(true);
+        auto protractor=canvas.protractorGeometry();
+        QPointF center(protractor["x"].toDouble(),protractor["y"].toDouble());
+        send(QEvent::MouseButtonPress,center);QCOMPARE(canvas.tool(),QString("protractor"));
+        send(QEvent::MouseMove,center+QPointF(-220,-120));send(QEvent::MouseButtonRelease,center+QPointF(-220,-120));
+        for(const auto& source:QStringList{"ruler","compass"}){
+            canvas.setTool(source);protractor=canvas.protractorGeometry();
+            center={protractor["x"].toDouble(),protractor["y"].toDouble()};const QPointF delta(23,17);
+            send(QEvent::MouseButtonPress,center);QCOMPARE(canvas.tool(),QString("protractor"));QCOMPARE(canvas.selectedGuide(),QString("protractor"));
+            send(QEvent::MouseMove,center+delta);send(QEvent::MouseButtonRelease,center+delta);
+            QCOMPARE(canvas.protractorGeometry()["x"].toDouble(),center.x()+delta.x());QCOMPARE(canvas.protractorGeometry()["y"].toDouble(),center.y()+delta.y());
+            const auto guide=source=="ruler"?canvas.rulerGeometry():canvas.compassGeometry();
+            const QPointF grab=source=="ruler"?QPointF(guide["x"].toDouble()+20*guide["scale"].toDouble(),guide["y"].toDouble()+6*guide["scale"].toDouble()):QPointF(guide["hx"].toDouble(),guide["hy"].toDouble());
+            send(QEvent::MouseButtonPress,grab);QCOMPARE(canvas.tool(),source);QCOMPARE(canvas.selectedGuide(),source);
+            send(QEvent::MouseMove,grab+delta);send(QEvent::MouseButtonRelease,grab+delta);
+            const auto moved=source=="ruler"?canvas.rulerGeometry():canvas.compassGeometry();const auto axis=source=="ruler"?"x":"cx";
+            QVERIFY(std::abs(moved[axis].toDouble()-guide[axis].toDouble()-delta.x())<1e-8);
+        }
         QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
         canvas.keyPressEvent(&escape);QCOMPARE(canvas.tool(),QString("select"));
         QVERIFY(canvas.rulerVisible());QVERIFY(canvas.compassVisible());

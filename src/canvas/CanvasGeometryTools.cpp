@@ -63,21 +63,21 @@ bool CanvasItem::geometryGesture() const {return state_==State::MovingProtractor
 bool CanvasItem::beginGeometryPointer(PointerSample s){
     if(!std::isfinite(s.position.x)||!std::isfinite(s.position.y))return false;
     const double tolerance=12/(view_.pixelsPerMm*view_.zoom);const auto p=s.position;
-    if(protractorVisible_&&(tool_=="protractor"||tool_=="select"||tool_=="pen")){
+    if(protractorVisible_&&(tool_=="protractor"||tool_=="ruler"||tool_=="compass"||tool_=="select"||tool_=="pen")){
         const auto q=protractor_.local(p);
         const bool rotate=length(q-Point{protractor_.radiusMm*.72,-protractor_.radiusMm*.16})<tolerance;
         const bool nearArc=tool_=="pen"&&protractor_.nearArc(p,rulerSnapDistance_);
         const bool body=q.y<=0&&length(q)<=protractor_.radiusMm;
         if(rotate||(!nearArc&&(body||length(q)<tolerance))){
             // Switch before capturing the gesture: setTool cancels pending input.
-            if(tool_=="select")setTool("protractor");
+            if(tool_=="select"||tool_=="ruler"||tool_=="compass")setTool("protractor");
             selectedGuide_="protractor";selection_.clear();selectionUpdated();
             protractorBefore_=protractor_;protractorMagnet_.reset();dragStart_=lastPan_=p;
             state_=rotate?State::RotatingProtractor:State::MovingProtractor;
             emit geometryToolsChanged();return true;
         }
     }
-    if(compassVisible_&&(tool_=="compass"||tool_=="ruler"||tool_=="select")){
+    if(compassVisible_&&(tool_=="compass"||tool_=="ruler"||tool_=="protractor"||tool_=="select")){
         const double pencil=std::min(length(p-compass_.pencil()),length(p-compassDrawHandle())),center=length(p-compass_.center),opening=length(p-compass_.openingHandle()),hinge=length(p-compass_.hinge());
         const double nearest=std::min({pencil,center,opening,hinge});
         // Match the rotated, zoom-scaled 14 x 22 px grip above the joint.
@@ -94,7 +94,7 @@ bool CanvasItem::beginGeometryPointer(PointerSample s){
         else if(distanceToSegment(p,compass_.center,compass_.hinge())<tolerance)next=State::MovingCompass;
         if(next!=State::Idle){
             // Switch before capturing the gesture: setTool clears gesture state.
-            if(tool_=="ruler")setTool("compass");
+            if(tool_=="ruler"||tool_=="protractor")setTool("compass");
             compassMagnet_.reset();
             compassBefore_=compass_;dragStart_=lastPan_=p;state_=next;
             selectedGuide_="compass";selection_.clear();selectionUpdated();
@@ -110,7 +110,7 @@ bool CanvasItem::beginGeometryPointer(PointerSample s){
             emit geometryToolsChanged();return true;
         }
     }
-    if(rulerVisible_&&(tool_=="ruler"||tool_=="compass"||tool_=="pen"||tool_=="select")){
+    if(rulerVisible_&&(tool_=="ruler"||tool_=="compass"||tool_=="protractor"||tool_=="pen"||tool_=="select")){
         const auto q=ruler_.local(p);const Point center{ruler_.lengthMm/2,RulerGeometry::widthMm/2};
         const double inset=std::min(10.,ruler_.lengthMm*.2);
         const double left=length(q-Point{inset,center.y});
@@ -119,7 +119,7 @@ bool CanvasItem::beginGeometryPointer(PointerSample s){
         const double middle=length(q-center);
         const double nearest=std::min({left,right,end,middle});
         if(middle==nearest&&middle<tolerance){
-            if(tool_=="compass")setTool("ruler");
+            if(tool_=="compass"||tool_=="protractor")setTool("ruler");
             flipRuler();state_=State::FlippingRuler;return true;
         }
         const bool rotate=std::min(left,right)==nearest&&nearest<tolerance;
@@ -127,7 +127,7 @@ bool CanvasItem::beginGeometryPointer(PointerSample s){
         // A pen starting near an edge draws along it; the controls still move the ruler.
         const bool nearDrawingEdge=tool_=="pen"&&rulerSnap_&&ruler_.nearEdge(p,rulerSnapDistance_).has_value();
         const bool body=!nearDrawingEdge&&q.x>=0&&q.x<=ruler_.lengthMm&&q.y>0&&q.y<RulerGeometry::widthMm;
-        if(rotate||resize||body||middle<tolerance){if(tool_=="compass")setTool("ruler");selectedGuide_="ruler";selection_.clear();selectionUpdated();emit geometryToolsChanged();rulerRotationPivot_.reset();
+        if(rotate||resize||body||middle<tolerance){if(tool_=="compass"||tool_=="protractor")setTool("ruler");selectedGuide_="ruler";selection_.clear();selectionUpdated();emit geometryToolsChanged();rulerRotationPivot_.reset();
             if(rotate&&geometryMagnet_&&rulerMagnet_){rulerRotationPivot_=rulerMagnet_->rotationAnchor(p);}
             rulerMagnet_.reset();rulerBefore_=ruler_;dragStart_=lastPan_=p;state_=rotate?State::RotatingRuler:resize?State::ResizingRuler:State::MovingRuler;return true;}
     }
