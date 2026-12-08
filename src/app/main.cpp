@@ -1,5 +1,7 @@
 #include "AppController.h"
 #include "Branding.h"
+#include "NativeWindowFrame.h"
+#include "persistence/Thumbnail.h"
 #include "browser/SystemBrowser.h"
 #include "canvas/CanvasItem.h"
 #include "input/InputDiagnostics.h"
@@ -36,6 +38,8 @@ int main(int argc,char** argv){
     qmlRegisterType<scalar::CanvasItem>("Scalar",1,0,"BoardCanvas");
     qmlRegisterType<scalar::SystemBrowser>("Scalar",1,0,"SystemBrowser");
     qmlRegisterType<scalar::ApplicationLogo>("Scalar",1,0,"ApplicationLogo");
+    qmlRegisterType<scalar::NativeWindowFrame>("Scalar",1,0,"NativeWindowFrame");
+    scalar::registerThumbnailProvider();
     qmlRegisterUncreatableType<scalar::AppController>("Scalar",1,0,"ApplicationController","Use the App singleton context.");
     // Smoke checks must not write projects/settings into the user's library.
     std::unique_ptr<QTemporaryDir> smokeData;

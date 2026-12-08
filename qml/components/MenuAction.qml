@@ -5,7 +5,7 @@ AbstractButton {
     id: root
     property string iconName: ""
     implicitWidth: 240
-    implicitHeight: 40
+    implicitHeight: Theme.menuItemHeight
     leftPadding: Theme.sm
     rightPadding: Theme.sm
     hoverEnabled: true
@@ -21,7 +21,7 @@ AbstractButton {
         opacity: root.enabled ? 1 : .4
         Icon { id: icon; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; name: root.iconName; color: Theme.secondary }
         Text {
-            anchors.left: icon.right; anchors.leftMargin: Theme.md
+            anchors.left: icon.right; anchors.leftMargin: Theme.controlGap
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: root.text; color: Theme.text; font.pixelSize: Theme.body
             elide: Text.ElideRight

@@ -30,7 +30,7 @@ AbstractButton {
         return entries.filter(entry=>entry.label.toLocaleLowerCase().indexOf(query)>=0)
     }
     contentItem: RowLayout {
-        spacing: Theme.md
+        spacing: Theme.controlGap
         Text { Layout.fillWidth: true;Layout.fillHeight: true;text: root.familyLabel(root.fontFamily);color: Theme.text;font.pixelSize: Theme.body;elide: Text.ElideRight;verticalAlignment: Text.AlignVCenter }
         Icon { name: "chevron";color: Theme.text }
     }
@@ -43,14 +43,16 @@ AbstractButton {
         parent: Overlay.overlay
         width: Math.min(Math.max(root.width,320),root.Window.window ? root.Window.window.width-Theme.lg*2 : 320)
         height: Math.min(Theme.touch*9,root.Window.window ? root.Window.window.height-Theme.xxl*2 : Theme.touch*9)
-        padding: Theme.md;margins: Theme.lg;focus: true
+        padding: Theme.panelPadding;margins: Theme.lg;focus: true
         modal: false;dim: true
         Overlay.modeless: MouseArea {
-            onPressed: mouse => { popup.close();mouse.accepted=true }
+            acceptedButtons: Qt.AllButtons
+            onPressed: mouse => mouse.accepted=true
+            onClicked: popup.close()
             onWheel: wheel => wheel.accepted=true
         }
         background: GlassPanel { radius: Theme.radiusLarge }
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape
         onAboutToShow: {
             const position=root.mapToItem(Overlay.overlay,0,root.height+Theme.xs)
             x=Math.max(Theme.lg,Math.min(position.x,(root.Window.window ? root.Window.window.width : position.x+width)-width-Theme.lg));y=position.y

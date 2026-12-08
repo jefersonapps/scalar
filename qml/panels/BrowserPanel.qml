@@ -28,9 +28,9 @@ FocusScope {
         }
     }
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: Theme.lg; spacing: Theme.sm
+        anchors.fill: parent; anchors.margins: Theme.panelPadding; spacing: Theme.controlGap
         RowLayout {
-            Layout.fillWidth: true; spacing: Theme.sm
+            Layout.fillWidth: true; spacing: Theme.controlGap
             C.Icon { name: "planet"; color: Theme.accent; Layout.preferredWidth: Theme.icon; Layout.preferredHeight: Theme.icon }
             Text { text: "Navegador"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
             C.IconButton { compact: true; iconName: "export"; label: "Abrir no navegador padrão"; onClicked: web.openExternal() }
@@ -63,7 +63,7 @@ FocusScope {
             ColumnLayout {
                 id: failure
                 anchors.centerIn: parent; width: Math.min(320,Math.max(0,parent.width-Theme.xl))
-                spacing: Theme.md
+                spacing: Theme.controlGap
                 visible: web.error.length>0
                 Text { text: web.error; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
                 C.ActionButton { text: "Tentar novamente"; Layout.alignment: Qt.AlignHCenter; onClicked: web.reload() }

@@ -15,12 +15,12 @@ C.GlassPanel {
     readonly property bool lineSelected: canvas && canvas.selectionName === "Linha"
     readonly property bool fillEditable: canvas && ["Círculo", "Elipse", "Triângulo", "Retângulo", "Quadrado", "Polígono", "Setor circular", "Ângulo reto"].indexOf(canvas.selectionName) >= 0
     implicitWidth: Theme.propertiesWidth
-    implicitHeight: content.implicitHeight + Theme.lg * 2
+    implicitHeight: content.implicitHeight + Theme.panelPadding * 2
     height: Math.min(implicitHeight, parent ? Math.max(160, parent.height - y - 90) : implicitHeight)
     color: Theme.surface
     ColumnLayout {
         id: content
-        anchors.fill: parent; anchors.margins: Theme.lg; spacing: Theme.md
+        anchors.fill: parent; anchors.margins: Theme.panelPadding; spacing: Theme.controlGap
         ColumnLayout {
             Layout.fillWidth: true; spacing: Theme.xs
             Text { text: root.canvas ? root.canvas.selectionName : "Seleção"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
@@ -36,7 +36,7 @@ C.GlassPanel {
             ScrollBar.vertical: ScrollBar { id: verticalBar; policy: ScrollBar.AsNeeded; active: options.contentHeight > options.height }
             ColumnLayout {
                 id: form
-                width: options.availableWidth; spacing: Theme.sm
+                width: options.availableWidth; spacing: Theme.controlGap
                 Text { text: root.canvas && root.canvas.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
                 C.SelectionAlignmentControls { canvas: root.canvas }
                 C.SelectionDistributionControls { canvas: root.canvas }

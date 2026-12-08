@@ -15,9 +15,9 @@ GlassPanel {
         id: controls
         anchors.centerIn: parent
         spacing: Theme.xs
-        IconButton { objectName: "previousPageButton"; iconName: "back"; label: "Página anterior (Ctrl+PgUp)"; enabled: !App.documentBusy && App.currentPage > 0; onClicked: root.previousRequested() }
+        IconButton { objectName: "previousPageButton"; iconName: "back"; label: "Página anterior ("+App.commands.labels.previousPage+")"; enabled: !App.documentBusy && App.currentPage > 0; onClicked: root.previousRequested() }
         ActionButton { cornerRadius: Theme.radiusMedium; id: counterButton;objectName: "pageCounterButton"; text: (App.currentPage+1) + " / " + App.pageCount; Accessible.name: "Página atual. Abrir todas as páginas"; onClicked: root.overviewRequested() }
         IconButton { objectName: "newPageButton"; iconName: "pageAdd"; label: "Nova página"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: root.addRequested() }
-        IconButton { objectName: "nextPageButton"; iconName: "arrow"; label: "Próxima página (Ctrl+PgDown)"; enabled: !App.documentBusy && App.currentPage+1 < App.pageCount; onClicked: root.nextRequested() }
+        IconButton { objectName: "nextPageButton"; iconName: "arrow"; label: "Próxima página ("+App.commands.labels.nextPage+")"; enabled: !App.documentBusy && App.currentPage+1 < App.pageCount; onClicked: root.nextRequested() }
     }
 }

@@ -4,6 +4,7 @@ QtObject {
     readonly property bool dark: App.theme === "Dark" || (App.theme === "System" && App.systemDark)
     readonly property color background: dark ? "#09090b" : "#f3f5f7"
     readonly property color workspace: dark ? "#111113" : "#e9eef1"
+    readonly property color thumbnailSurface: dark ? "#30353d" : "#e9eef1"
     readonly property color surface: dark ? "#18181b" : "#ffffff"
     readonly property color dropdownSurface: dark ? "#27272b" : "#f8fafc"
     readonly property color dropdownBorder: dark ? "#62626a" : "#b5c2cc"
@@ -14,7 +15,7 @@ QtObject {
     readonly property color accent: "#087caa"
     readonly property color accentSoft: dark ? "#16323e" : "#dceef7"
     readonly property color accentText: "#ffffff"
-    readonly property var folderColors: ["#268fb5","#3ca889","#b98a38","#9765c5","#ce7284"]
+    readonly property var folderColors: ["#268fb5","#3ca889","#b98a38","#9765c5","#ce7284","#397ce0","#e07936","#d65757","#718096"]
     readonly property int folderCardWidth: 192
     readonly property int folderCardHeight: 72
     readonly property color text: dark ? "#fafafa" : "#243345"
@@ -46,6 +47,13 @@ QtObject {
     readonly property int xl: 24
     readonly property int xxl: 32
     readonly property int section: 48
+    readonly property int panelPadding: 12
+    readonly property int dialogPadding: 16
+    readonly property int controlGap: 8
+    readonly property int groupGap: 12
+    readonly property int menuGap: 2
+    readonly property int menuItemHeight: 32
+    readonly property int scrollFadeWidth: 24
     readonly property int radiusSmall: 8
     readonly property int radiusMedium: 12
     readonly property int radiusLarge: 18

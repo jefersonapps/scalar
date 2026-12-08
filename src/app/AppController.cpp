@@ -87,6 +87,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     registerTextFonts();
     dataDir_=dataDirectory.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppDataLocation):dataDirectory;
     QDir().mkpath(dataDir_+"/projects"); library_=std::make_unique<Library>(dataDir_+"/library.sqlite");
+    commands_.load(library_.get());
     recognitionEnabled_=library_->setting("recognitionEnabled",true).toBool();holdDelay_=std::clamp(library_->setting("holdDelay",1000).toInt(),250,1500);
     shortenGuidedStroke_=library_->setting("shortenGuidedStroke",QSettings().value("pen/shortenGuidedStroke",false)).toBool();
     sessionLatexEnabled_=defaultLatexEnabled();
@@ -97,13 +98,21 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
         for(auto* window:QGuiApplication::topLevelWindows())applyWindowTheme(window,dark);
     });
     connect(&exportWatcher_,&QFutureWatcher<QString>::finished,this,[this]{exportPending_=false;const auto error=exportWatcher_.result();status_=error.isEmpty()?"Arquivo exportado":error;emit changed();});
+    connect(&duplicateWatcher_,&QFutureWatcher<SaveResult>::finished,this,&AppController::finishDuplicate);
     thumbnailsTimer_.setSingleShot(true);thumbnailsTimer_.setInterval(700);
     connect(&thumbnailsTimer_,&QTimer::timeout,this,[this]{if(inkActive_)thumbnailsTimer_.start();else beginThumbnails();});
     connect(&thumbnailsWatcher_,&QFutureWatcher<QHash<QString,QString>>::finished,this,[this]{
         thumbnailsPending_=false;
-        if(thumbnailsRevision_!=revision_){scheduleThumbnails();return;}
-        const auto result=thumbnailsWatcher_.result();for(auto i=result.begin();i!=result.end();++i)thumbnails_.insert(i.key(),i.value());
-        for(const auto& id:renderingThumbnails_)dirtyThumbnails_.remove(id);emit pagesChanged();if(!dirtyThumbnails_.isEmpty())scheduleThumbnails();
+        bool updated=false;
+        const auto result=thumbnailsWatcher_.result();for(auto i=result.begin();i!=result.end();++i){
+            // Only edits to this page invalidate its in-flight image. Navigation
+            // and edits elsewhere must not discard completed work.
+            if(!renderingThumbnails_.contains(i.key()))continue;
+            thumbnails_.insert(i.key(),i.value());dirtyThumbnails_.remove(i.key());updated=true;
+        }
+        renderingThumbnails_.clear();
+        if(updated)emit pagesChanged();
+        if(inkActive_)scheduleThumbnails();else beginThumbnails();
     });
     connect(&pdfCache_,&PdfRenderCache::imageChanged,this,[this]{emit documentChanged();});
     connect(&pdfCache_,&PdfRenderCache::failed,this,[this](const QString& error){status_=error;emit changed();});
@@ -251,7 +260,7 @@ void AppController::install(Project p,const QString& path,const OpenProjectResul
     setSessionLatexEnabled(defaultLatexEnabled());setSessionCompassMarkCenter(true);
     project_=std::move(p);currentPage_=0;path_=path;coverDirty_=!QFileInfo::exists(path+".png");
     images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();
-    thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();
+    thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();renderingThumbnails_.clear();
     for(const auto& page:project_.pages)dirtyThumbnails_.insert(QString::fromStdString(page.id));
     pdfCache_.clear();dirty_=false;++revision_;textRasterRevision_=0;
     // Install the first page's visuals before notifying the canvas: opening a
@@ -341,7 +350,7 @@ void AppController::newDefaultInFolder(const QString& folderId){
     pendingFolderId_=folderId;
     newDefault();
 }
-void AppController::mutate(){if(active())recorder_.capture(current());dirty_=true;if(currentPage_==0)coverDirty_=true;++revision_;project_.updatedAt=now().toStdString();autosave_.start();refreshTextTextures(textRasterRequestedScale_);if(page())dirtyThumbnails_.insert(QString::fromStdString(page()->id));scheduleThumbnails();emit documentChanged();emit changed();}
+void AppController::mutate(){if(active())recorder_.capture(current());dirty_=true;if(currentPage_==0)coverDirty_=true;++revision_;project_.updatedAt=now().toStdString();autosave_.start();refreshTextTextures(textRasterRequestedScale_);if(page()){const auto id=QString::fromStdString(page()->id);dirtyThumbnails_.insert(id);renderingThumbnails_.remove(id);}scheduleThumbnails();emit documentChanged();emit changed();}
 void AppController::addStroke(StrokeObject s){if(!active()||constructionPlayback()||loading_||s.samples.empty())return;s.properties.zIndex=nextZIndex();history().add(current(),std::move(s));mutate();}
 void AppController::fillRegion(Point seed,QColor color,double opacity){
     if(!active()||documentBusy())return;
@@ -438,6 +447,7 @@ void AppController::finishSave(){
     emit changed();
 }
 bool AppController::flush(){
+    if(duplicatePending_){duplicateWatcher_.waitForFinished();finishDuplicate();}
     if(renamePending_){renameWatcher_.waitForFinished();finishRename();}
     if(pdfPending_){status_="Aguarde a leitura do PDF.";emit changed();return false;}
     if(textPending_){status_="Aguarde a conversão do texto.";emit changed();return false;}
@@ -481,7 +491,7 @@ void AppController::openPath(const QString& path){
     const double scale=std::pow(2.,std::ceil(std::log2(std::clamp(textRasterRequestedScale_*1.5,1.,64.))));
     loadWatcher_.setFuture(QtConcurrent::run([path,scale]{return prepareOpenedProject(ProjectStore::load(path,ImageLoading::FirstPage),scale);}));emit changed();
 }
-void AppController::home(){if(loading_||!flush())return;project_={};status_.clear();currentPage_=0;images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();thumbnails_.clear();pdfCache_.clear();thumbnailsTimer_.stop();++revision_;emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();}
+void AppController::home(){if(loading_||!flush())return;project_={};status_.clear();currentPage_=0;images_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();renderingThumbnails_.clear();pdfCache_.clear();thumbnailsTimer_.stop();++revision_;emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();}
 void AppController::requestNewInCurrentFolder(){if(active()&&!loading_&&!leaving())beginLeaving(LeaveAction::NewProject);}
 void AppController::requestHome(){beginLeaving(LeaveAction::Home);}
 void AppController::requestShutdown(){beginLeaving(LeaveAction::Shutdown);}

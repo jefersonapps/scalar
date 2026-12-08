@@ -15,7 +15,7 @@ C.ModernDialog {
         function onPdfImported() { root.close() }
     }
     contentItem: ColumnLayout {
-        spacing: Theme.md
+        spacing: Theme.controlGap
         Text { text: "Importar PDF"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
         Text { text: App.pdfBusy ? "Lendo documento…" : App.pdfName + " · " + App.pdfPageCount + " páginas"; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Theme.secondary; font.pixelSize: Theme.body }
         C.SegmentedControl { id: mode; Layout.fillWidth: true; options: ["Todas as páginas","Páginas específicas"]; enabled: !App.pdfBusy; onSelected: index => currentIndex = index }

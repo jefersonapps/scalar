@@ -6,9 +6,58 @@
 #include <QBuffer>
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QStandardPaths>
 namespace scalar {
+void AppController::finishDuplicate(){
+    if(!duplicatePending_||duplicateWatcher_.isRunning())return;
+    const auto result=duplicateWatcher_.result();duplicatePending_=false;
+    if(result.error.isEmpty()){
+        library_->remember(result.id,result.name,result.path,result.updated);
+        library_->moveToFolder(result.id,duplicateFolderId_);
+        status_="Quadro duplicado";emit recentChanged();
+    }else status_="Não foi possível duplicar: "+result.error;
+    emit changed();
+}
+void AppController::duplicateProject(const QString& id){
+    if(active()||busy()||exportPending_)return;
+    const auto entry=library_->project(id);if(entry.isEmpty())return;
+    duplicateFolderId_.clear();
+    for(const auto& value:library_->recent())if(value.toMap().value("id").toString()==id){duplicateFolderId_=value.toMap().value("folderId").toString();break;}
+    const auto source=entry.value("originalPath").toString();
+    const auto copyId=QString::fromStdString(newId());
+    const auto path=dataDir_+"/projects/"+copyId+".board";
+    duplicatePending_=true;status_="Duplicando quadro…";emit changed();
+    duplicateWatcher_.setFuture(QtConcurrent::run([source,path,copyId,id]{
+        auto loaded=ProjectStore::load(source);
+        SaveResult result;result.path=path;result.id=copyId;result.error=loaded.error;
+        if(!loaded)return result;
+        if(QString::fromStdString(loaded.project.id)!=id){result.error="O arquivo não corresponde ao quadro.";return result;}
+        auto& copy=loaded.project;copy.id=copyId.toStdString();
+        result.name="(Cópia) "+QString::fromStdString(copy.name);copy.name=result.name.toStdString();
+        result.updated=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        copy.createdAt=copy.updatedAt=result.updated.toStdString();
+        result.error=ProjectStore::save(path,copy);
+        if(result.error.isEmpty())saveThumbnail(copy,path+".png");
+        return result;
+    }));
+}
+void AppController::exportLibraryProject(const QString& id,const QUrl& url,bool pdf){
+    if(active()||busy()||exportPending_||!url.isLocalFile())return;
+    const auto entry=library_->project(id);if(entry.isEmpty())return;
+    const auto source=entry.value("originalPath").toString();auto path=url.toLocalFile();
+    const QString suffix=pdf?".pdf":".scalar";if(!path.endsWith(suffix,Qt::CaseInsensitive))path+=suffix;
+    if(QFileInfo(source).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){
+        status_="Escolha um destino diferente do quadro original.";emit changed();return;
+    }
+    exportPending_=true;status_="Exportando quadro…";emit changed();
+    exportWatcher_.setFuture(QtConcurrent::run([source,path,pdf,id]{
+        const auto loaded=ProjectStore::load(source);if(!loaded)return loaded.error;
+        if(QString::fromStdString(loaded.project.id)!=id)return QString("O arquivo não corresponde ao quadro.");
+        return pdf?exportProjectPdf(loaded.project,path):ProjectStore::save(path,loaded.project);
+    }));
+}
 QUrl AppController::suggestedPdfExportFile(const QUrl& folder) const{
     auto name=projectName().trimmed();
     name.replace(QRegularExpression("[<>:\"/\\\\|?*\\x00-\\x1f]"),"_");
@@ -56,7 +105,7 @@ void AppController::deletePage(int index){
     const auto removedId=project_.pages[index].id;const bool selected=index==currentPage_;
     if(index==0)coverDirty_=true;
     const auto size=project_.pages[index].size;const auto background=project_.pages[index].background;const auto style=project_.pages[index].backgroundStyle;
-    histories_.erase(removedId);pageViews_.remove(QString::fromStdString(removedId));thumbnails_.remove(QString::fromStdString(removedId));dirtyThumbnails_.remove(QString::fromStdString(removedId));
+    histories_.erase(removedId);pageViews_.remove(QString::fromStdString(removedId));thumbnails_.remove(QString::fromStdString(removedId));dirtyThumbnails_.remove(QString::fromStdString(removedId));renderingThumbnails_.remove(QString::fromStdString(removedId));
     for(const auto& object:objects(project_.pages[index])){const auto id=QString::fromStdString(objectId(object));images_.remove(id);textMeshes_.remove(id);textSizes_.remove(id);textMathColors_.remove(id);}
     project_.pages.erase(project_.pages.begin()+index);
     if(project_.pages.empty()){Page blank;blank.id=newId();blank.size=size;blank.background=background;blank.backgroundStyle=style;project_.pages.push_back(std::move(blank));currentPage_=0;}
@@ -111,22 +160,27 @@ void AppController::refreshPageImages(){
 void AppController::requestPageThumbnails(int first,int count){
     if(!active()||first<0||count<=0||first>=pageCount())return;
     const int end=first+std::min(count,pageCount()-first);
+    requestedThumbnails_.clear();
     for(int index=first;index<end;++index)requestedThumbnails_.insert(QString::fromStdString(project_.pages[index].id));
-    scheduleThumbnails();
+    requestedThumbnails_.insert(QString::fromStdString(page()->id));
+    // Visible pages should start now, rather than waiting for the ink debounce.
+    if(inkActive_)scheduleThumbnails();
+    else {thumbnailsTimer_.stop();beginThumbnails();}
 }
 void AppController::scheduleThumbnails(){
     if(!active()||leaving())return;
     requestedThumbnails_.insert(QString::fromStdString(page()->id));
-    for(const auto& id:requestedThumbnails_)if(dirtyThumbnails_.contains(id)){thumbnailsTimer_.start();return;}
+    if(thumbnailsPending_||thumbnailsTimer_.isActive())return;
+    for(const auto& id:requestedThumbnails_)if(dirtyThumbnails_.contains(id)){thumbnailsTimer_.start(700);return;}
 }
 void AppController::beginThumbnails(){
     if(!active()||leaving()||dirtyThumbnails_.isEmpty())return;
-    if(thumbnailsPending_){scheduleThumbnails();return;}
+    if(thumbnailsPending_)return;
     std::vector<Page> snapshot;renderingThumbnails_.clear();
     const auto include=[&](const Page& candidate){const auto id=QString::fromStdString(candidate.id);if(!dirtyThumbnails_.contains(id)||!requestedThumbnails_.contains(id))return false;snapshot.push_back(candidate);renderingThumbnails_.insert(id);return true;};
     if(!include(*page()))for(const auto& candidate:project_.pages)if(include(candidate))break;
     if(snapshot.empty())return;
-    thumbnailsRevision_=revision_;thumbnailsPending_=true;
+    thumbnailsPending_=true;
     thumbnailsWatcher_.setFuture(QtConcurrent::run([snapshot=std::move(snapshot)]{QHash<QString,QString> result;
         for(const auto& page:snapshot){auto image=pageThumbnail(page,{192,160});QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);image.save(&buffer,"PNG");result.insert(QString::fromStdString(page.id),"data:image/png;base64,"+QString::fromLatin1(png.toBase64()));}return result;
     }));

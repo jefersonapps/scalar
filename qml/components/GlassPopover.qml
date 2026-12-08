@@ -5,7 +5,7 @@ Popup {
     property bool expanded: false
     onAboutToShow: expanded = true
     onAboutToHide: expanded = false
-    padding: Theme.lg
+    padding: Theme.panelPadding
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: GlassPanel { radius: Theme.radiusLarge }

@@ -13,6 +13,7 @@ AbstractButton {
     property color folderColor: Theme.accent
     property int projectCount: 0
     signal editRequested()
+    signal contextRequested(real x, real y)
     implicitWidth: Theme.folderCardWidth; implicitHeight: Theme.folderCardHeight
     hoverEnabled: true; padding: Theme.md
     Accessible.name: "Abrir pasta " + folderName
@@ -30,7 +31,11 @@ AbstractButton {
             Text { Layout.fillWidth: true; text: root.folderName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
             Text { text: root.projectCount + (root.projectCount===1 ? " quadro" : " quadros"); color: Theme.secondary; font.pixelSize: Theme.caption }
         }
-        IconButton { objectName: "editFolder_"+root.folderId; visible: root.folderId!==""; compact: true; iconName: "settings"; label: "Nome e cor da pasta"; onClicked: root.editRequested() }
+        IconButton { objectName: "editFolder_"+root.folderId; visible: root.folderId!==""; compact: true; iconName: "pen"; label: "Nome e cor da pasta"; onClicked: root.editRequested() }
+    }
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: eventPoint => root.contextRequested(eventPoint.position.x,eventPoint.position.y)
     }
     DropArea {
         id: drop; anchors.fill: parent; keys: ["scalar-project"]

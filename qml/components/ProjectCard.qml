@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Scalar 1.0
 import "../theme"
 AbstractButton {
     id: root
@@ -10,6 +11,7 @@ AbstractButton {
     property string updated: ""
     property url thumbnail: ""
     signal editRequested()
+    signal contextRequested(real x, real y)
     implicitWidth: Theme.cardWidth
     implicitHeight: Theme.cardHeight
     hoverEnabled: true
@@ -25,8 +27,8 @@ AbstractButton {
         spacing: Theme.md
         Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
-            color: Theme.background; radius: Theme.radiusMedium; clip: true
-            Image { anchors.fill: parent; anchors.margins: Theme.sm; source: root.thumbnail; fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false }
+            color: Theme.thumbnailSurface; radius: Theme.radiusMedium; clip: true
+            Image { anchors.fill: parent; anchors.margins: Theme.sm; source: Thumbnails.url(root.thumbnail); fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false }
             Icon { anchors.centerIn: parent; name: "page"; color: Theme.secondary; visible: root.thumbnail.toString().length === 0 }
         }
         RowLayout {
@@ -36,12 +38,17 @@ AbstractButton {
                 Text { Layout.fillWidth: true; text: root.projectName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
                 Text { text: Qt.formatDateTime(new Date(root.updated), "dd MMM · hh:mm"); color: Theme.secondary; font.pixelSize: Theme.caption }
             }
-            IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "settings"; label: "Editar " + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
+            IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "pen"; label: "Editar " + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
         }
     }
     padding: Theme.lg
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: eventPoint => root.contextRequested(eventPoint.position.x,eventPoint.position.y)
+    }
     DragHandler {
         id: dragHandler; target: null
+        acceptedButtons: Qt.LeftButton
         onActiveChanged: { if(active)dragPreview.Drag.active=true; else dragPreview.Drag.drop() }
     }
     Rectangle {

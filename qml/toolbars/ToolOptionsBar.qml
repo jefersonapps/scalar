@@ -18,13 +18,14 @@ Rectangle {
     readonly property bool geometry: tool === "ruler" || tool === "compass"
     readonly property real inkWidth: marker ? canvas.markerWidth : canvas.penWidth
     signal customColorRequested()
-    implicitWidth: row.implicitWidth+16
+    implicitWidth: row.implicitWidth+Theme.sm*2
     color: "transparent"
-    height: 40
+    height: Theme.controlHeight
     clip: true
     Flickable {
         id: scroll
-        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 0; anchors.topMargin: 4; anchors.bottomMargin: 4
+        objectName: "toolOptionsScroll"
+        anchors.fill: parent; anchors.leftMargin: Theme.sm; anchors.rightMargin: Theme.sm; anchors.topMargin: Theme.xs; anchors.bottomMargin: Theme.xs
         contentWidth: row.implicitWidth; contentHeight: height
         boundsBehavior: Flickable.StopAtBounds; clip: true
         ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
@@ -99,6 +100,31 @@ Rectangle {
                 editor: root.textEditor; canvas: root.canvas
             }
 
+        }
+    }
+    Rectangle {
+        objectName: "toolOptionsLeftFade"
+        anchors.left: scroll.left; anchors.top: scroll.top; anchors.bottom: scroll.bottom
+        width: Math.min(Theme.scrollFadeWidth,scroll.width/3)
+        visible: scroll.contentX > .5
+        opacity: Math.min(1,scroll.contentX/Math.max(1,width))
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Theme.workspace }
+            GradientStop { position: 1; color: Qt.rgba(Theme.workspace.r,Theme.workspace.g,Theme.workspace.b,0) }
+        }
+    }
+    Rectangle {
+        objectName: "toolOptionsRightFade"
+        anchors.right: scroll.right; anchors.top: scroll.top; anchors.bottom: scroll.bottom
+        width: Math.min(Theme.scrollFadeWidth,scroll.width/3)
+        readonly property real remaining: scroll.contentWidth-scroll.width-scroll.contentX
+        visible: remaining > .5
+        opacity: Math.min(1,remaining/Math.max(1,width))
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.rgba(Theme.workspace.r,Theme.workspace.g,Theme.workspace.b,0) }
+            GradientStop { position: 1; color: Theme.workspace }
         }
     }
 }

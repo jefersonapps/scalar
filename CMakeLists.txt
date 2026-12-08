@@ -34,6 +34,8 @@ if(SCALAR_BUILD_DESKTOP)
         src/canvas/CanvasItem.cpp src/canvas/CanvasItem.h src/canvas/CanvasSelection.cpp src/rendering/CanvasScene.cpp src/input/InputManager.cpp src/input/InputManager.h
         src/persistence/ProjectStore.cpp src/persistence/ProjectStore.h
         src/persistence/Library.cpp src/persistence/Library.h src/persistence/Thumbnail.cpp src/persistence/TrashStore.cpp src/clipboard/ImageImporter.cpp src/documents/Backgrounds.cpp src/math/MathRenderer.cpp src/math/SvgValidation.cpp src/rendering/TextRenderer.cpp src/rendering/MathMesh.cpp src/pdf/PdfService.cpp src/pdf/PdfRenderCache.cpp src/app/AppPages.cpp)
+    target_sources(scalar_desktop PRIVATE src/app/CommandShortcuts.cpp src/app/CommandShortcuts.h)
+    target_sources(scalar_desktop PRIVATE src/app/NativeWindowFrame.cpp src/app/NativeWindowFrame.h)
     target_link_libraries(scalar_desktop PUBLIC scalar_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(PkgConfig REQUIRED)
@@ -48,7 +50,7 @@ if(SCALAR_BUILD_DESKTOP)
     endif()
     target_link_libraries(scalar_desktop PUBLIC Qt6::Network)
     if(WIN32)
-        target_link_libraries(scalar_desktop PRIVATE dwmapi)
+        target_link_libraries(scalar_desktop PRIVATE dwmapi Qt6::GuiPrivate)
         # Only the small SDK loader is linked. The Evergreen browser runtime is
         # supplied/updated by Windows, never downloaded or packaged by Scalar.
         set(SCALAR_WEBVIEW2_SDK "" CACHE PATH "Existing Microsoft.Web.WebView2 SDK directory")

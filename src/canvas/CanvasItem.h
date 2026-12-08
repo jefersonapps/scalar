@@ -63,6 +63,7 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(QRectF toolbarExclusion MEMBER toolbarExclusion_)
     Q_PROPERTY(QRectF optionsExclusion MEMBER optionsExclusion_)
     Q_PROPERTY(QList<QQuickItem*> tabletInputExclusions MEMBER tabletInputExclusions_)
+    Q_PROPERTY(QList<QQuickItem*> wheelInputExclusions MEMBER wheelInputExclusions_)
     Q_PROPERTY(QVariantMap protractorGeometry READ protractorGeometry NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool protractorVisible READ protractorVisible WRITE setProtractorVisible NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool protractorNumbers READ protractorNumbers WRITE setProtractorNumbers NOTIFY geometryToolsChanged)
@@ -250,6 +251,7 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseUngrabEvent() override;
+    void hoverEnterEvent(QHoverEvent* event) override;
     void hoverMoveEvent(QHoverEvent* event) override;
     void hoverLeaveEvent(QHoverEvent* event) override;
     void wheelEvent(QWheelEvent*) override;
@@ -377,8 +379,10 @@ private:
     QString tabletToolBefore_;
     Qt::MouseButtons tabletButtons_=Qt::NoButton;
     QString handToolBefore_;
+    int handShortcutKey_=0;
     QRectF toolbarExclusion_,optionsExclusion_;
     QList<QQuickItem*> tabletInputExclusions_;
+    QList<QQuickItem*> wheelInputExclusions_;
     bool tabletUiActive_=false;
     bool geometryMagnet_=false;
     MagneticGeometry magneticGeometry_;

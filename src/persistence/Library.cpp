@@ -101,7 +101,7 @@ QVariantList Library::folders() const {
     return result;
 }
 QString Library::saveFolder(const QString& id,const QString& name,const QString& color,const QString& parentId){
-    const auto label=name.trimmed();const QStringList colors{"#268fb5","#3ca889","#b98a38","#9765c5","#ce7284"};
+    const auto label=name.trimmed();const QStringList colors{"#268fb5","#3ca889","#b98a38","#9765c5","#ce7284","#397ce0","#e07936","#d65757","#718096"};
     if(label.isEmpty()||label.size()>80||!colors.contains(color))return {};
     const auto key=id.isEmpty()?QUuid::createUuid().toString(QUuid::WithoutBraces):id;QSqlQuery q(db_);
     if(id.isEmpty()){

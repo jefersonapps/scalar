@@ -17,7 +17,7 @@ C.ModernDialog {
         ColumnLayout {
         id: form
         width: parent.width
-        spacing: Theme.lg
+        spacing: Theme.groupGap
         RowLayout {
             Layout.fillWidth: true
             ColumnLayout {
@@ -35,7 +35,7 @@ C.ModernDialog {
         RowLayout {
             visible: preset.currentIndex === 2
             Layout.fillWidth: true
-            spacing: Theme.md
+            spacing: Theme.controlGap
             C.Field { id: pageWidth; Layout.fillWidth: true; text: "210"; placeholderText: "Largura (mm)"; validator: DoubleValidator { bottom: 10; top: 5000; locale: "C"; decimals: 2 } }
             Text { text: "×"; color: Theme.secondary }
             C.Field { id: pageHeight; Layout.fillWidth: true; text: "297"; placeholderText: "Altura (mm)"; validator: DoubleValidator { bottom: 10; top: 5000; locale: "C"; decimals: 2 } }

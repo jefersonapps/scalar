@@ -138,10 +138,9 @@ Item {
             background: null
             Keys.onEscapePressed: root.cancel()
             Keys.onPressed: event => {
-                if(event.modifiers&Qt.ControlModifier){
-                    if(event.key===Qt.Key_Return){root.finish();event.accepted=true}
-                    else if(event.key===Qt.Key_B||event.key===Qt.Key_I){root.toggleEmphasis(event.key===Qt.Key_B);event.accepted=true}
-                }
+                if(App.commands.matches("textFinish",event.key,event.modifiers)){root.finish();event.accepted=true}
+                else if(App.commands.matches("textBold",event.key,event.modifiers)){root.toggleEmphasis(true);event.accepted=true}
+                else if(App.commands.matches("textItalic",event.key,event.modifiers)){root.toggleEmphasis(false);event.accepted=true}
             }
         }
         Rectangle {

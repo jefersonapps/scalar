@@ -8,7 +8,7 @@ Popup {
     height: Math.min(implicitHeight, parent.height-Theme.xxl)
     modal: true
     focus: true
-    padding: Theme.xl
+    padding: Theme.dialogPadding
     closePolicy: Popup.CloseOnEscape
     background: GlassPanel { radius: Theme.radiusFloating }
     Overlay.modal: Rectangle { color: Theme.scrim }

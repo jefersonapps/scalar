@@ -18,7 +18,7 @@ C.GlassPopover {
     ColumnLayout {
         id: form
         width: scroll.availableWidth
-        spacing: Theme.sm
+        spacing: Theme.controlGap
         Text { text: root.compassMode ? "Compasso" : "Régua"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
         Text { text: root.compassMode ? "Raio (mm)" : "Comprimento (mm)"; color: Theme.secondary; font.pixelSize: Theme.caption }
         C.Field { objectName: "geometryMeasure"; enabled: !root.compassMode || !root.canvas.compassLocked; Layout.fillWidth: true; text: root.compassMode ? root.canvas.compassRadius.toFixed(1) : root.canvas.rulerLength.toFixed(1); validator: DoubleValidator { bottom: root.compassMode ? 1 : 20; top: 500; locale: "en_US" } onEditingFinished: if(acceptableInput) { if(root.compassMode) root.canvas.compassRadius=Number(text); else root.canvas.rulerLength=Number(text) } }

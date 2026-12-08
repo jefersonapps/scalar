@@ -65,6 +65,16 @@ private slots:
         QFile legacy(dir.filePath("legacy.board"));QVERIFY(legacy.open(QIODevice::WriteOnly));legacy.write(ProjectStore::archive(ProjectStore::serialize(project)));legacy.close();const auto migrated=ProjectStore::load(legacy.fileName());QVERIFY(migrated);QVERIFY(migrated.compacted);QVERIFY(migrated.project.pages[0].strokes.front().erasedRegions.empty());QVERIFY(migrated.project.pages[0].erasedInk.empty());
         QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));const auto before=file.readAll();file.close();QVERIFY(ProjectStore::save(path,loaded.project).isEmpty());QVERIFY(file.open(QIODevice::ReadOnly));QCOMPARE(file.readAll(),before);
     }
+    void folderNewColorsSaveWithoutRenaming(){
+        QTemporaryDir dir;const auto database=dir.filePath("folder-colors.sqlite");
+        const QStringList colors{"#397ce0","#e07936","#d65757","#718096"};
+        QString id;
+        { Library library(database);id=library.saveFolder({},"Matemática","#268fb5");QVERIFY(!id.isEmpty()); }
+        for(const auto& color:colors){
+            { Library library(database);QCOMPARE(library.saveFolder(id,"Matemática",color),id); }
+            { Library library(database);QCOMPARE(library.folders().size(),1);const auto folder=library.folders().first().toMap();QCOMPARE(folder["name"].toString(),QString("Matemática"));QCOMPARE(folder["color"].toString(),color); }
+        }
+    }
     void folderOrganizationPersists(){
         QTemporaryDir dir;const auto database=dir.filePath("folders.sqlite");QString folder;
         { Library library(database);QVERIFY(library.error().isEmpty());library.remember("board","Aula",dir.filePath("a.board"),"2026-10-03");folder=library.saveFolder({},"Geometria","#268fb5");QVERIFY(!folder.isEmpty());QVERIFY(library.saveFolder({},"geometria","#3ca889").isEmpty());QVERIFY(library.saveFolder({}," ","#268fb5").isEmpty());QVERIFY(library.saveFolder({},"Inválida","#ffffff").isEmpty());QVERIFY(!library.moveToFolder("missing",folder));QVERIFY(!library.moveToFolder("board","missing"));QVERIFY(library.moveToFolder("board",folder));QCOMPARE(library.folders()[0].toMap()["count"].toInt(),1);library.remember("board","Aula salva",dir.filePath("a.board"),"2026-10-04");QCOMPARE(library.recent()[0].toMap()["folderId"].toString(),folder);QCOMPARE(library.saveFolder(folder,"Matemática","#9765c5"),folder); }

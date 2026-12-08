@@ -9,7 +9,7 @@ C.GlassPopover {
     property var canvas
     width: Theme.propertiesWidth + Theme.xxl * 2
     contentItem: ColumnLayout {
-        spacing: Theme.md
+        spacing: Theme.controlGap
         Text { text: "Formas"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
         Text { text: "Contorno"; color: Theme.secondary; font.pixelSize: Theme.caption }
         C.SegmentedControl {
@@ -32,7 +32,7 @@ C.GlassPopover {
                     objectName: "shapeChoice_" + modelData.tool
                     iconName: modelData.tool; label: modelData.name; selected: root.canvas && root.canvas.tool === modelData.tool
                     contentItem: RowLayout {
-                        spacing: Theme.sm
+                        spacing: Theme.controlGap
                         C.Icon { name: choice.iconName; color: Theme.text; Layout.preferredWidth: Theme.icon; Layout.preferredHeight: Theme.icon }
                         Text { text: choice.label; color: Theme.text; font.pixelSize: Theme.body; Layout.fillWidth: true }
                     }

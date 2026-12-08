@@ -13,7 +13,11 @@ AbstractButton {
     background: Rectangle { radius: Theme.radiusMedium; color: root.selected ? Theme.accentSoft : root.hovered ? Theme.hover : Theme.surface; border.width: root.selected ? Theme.focusBorder : Theme.hairline; border.color: root.selected ? Theme.accent : Theme.border }
     contentItem: ColumnLayout {
         spacing: Theme.xs
-        Image { Layout.fillWidth: true; Layout.fillHeight: true; source: root.pageData.thumbnail; fillMode: Image.PreserveAspectFit; cache: false }
+        Rectangle {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            color: Theme.thumbnailSurface; radius: Theme.radiusSmall
+            Image { anchors.fill: parent; source: root.pageData.thumbnail; fillMode: Image.PreserveAspectFit }
+        }
         RowLayout {
             Layout.fillWidth: true
             Text { text: "Página " + (root.pageData.index+1); color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true }

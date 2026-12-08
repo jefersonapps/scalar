@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Scalar 1.0
 import "pages"
 import "dialogs"
 import "components" as C
@@ -13,12 +14,62 @@ ApplicationWindow {
     property bool shutdownApproved: false
     function toggleFullScreen() {
         if(visibility===Window.FullScreen){if(wasMaximized)showMaximized();else showNormal()}
-        else {wasMaximized=visibility===Window.Maximized;showFullScreen()}
+        else {wasMaximized=visibility===Window.Maximized;windowFrame.prepareFullScreen();showFullScreen()}
     }
     width: Theme.windowWidth; height: Theme.windowHeight
     minimumWidth: Theme.minimumWidth; minimumHeight: Theme.minimumHeight
     visible: true
-    title: App.active ? App.projectName + " — Scalar" : "Scalar"
+    title: "Scalar"
+    NativeWindowFrame {
+        id: windowFrame; objectName: "nativeWindowFrame"; window: window; titleBar: applicationMenu
+        backgroundColor: App.active ? Theme.workspace : Theme.background
+        surfaceColor: Theme.surface; borderColor: Theme.border
+        sidebarWidth: !App.active && window.width>=Theme.hintBreakpoint ? Theme.librarySidebarWidth : 0
+    }
+    menuBar: MenuBar {
+        id: applicationMenu
+        objectName: "applicationMenuBar"
+        visible: !windowFrame.integrated || window.visibility!==Window.FullScreen
+        implicitHeight: windowFrame.integrated ? windowFrame.captionHeight : 32
+        leftPadding: windowFrame.integrated ? 36 : 0
+        rightPadding: windowFrame.integrated ? windowFrame.captionButtonsWidth : 0
+        topPadding: 0; bottomPadding: 0
+        font.pixelSize: Theme.body
+        delegate: MenuBarItem {
+            id: menuLabel
+            implicitHeight: windowFrame.integrated ? windowFrame.captionHeight : 32
+            topPadding: 0; bottomPadding: 0
+            leftPadding: Theme.md; rightPadding: Theme.md
+            font.pixelSize: Theme.body
+            contentItem: Text { text: menuLabel.text.replace(/&/g,""); font: menuLabel.font; color: Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            background: Rectangle { anchors.fill: parent; anchors.topMargin: Theme.xs/2; anchors.bottomMargin: Theme.xs/2; radius: Theme.radiusSmall; color: menuLabel.down ? Theme.pressed : menuLabel.highlighted || menuLabel.hovered ? Theme.hover : "transparent" }
+        }
+        palette.buttonText: Theme.text
+        palette.windowText: Theme.text
+        palette.text: Theme.text
+        palette.base: Theme.surface
+        palette.window: Theme.surface
+        palette.highlight: Theme.hover
+        palette.highlightedText: Theme.text
+        background: Rectangle {
+            color: Theme.surface; border.color: Theme.border
+            ApplicationLogo { visible: windowFrame.integrated; width: 16; height: 16; x: 10; anchors.verticalCenter: parent.verticalCenter }
+            C.CaptionButtons { visible: windowFrame.integrated; anchors.right: parent.right; height: parent.height; frame: windowFrame; targetWindow: window }
+        }
+        C.TitleBarMenu {
+            title: "&Ver"
+            objectName: "viewTitleBarMenu"
+            Component.onCompleted: windowFrame.useThemedMenu(this)
+            Action { property string commandId: "fullscreen"; objectName: "viewFullScreenAction"; text: window.visibility===Window.FullScreen ? "Sair da tela cheia" : "Tela cheia"; checkable: true; checked: window.visibility===Window.FullScreen; onTriggered: window.toggleFullScreen() }
+        }
+        C.TitleBarMenu {
+            title: "&Sobre"
+            objectName: "aboutTitleBarMenu"
+            Component.onCompleted: windowFrame.useThemedMenu(this)
+            Action { property string commandId: ""; objectName: "developerProfileAction"; text: "Desenvolvedor"; onTriggered: Qt.openUrlExternally("https://github.com/jefersonapps") }
+            Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: "Paleta de comandos"; onTriggered: commandPalette.open() }
+        }
+    }
     color: Theme.background
     onClosing: close => {
         close.accepted=window.shutdownApproved
@@ -90,10 +141,11 @@ ApplicationWindow {
     }
     Component {
         id: editor
-        EditorPage { overlaysOpen: App.leaving || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.open(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
+        EditorPage { overlaysOpen: App.leaving || commandPalette.visible || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.open(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
     }
     NewProjectDialog { id: newProject }
     SettingsDialog { id: settings }
+    CommandPaletteDialog { id: commandPalette }
     ImportPdfDialog { id: pdfImport }
     FileDialog { id: pdfFile; title: "Importar PDF"; nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
     FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: "Importar quadro"; nameFilters: ["Quadros Scalar (*.scalar *.board *.zip)"]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }
@@ -135,7 +187,8 @@ ApplicationWindow {
         App.detectToolbarBlurSupport(window)
         if(App.recoveryAvailable) recovery.open()
     }
-    Shortcut { sequence: "Ctrl+O"; enabled: !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
-    Shortcut { sequence: "Ctrl+N"; enabled: !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
-    Shortcut { sequence: "F11";onActivated: window.toggleFullScreen() }
+    Shortcut { sequences: App.commands.bindings.open; enabled: !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
+    Shortcut { sequences: App.commands.bindings.new; enabled: !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
+    Shortcut { sequences: App.commands.bindings.fullscreen; enabled: !commandPalette.visible; onActivated: window.toggleFullScreen() }
+    Shortcut { sequences: App.commands.bindings.commands; enabled: !commandPalette.visible && !App.leaving && !recovery.visible; onActivated: commandPalette.open() }
 }

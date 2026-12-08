@@ -4,21 +4,26 @@ import QtQuick.Layouts
 import "." as C
 import "../theme"
 Flickable {
+        property bool showHeading: true
         implicitHeight: form.implicitHeight
         contentHeight: form.implicitHeight + Theme.lg
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        boundsMovement: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        pixelAligned: true
+        ScrollBar.vertical: C.OverlayScrollBar { x: parent.width-width; y: 0; height: parent.height }
         ColumnLayout {
             id: form
-            width: parent.width - Theme.md
-            spacing: Theme.md
+            width: parent.width
+            spacing: Theme.controlGap
             RowLayout {
+                visible: showHeading
                 Text { text: "Configurações"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true }
 
             }
-            Text { text: "Preferências salvas neste dispositivo para todos os quadros."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
-            Text { text: "Aparência do aplicativo"; Layout.topMargin: Theme.md; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            Text { visible: showHeading; text: "Preferências salvas neste dispositivo para todos os quadros."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
+            Text { text: "Aparência do aplicativo"; Layout.topMargin: showHeading ? Theme.groupGap : 0; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.sm
                 RowLayout {
@@ -75,8 +80,8 @@ Flickable {
                     }
                 }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.md; Layout.bottomMargin: Theme.md; color: Theme.border }
-            Text { text: "Escrita e instrumentos"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
+            Text { text: "Escrita e instrumentos"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold }
             C.ModernCheckBox {
                 objectName: "shortenGuidedStrokeToggle"
                 Layout.fillWidth: true
@@ -85,7 +90,7 @@ Flickable {
                 onToggled: App.shortenGuidedStroke=checked
             }
             Text { text: "Na régua ou no transferidor, volte sem levantar a ponta para apagar o trecho excedente. Vale para todos os quadros, com mouse ou stylus."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption }
-            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.md; Layout.bottomMargin: Theme.md; color: Theme.border }
+            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.sm
                 RowLayout {
@@ -106,16 +111,14 @@ Flickable {
                     objectName: "recognitionDelayRow"
                     Layout.fillWidth: true
                     Layout.minimumHeight: Theme.touch
-                    Layout.topMargin: Theme.sm
-                    Layout.bottomMargin: Theme.sm
-                    spacing: Theme.md
+                    spacing: Theme.controlGap
                     Text { text: "Tempo"; color: Theme.secondary; font.pixelSize: Theme.caption }
                     C.ModernSlider { objectName: "recognitionDelaySlider"; Layout.fillWidth: true; Layout.minimumHeight: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.alignment: Qt.AlignVCenter; from: 250; to: 1500; stepSize: 50; value: App.holdDelay; onMoved: App.holdDelay = Math.round(value); enabled: App.recognitionEnabled }
                     Text { text: App.holdDelay + " ms"; color: Theme.text; font.pixelSize: Theme.caption; Layout.minimumWidth: Theme.touch }
                 }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.md; Layout.bottomMargin: Theme.md; color: Theme.border }
-            Text { text: "Texto e equações"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
+            Text { text: "Texto e equações"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.sm
                 RowLayout {
@@ -134,10 +137,10 @@ Flickable {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption
                 }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.md; Layout.bottomMargin: Theme.md; color: Theme.border }
+            Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.sm
-                Text { text: "Padrões de novos quadros"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+                Text { text: "Padrões de novos quadros"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold }
                 RowLayout {
                     Layout.fillWidth: true; spacing: Theme.sm
                     C.SelectField { Layout.fillWidth: true; model: ["A4", "Carta"]; currentIndex: App.defaultSize === "Carta" ? 1 : 0; onActivated: App.defaultSize = currentText; Accessible.name: "Tamanho padrão" }

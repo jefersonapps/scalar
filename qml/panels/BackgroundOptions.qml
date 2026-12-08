@@ -43,7 +43,7 @@ C.GlassPopover {
         ColumnLayout {
         id: form
         width: backgroundScroll.availableWidth
-        spacing: Theme.sm
+        spacing: Theme.controlGap
         Text { text: "Fundo e grade"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
         Text { text: "Tamanho da página atual";color: Theme.secondary;font.pixelSize: Theme.caption }
         C.SelectField {

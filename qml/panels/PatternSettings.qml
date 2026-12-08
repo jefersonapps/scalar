@@ -10,7 +10,7 @@ RowLayout {
     property bool forSelection: false
     readonly property int pattern: !canvas ? 0 : forSelection ? canvas.selectedPattern : ["solid", "dashed", "dotted"].indexOf(canvas.shapeLineStyle)
     visible: pattern > 0
-    spacing: Theme.sm
+    spacing: Theme.controlGap
     Repeater {
         model: ["dashLength", "gapLength", "dotSpacing"]
         ColumnLayout {

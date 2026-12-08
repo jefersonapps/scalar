@@ -9,7 +9,7 @@ C.ModernDialog {
     signal deletionConfirmed(string id, string parentId)
     function ask(folder) { entry=folder; open() }
     contentItem: ColumnLayout {
-        spacing: Theme.lg
+        spacing: Theme.groupGap
         Text { text: "Mover pasta para a lixeira?"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         Text { text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
         Text { text: "A pasta, seus quadros e suas subpastas ficarão na lixeira por 30 dias. Você poderá restaurar tudo junto durante esse período."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }

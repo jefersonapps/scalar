@@ -65,19 +65,19 @@ C.GlassPanel {
         id: row
         y: (scroll.height-height)/2
         spacing: Theme.xs
-        C.ToolButton { iconName: "select"; label: "Selecionar (V) · Shift para seleção múltipla"; selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }
+        C.ToolButton { iconName: "select"; label: "Selecionar ("+App.commands.labels.select+") · Shift para seleção múltipla"; selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }
         C.ToolButton { objectName: "fragmentToolButton"; iconName: "fragment"; label: "Recortar trecho · selecione uma área e arraste para mover"; selected: root.activeTool === "fragment"; onClicked: root.toolSelected("fragment") }
         C.InkToolButton {
             id: penButton;objectName: "penToolButton"; iconName: "pen"
             inkColor: root.penColor
-            label: "Caneta (P) · cores 1–7 · clique novamente para opções"
+            label: "Caneta ("+App.commands.labels.pen+") · clique novamente para opções"
             selected: root.activeTool === "pen"
             onClicked: { if(root.activeTool === "pen") root.penOptionsRequested(); else root.toolSelected("pen") }
         }
-        C.InkToolButton { id: markerButton;objectName: "markerToolButton"; iconName: "marker";inkColor: root.markerColor; label: "Marcador (M) · cores 1–7 · Ctrl + clique para preencher uma região"; selected: root.activeTool === "marker"; onClicked: { if(selected) root.penOptionsRequested(); else root.toolSelected("marker") } }
-        C.ToolButton { id: eraserButton;objectName: "eraserToolButton"; iconName: "eraser"; label: "Borracha por trecho (E)"; selected: root.activeTool === "eraser"; onClicked: { if(root.activeTool === "eraser") root.eraserOptionsRequested(); else root.toolSelected("eraser") } }
-        C.ToolButton { iconName: "hand"; label: "Mover quadro (H)"; selected: root.activeTool === "hand"; onClicked: root.toolSelected("hand") }
-        C.ToolButton { iconName: "text"; label: "Texto e LaTeX (T)"; selected: root.activeTool === "text"; onClicked: root.toolSelected("text") }
+        C.InkToolButton { id: markerButton;objectName: "markerToolButton"; iconName: "marker";inkColor: root.markerColor; label: "Marcador ("+App.commands.labels.marker+") · Ctrl + clique para preencher uma região"; selected: root.activeTool === "marker"; onClicked: { if(selected) root.penOptionsRequested(); else root.toolSelected("marker") } }
+        C.ToolButton { id: eraserButton;objectName: "eraserToolButton"; iconName: "eraser"; label: "Borracha por trecho ("+App.commands.labels.eraser+")"; selected: root.activeTool === "eraser"; onClicked: { if(root.activeTool === "eraser") root.eraserOptionsRequested(); else root.toolSelected("eraser") } }
+        C.ToolButton { iconName: "hand"; label: "Mover quadro ("+App.commands.labels.hand+")"; selected: root.activeTool === "hand"; onClicked: root.toolSelected("hand") }
+        C.ToolButton { iconName: "text"; label: "Texto e LaTeX ("+App.commands.labels.text+")"; selected: root.activeTool === "text"; onClicked: root.toolSelected("text") }
         C.IconButton { iconName: "image"; label: "Importar imagem"; onClicked: root.imageRequested() }
         C.ToolButton { id: shapesButton;objectName: "shapesToolButton"; iconName: "shapes"; label: "Formas geométricas"; selected: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.activeTool) >= 0; onClicked: root.shapeOptionsRequested() }
         C.ToolButton { id: rulerButton;objectName: "rulerToolButton"; iconName: "ruler"; label: "Régua · clique novamente para opções"; selected: root.activeTool === "ruler"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("ruler") } }

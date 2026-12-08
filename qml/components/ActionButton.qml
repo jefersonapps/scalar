@@ -6,8 +6,9 @@ AbstractButton {
     property bool primary: false
     property real cornerRadius: Theme.radiusMedium
     property string iconName: ""
+    property real iconSize: Theme.icon
     property string tooltip: ""
-    implicitWidth: Math.max(Theme.touch, label.implicitWidth + Theme.xxl)
+    implicitWidth: text.length === 0 && iconName !== "" ? implicitHeight : Math.max(Theme.touch, label.implicitWidth + Theme.xxl)
     implicitHeight: Theme.touch
     hoverEnabled: true
     Accessible.name: text
@@ -39,7 +40,7 @@ AbstractButton {
         color: root.primary ? Theme.accentText : Theme.text
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        leftPadding: root.iconName ? Theme.icon + Theme.sm : 0
-        Icon { anchors.left: parent.left; anchors.leftMargin: Theme.md; anchors.verticalCenter: parent.verticalCenter; visible: root.iconName!==""; name: root.iconName; color: label.color }
+        leftPadding: root.iconName && root.text.length > 0 ? root.iconSize + Theme.sm : 0
+        Icon { width: root.iconSize; height: root.iconSize; x: root.text.length === 0 ? (parent.width-width)/2 : Theme.md; anchors.verticalCenter: parent.verticalCenter; visible: root.iconName!==""; name: root.iconName; color: label.color }
     }
 }

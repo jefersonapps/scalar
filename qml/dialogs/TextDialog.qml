@@ -15,7 +15,7 @@ C.ModernDialog {
     function begin(values) { draft=Object.assign({},values);open() }
     function change(key,value) { const next=Object.assign({},draft);next[key]=value;draft=next }
     contentItem: ColumnLayout {
-        spacing: Theme.md
+        spacing: Theme.controlGap
         Text { text: "Formatar texto"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
         Text { text: "Fonte";color: Theme.secondary;font.pixelSize: Theme.caption }
         C.FontSelector {
@@ -44,7 +44,7 @@ C.ModernDialog {
             tooltip: "Desative para escrever valores como R$ sem interpretar fórmulas"
             onClicked: root.change("latexEnabled",root.draft.latexEnabled === false)
         }
-        Text { text: (root.draft.latexEnabled !== false ? "LaTeX: $...$ no texto · $$...$$ em destaque." : "Texto comum: cifrões e valores em R$ são preservados.") + "\nClique fora da caixa ou use Ctrl+Enter para concluir.";color: Theme.secondary;font.pixelSize: Theme.caption;Layout.fillWidth: true;wrapMode: Text.WordWrap }
+        Text { text: (root.draft.latexEnabled !== false ? "LaTeX: $...$ no texto · $$...$$ em destaque." : "Texto comum: cifrões e valores em R$ são preservados.") + "\nClique fora da caixa para concluir. Atalho: "+App.commands.labels.textFinish;color: Theme.secondary;font.pixelSize: Theme.caption;Layout.fillWidth: true;wrapMode: Text.WordWrap }
         RowLayout {
             C.ActionButton { text: "Cancelar";Layout.fillWidth: true;onClicked: root.close() }
             C.ActionButton { objectName: "applyTextFormatButton";text: "Aplicar";primary: true;Layout.fillWidth: true;onClicked: { root.applied(root.draft);root.close() } }

@@ -7,7 +7,7 @@ C.GlassPopover {
     id: root
     objectName: "penOptions"
     width: Theme.propertiesWidth + padding*2
-    padding: Theme.md
+    padding: Theme.panelPadding
     property var canvas
     readonly property bool marker: canvas && canvas.tool === "marker"
     readonly property bool colorDialogOpen: customColor.visible
@@ -63,7 +63,7 @@ C.GlassPopover {
         ColumnLayout {
         id: form
         width: penScroll.availableWidth
-        spacing: Theme.sm
+        spacing: Theme.controlGap
         Text { text: root.marker ? "Seu marcador" : "Sua caneta"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
         C.ColorPicker { objectName: "penPalette"; Layout.fillWidth: true; singleRow: true; numbered: true; colors: root.paletteColors; selectedColor: root.currentColor; onPicked: value => root.setColor(value) }
         C.ActionButton { objectName: "customPenColorButton"; text: "Cor personalizada"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; onClicked: if(root.canvas) customColor.choose(root.currentColor) }

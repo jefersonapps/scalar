@@ -1,6 +1,7 @@
 #pragma once
 #include "documents/Document.h"
 #include "commands/History.h"
+#include "app/CommandShortcuts.h"
 #include "recording/ConstructionRecorder.h"
 #include "persistence/Library.h"
 #include "persistence/ProjectStore.h"
@@ -27,6 +28,7 @@ struct OpenProjectResult {
 };
 class AppController : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject* commands READ commands CONSTANT)
     Q_PROPERTY(QObject* constructionRecorder READ constructionRecorder CONSTANT)
     Q_PROPERTY(bool constructionPlayback READ constructionPlayback NOTIFY changed)
     Q_PROPERTY(bool toolbarBlurSupported READ toolbarBlurSupported NOTIFY toolbarBlurSupportChanged)
@@ -82,6 +84,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString pdfError READ pdfError NOTIFY changed)
     Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
 public:
+    CommandShortcuts* commands() { return &commands_; }
     QObject* constructionRecorder(){return &recorder_;}
     bool constructionPlayback() const{return recorder_.replayPage()!=nullptr;}
     Q_INVOKABLE void startConstructionRecording(QRectF region){if(page()&&!constructionPlayback())recorder_.start(*page(),region);}
@@ -138,11 +141,13 @@ public:
     bool leaving() const { return leaveAction_!=LeaveAction::None; }
     QString leaveError() const { return leaveError_; }
     bool systemDark() const;
-    bool documentBusy() const { return leaving()||loading_||pageImagesPending_||imageImportPending_||textPending_||trashPending_||pdfPending_||renamePending_||fillPending_; }
+    bool documentBusy() const { return leaving()||loading_||pageImagesPending_||imageImportPending_||textPending_||trashPending_||pdfPending_||renamePending_||duplicatePending_||fillPending_; }
     bool busy() const { return documentBusy()||savePending_; }
     QString status() const { return status_; }
     QVariantList trashedProjects() const {return library_->trash();}
     Q_INVOKABLE void trashProject(const QString& id);
+    Q_INVOKABLE void duplicateProject(const QString& id);
+    Q_INVOKABLE void exportLibraryProject(const QString& id,const QUrl& url,bool pdf);
     Q_INVOKABLE void restoreProject(const QString& id);
     Q_INVOKABLE void deleteProjectPermanently(const QString& id);
     void maintainTrashedProjects();
@@ -304,7 +309,6 @@ private:
     QFutureWatcher<QHash<QString,QString>> thumbnailsWatcher_;
     QHash<QString,QString> thumbnails_;
     QSet<QString> dirtyThumbnails_,renderingThumbnails_,requestedThumbnails_;
-    quint64 thumbnailsRevision_=0;
     bool thumbnailsPending_=false;
     PdfRenderCache pdfCache_;
     QFutureWatcher<PdfInfo> pdfWatcher_;
@@ -313,12 +317,17 @@ private:
     QFutureWatcher<QString> exportWatcher_;
     bool exportPending_=false;
     std::unique_ptr<Library> library_;
+    CommandShortcuts commands_;
     QString dataDir_,path_,status_,pendingOpenPath_,pendingFolderId_,newProjectDirectory_;
     bool trashPending_=false;
     QTimer autosave_,trashExpiry_;
     QFutureWatcher<TrashResult> trashWatcher_;
     QFutureWatcher<SaveResult> saveWatcher_;
     QFutureWatcher<SaveResult> renameWatcher_;
+    QFutureWatcher<SaveResult> duplicateWatcher_;
+    QString duplicateFolderId_;
+    bool duplicatePending_=false;
+    void finishDuplicate();
     bool renamePending_=false;
     void finishRename();
     QFutureWatcher<OpenProjectResult> loadWatcher_;

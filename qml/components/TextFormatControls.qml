@@ -66,7 +66,7 @@ RowLayout {
             objectName: modelData==="B" ? "inlineBoldButton" : "inlineItalicButton"
             implicitWidth: 32; implicitHeight: 32; Layout.maximumHeight: 32
             iconName: modelData==="B" ? "bold" : "italic"
-            label: modelData==="B" ? "Negrito (Ctrl+B)" : "Itálico (Ctrl+I)"
+            label: modelData==="B" ? "Negrito ("+App.commands.labels.textBold+")" : "Itálico ("+App.commands.labels.textItalic+")"
             focusPolicy: Qt.NoFocus
             selected: (modelData==="B" ? root.emphasis.bold : root.emphasis.italic) || false
             Accessible.checkable: true

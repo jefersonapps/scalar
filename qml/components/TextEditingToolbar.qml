@@ -22,7 +22,7 @@ Rectangle {
         IconButton {
             objectName: root.formatButtonName
             implicitWidth: 32; implicitHeight: 32
-            iconName: "settings"; label: "Fonte, tamanho e cor"
+            iconName: "pen"; label: "Fonte, tamanho e cor"
             focusPolicy: Qt.NoFocus
             background: Rectangle { radius: 8; color: parent.down ? Theme.pressed : parent.hovered ? Theme.hover : "transparent" }
             onClicked: root.formatRequested()
@@ -36,7 +36,7 @@ Rectangle {
                 checked: modelData==="B" ? root.bold : root.italic
                 focusPolicy: Qt.NoFocus
                 Accessible.name: modelData==="B" ? "Negrito" : "Itálico"
-                tooltip: modelData==="B" ? "Negrito (Ctrl+B)" : "Itálico (Ctrl+I)"
+                tooltip: modelData==="B" ? "Negrito ("+App.commands.labels.textBold+")" : "Itálico ("+App.commands.labels.textItalic+")"
                 background: Rectangle { radius: 8; color: parent.down ? Theme.pressed : parent.checked ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent" }
                 contentItem: Text { text: parent.text; font.family: "Segoe UI"; font.pixelSize: 16; font.bold: parent.text==="B"; font.italic: parent.text==="I"; color: parent.checked ? Theme.accent : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 onClicked: modelData==="B" ? root.boldRequested() : root.italicRequested()

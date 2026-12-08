@@ -7,21 +7,19 @@ Item {
     objectName: "settingsPage"
     property bool showBackButton: false
     signal backRequested()
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Theme.xl
-        spacing: Theme.md
-        C.ActionButton {
-            visible: root.showBackButton
-            text: "Voltar aos quadros"
-            iconName: "back"
-            onClicked: root.backRequested()
+    C.PageLayout {
+        objectName: "settingsPageLayout"
+        C.PageHeader {
+            objectName: "settingsPageHeader"
+            title: "Configurações"
+            showBackButton: root.showBackButton
+            onBackRequested: root.backRequested()
         }
+        Text { text: "Preferências salvas neste dispositivo para todos os quadros."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
         C.SettingsContent {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.maximumWidth: 900
-            Layout.alignment: Qt.AlignHCenter
+            showHeading: false
         }
     }
 }

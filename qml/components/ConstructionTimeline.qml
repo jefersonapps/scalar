@@ -78,8 +78,8 @@ GlassPanel {
         y: -height-Theme.sm; x: Math.max(0,root.width-width); width: 220; padding: Theme.sm
         contentItem: ColumnLayout {
             spacing: Theme.xs
-            MenuAction { text: "Vídeo MP4…"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("mp4")} }
-            MenuAction { text: "Animação GIF…"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("gif")} }
+            MenuAction { text: "Vídeo MP4"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("mp4")} }
+            MenuAction { text: "Animação GIF"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("gif")} }
             Text { visible: !root.recorder.encoderAvailable; text: "A exportação requer FFmpeg instalado."; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         }
     }

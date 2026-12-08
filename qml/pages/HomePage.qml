@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Scalar 1.0
@@ -8,6 +9,7 @@ import "../theme"
 import "../dialogs"
 Item {
     id: root
+    objectName: "libraryHomePage"
     readonly property bool hasSidebar: width>=Theme.hintBreakpoint
     readonly property bool compactHome: contentArea.width<Theme.mediumBreakpoint || height<Theme.minimumHeight+Theme.section*2
     property string viewMode: "folder"
@@ -25,6 +27,14 @@ Item {
     signal projectRequested(string path, string folderId)
     signal folderProjectCreated(string folderId)
     function enterFolder(folderId) { viewMode="folder"; activeFolder=folderId }
+    function openFolderMenu(folderId,x,y) {
+        const entry=App.folders.find(folder=>folder.id===folderId)
+        if(!entry || App.busy)return
+        folderMenu.entry=entry
+        folderMenu.x=Math.max(0,Math.min(x,root.width-folderMenu.width))
+        folderMenu.y=Math.max(0,Math.min(y,root.height-folderMenu.implicitHeight))
+        folderMenu.open()
+    }
     function importFolderAt(x,y) {
         function find(item) {
             if(!item.visible)return null
@@ -38,10 +48,50 @@ Item {
         return find(root)
     }
     DeleteProjectDialog { id: deletion }
-    EditProjectDialog { id: projectEditor; onTrashRequested: project => deletion.ask(project,false) }
-    FolderDialog { id: folderDialog; onDeleteRequested: folderId => { const entry=App.folders.find(folder => folder.id===folderId); folderDialog.close(); if(entry)folderDeletion.ask(entry) } }
+    FileDialog {
+        id: projectExport
+        objectName: "libraryExportFileDialog"
+        property string projectId: ""
+        property bool pdf: false
+        title: pdf ? "Exportar quadro como PDF" : "Exportar quadro Scalar"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: pdf ? "pdf" : "scalar"
+        nameFilters: pdf ? ["PDF (*.pdf)"] : ["Quadro Scalar (*.scalar)"]
+        onAccepted: App.exportLibraryProject(projectId,selectedFile,pdf)
+    }
+    C.GlassPopover {
+        id: projectMenu
+        objectName: "projectContextMenu"
+        property var entry: ({})
+        width: 270
+        function exportProject(pdf) {
+            projectExport.projectId=entry.id;projectExport.pdf=pdf
+            close();projectExport.open()
+        }
+        contentItem: ColumnLayout {
+            spacing: Theme.menuGap
+            enabled: !App.busy && !App.exporting
+            C.MenuAction { objectName: "contextExportProjectPdfButton"; text: "Exportar como PDF"; iconName: "pdfExport"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(true) }
+            C.MenuAction { objectName: "contextExportProjectScalarButton"; text: "Exportar quadro Scalar"; iconName: "folder"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(false) }
+            C.MenuAction { objectName: "contextDuplicateProjectButton"; text: "Duplicar quadro"; iconName: "duplicate"; Layout.fillWidth: true; onClicked: { const id=projectMenu.entry.id;projectMenu.close();App.duplicateProject(id) } }
+            C.MenuAction { objectName: "contextDeleteProjectButton"; text: "Excluir quadro"; iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=projectMenu.entry;projectMenu.close();deletion.ask(entry,false) } }
+        }
+    }
+    EditProjectDialog { id: projectEditor }
+    FolderDialog { id: folderDialog }
+    C.GlassPopover {
+        id: folderMenu
+        objectName: "folderContextMenu"
+        property var entry: ({})
+        width: 240
+        contentItem: ColumnLayout {
+            spacing: Theme.menuGap
+            enabled: !App.busy
+            C.MenuAction { objectName: "contextEditFolderButton"; text: "Editar pasta"; iconName: "pen"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDialog.edit(entry) } }
+            C.MenuAction { objectName: "contextDeleteFolderButton"; text: "Excluir pasta"; iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDeletion.ask(entry) } }
+        }
+    }
     DeleteFolderDialog { id: folderDeletion; onDeletionConfirmed: (folderId,parentId) => { if(App.deleteFolder(folderId) && !App.folders.some(folder => folder.id===root.activeFolder))root.activeFolder=parentId } }
-    TrashDialog { id: trash; onPermanentDeletionRequested: entry => deletion.ask(entry,true) }
     Component.onCompleted: {
         if(initialFolder!=="" && App.folders.some(folder => folder.id===initialFolder)) activeFolder=initialFolder
     }
@@ -50,6 +100,7 @@ Item {
         activeFolder: root.activeFolder; viewMode: root.viewMode
         onFolderRequested: folderId => { root.activeFolder=folderId; root.viewMode="folder"; searchField.text="" }
         onSectionRequested: mode => { root.activeFolder=""; root.viewMode=mode; searchField.text="" }
+        onFolderContextRequested: (folderId,x,y) => { const point=sidebar.mapToItem(root,x,y);root.openFolderMenu(folderId,point.x,point.y) }
     }
     Item {
     id: contentArea
@@ -57,29 +108,29 @@ Item {
     anchors.left: root.hasSidebar ? sidebar.right : parent.left
     Loader {
         anchors.fill: parent
-        active: root.viewMode === "settings"
-        sourceComponent: Component { SettingsPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder" } }
+        active: root.viewMode === "settings" || root.viewMode === "trash"
+        sourceComponent: root.viewMode === "trash" ? trashScreen : settingsScreen
     }
-    ColumnLayout {
-        visible: root.viewMode !== "settings"
-        width: Math.min(Theme.homeContentWidth,contentArea.width-(root.compactHome?Theme.lg:Theme.xl)*2)
-        height: root.height-(root.width<Theme.mediumBreakpoint?Theme.lg:Theme.xxl)*2
-        anchors.centerIn: parent
-        spacing: root.compactHome?Theme.md:root.height<Theme.windowHeight+Theme.section*2?Theme.lg:Theme.xl
+    Component { id: settingsScreen; SettingsPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder" } }
+    Component { id: trashScreen; TrashPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder"; onPermanentDeletionRequested: entry => deletion.ask(entry,true) } }
+    C.PageLayout {
+        objectName: "libraryPageLayout"
+        visible: root.viewMode !== "settings" && root.viewMode !== "trash"
         Item {
+            objectName: "libraryPageHeader"
             Layout.fillWidth: true
             implicitHeight: Theme.touch
             RowLayout {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.md
+                spacing: Theme.controlGap
                 ApplicationLogo { objectName: "applicationLogo"; visible: !root.hasSidebar; Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch }
                 Text { text: root.hasSidebar ? "Sua biblioteca" : "Scalar"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
             }
             RowLayout {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.lg
+                spacing: Theme.groupGap
                 C.Field {
                     id: searchField; objectName: "boardSearchField"
                     Layout.preferredWidth: Math.min(360,contentArea.width-(root.hasSidebar?380:360))
@@ -87,8 +138,8 @@ Item {
                     C.Icon { name: "search"; color: Theme.secondary; anchors.left: parent.left; anchors.leftMargin: Theme.md; anchors.verticalCenter: parent.verticalCenter }
                     C.IconButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "close"; visible: searchField.text!==""; label: "Limpar busca"; onClicked: searchField.clear() }
                 }
-                C.IconButton { objectName: "openTrashButton"; iconName: "trash"; label: "Lixeira (" + App.trashedProjects.length + ")"; onClicked: trash.open() }
-                C.IconButton { objectName: "homeFullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: root.fullScreen ? "Sair da tela cheia (F11)" : "Tela cheia (F11)";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
+                C.ActionButton { visible: !root.hasSidebar; iconName: "trash"; text: "Lixeira"; onClicked: { root.activeFolder="";root.viewMode="trash" } }
+                C.IconButton { objectName: "homeFullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? "Sair da tela cheia" : "Tela cheia")+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
                 C.ActionButton { visible: !root.hasSidebar; text: "Configurações"; onClicked: { root.activeFolder=""; root.viewMode="settings" } }
             }
         }
@@ -103,7 +154,7 @@ Item {
                 anchors.fill: parent; anchors.margins: heroPanel.contentPadding; spacing: Theme.xxl
                 ColumnLayout {
                     id: heroCopy
-                    Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; spacing: Theme.md
+                    Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; spacing: Theme.controlGap
                     Text { visible: !root.compactHome&&root.height>=Theme.windowHeight+Theme.section*2; text: "ESCREVER · ENSINAR · EXPLORAR"; color: Theme.secondary; font.pixelSize: Theme.caption; font.letterSpacing: 1 }
                     Text { Layout.fillWidth: true; text: "Dê espaço às\nsuas próximas ideias."; color: Theme.text; font.pixelSize: root.compactHome ? Theme.heading : root.height<Theme.windowHeight+Theme.section*2 ? Theme.heading+4 : Theme.title; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
                     Text { visible: !root.compactHome; Layout.fillWidth: true; text: "Da primeira anotação à próxima aula. Tudo no seu quadro."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
@@ -125,10 +176,10 @@ Item {
             }
         }
         RowLayout {
-            Layout.fillWidth: true; spacing: Theme.md
+            Layout.fillWidth: true; spacing: Theme.controlGap
             visible: root.activeFolder==="" && root.viewMode==="folder" && searchField.text==="" && (!root.compactHome || App.folders.length===0)
             Repeater {
-                model: [{icon:"pen",title:"Começar agora",detail:"Um quadro com seu padrão",action:"quick"},{icon:"folder",title:"Importar quadro",detail:"Abra um arquivo .scalar, .board ou .zip",action:"open"},{icon:"page",title:"Importar PDF",detail:"Anote sobre suas páginas",action:"pdf"}]
+                model: [{icon:"pen",iconColor:Theme.folderColors[0],title:"Começar agora",detail:"Um quadro com seu padrão",action:"quick"},{icon:"folder",iconColor:Theme.folderColors[1],title:"Importar quadro",detail:"Abra um arquivo .scalar, .board ou .zip",action:"open"},{icon:"page",iconColor:Theme.folderColors[3],title:"Importar PDF",detail:"Anote sobre suas páginas",action:"pdf"}]
                 AbstractButton {
                     required property var modelData
                     implicitHeight: Math.max(root.height<Theme.windowHeight+Theme.section*2 ? Theme.touch+Theme.lg : Theme.homeActionHeight, implicitContentHeight + topPadding + bottomPadding)
@@ -137,8 +188,13 @@ Item {
                     Accessible.name: modelData.title
                     background: Rectangle { radius: Theme.radiusLarge; color: parent.hovered ? Theme.hover : Theme.surface; border.color: Theme.border }
                     contentItem: RowLayout {
-                        spacing: Theme.md
-                        C.Icon { name: modelData.icon; color: Theme.secondary; visible: root.width > Theme.compactBreakpoint }
+                        spacing: Theme.groupGap
+                        C.Icon {
+                            Layout.preferredWidth: Theme.xl; Layout.preferredHeight: Theme.xl
+                            Layout.alignment: Qt.AlignVCenter
+                            name: modelData.icon; color: modelData.iconColor
+                            visible: root.width > Theme.compactBreakpoint
+                        }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: Theme.xs
                             Text { Layout.fillWidth: true; text: modelData.title; wrapMode: Text.WordWrap; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
@@ -150,9 +206,14 @@ Item {
                 }
             }
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Theme.lg
+            columns: contentArea.width < Theme.mediumBreakpoint ? 1 : 2
+            columnSpacing: Theme.groupGap
+            rowSpacing: Theme.controlGap
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.groupGap
             C.IconButton {
                 objectName: "backToProjectsButton"
                 visible: root.activeFolder!==""; iconName: "back"
@@ -169,9 +230,10 @@ Item {
                 }
             }
             Text { Layout.fillWidth: true; text: searchField.text ? "Resultados da busca" : root.viewMode==="recent" ? "Quadros recentes" : root.viewMode==="all" ? "Todos os quadros" : root.folderTitle; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
-            C.IconButton { visible: root.activeFolder!==""; iconName: "settings"; label: "Editar pasta"; onClicked: folderDialog.edit(App.folders.find(folder=>folder.id===root.activeFolder)) }
-            Item { Layout.fillWidth: true; implicitHeight: 1 }
-            Text { text: root.displayedProjects.length + (root.displayedProjects.length===1 ? " quadro" : " quadros"); visible: root.width > Theme.compactBreakpoint; color: Theme.secondary; font.pixelSize: Theme.caption }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.controlGap
             C.ActionButton {
                 objectName: "newProjectInFolderButton"
                 visible: root.activeFolder!==""
@@ -181,6 +243,7 @@ Item {
                 onClicked: { root.folderProjectCreated(root.activeFolder); App.newDefaultInFolder(root.activeFolder) }
             }
             C.ActionButton { objectName: "newFolderButton"; text: "Nova pasta"; iconName: "folder"; onClicked: folderDialog.create(root.activeFolder) }
+            }
         }
         Flickable {
             Layout.fillWidth: true; Layout.preferredHeight: Theme.folderCardHeight
@@ -188,7 +251,7 @@ Item {
             contentWidth: foldersRow.implicitWidth; contentHeight: height
             boundsBehavior: Flickable.StopAtBounds
             Row {
-                id: foldersRow; spacing: Theme.md
+                id: foldersRow; spacing: Theme.controlGap
                 Repeater {
                     model: root.childFolders
                     C.FolderCard {
@@ -196,14 +259,22 @@ Item {
                         folderId: modelData.id; folderName: modelData.name; folderColor: modelData.color; projectCount: modelData.count
                         onClicked: root.enterFolder(folderId)
                         onEditRequested: folderDialog.edit(modelData)
+                        onContextRequested: (x,y) => { const point=mapToItem(root,x,y);root.openFolderMenu(folderId,point.x,point.y) }
                     }
                 }
             }
         }
         GridView {
             id: grid
+            objectName: "libraryProjectGrid"
             readonly property real tileHeight: Math.min(Theme.cardHeight,Math.max(Theme.colorPlaneHeight,height))
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+            Layout.rightMargin: -Theme.lg
+            boundsBehavior: Flickable.StopAtBounds
+            boundsMovement: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            pixelAligned: true
+            activeFocusOnTab: true
             cellWidth: width/Math.max(1,Math.floor(width/Theme.cardWidth))
             cellHeight: tileHeight+Theme.lg
             model: root.displayedProjects
@@ -217,17 +288,42 @@ Item {
                 thumbnail: modelData.thumbnail
                 onClicked: root.projectRequested(modelData.path,modelData.folderId)
                 onEditRequested: projectEditor.edit(modelData)
+                onContextRequested: (x,y) => {
+                    if(App.busy || App.exporting)return
+                    projectMenu.entry=modelData
+                    const point=mapToItem(root,x,y)
+                    projectMenu.x=Math.max(0,Math.min(point.x,root.width-projectMenu.width))
+                    projectMenu.y=Math.max(0,Math.min(point.y,root.height-projectMenu.implicitHeight))
+                    projectMenu.open()
+                }
             }
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: C.OverlayScrollBar {
+                objectName: "libraryProjectScrollBar"
+                x: grid.width-Theme.lg-width
+                y: 0; height: grid.height
+            }
             ColumnLayout {
                 anchors.centerIn: parent
-                spacing: Theme.md
+                width: Math.max(0,Math.min(420,grid.width-Theme.xxl))
+                spacing: Theme.groupGap
                 visible: grid.count === 0
-                C.Icon { Layout.alignment: Qt.AlignHCenter; name: "page"; color: Theme.secondary; width: Theme.xxl; height: Theme.xxl }
-                Text { text: searchField.text ? "Nenhum quadro encontrado." : root.activeFolder ? "Crie um quadro ou arraste um para esta pasta." : root.viewMode!=="folder" ? "Seus quadros aparecerão aqui." : App.folders.length ? "Seus quadros estão nas pastas acima." : "Seu primeiro quadro está esperando."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                C.EmptyLibraryArt {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: Math.min(300,parent.width)
+                    Layout.preferredHeight: Math.min(180,Math.max(72,grid.height-100))
+                    searching: searchField.text!==""
+                    visible: grid.height>=160
+                }
+                Text { Layout.fillWidth: true; text: searchField.text ? "Nenhum quadro encontrado" : App.folders.length && !root.activeFolder && root.viewMode==="folder" ? "Cada ideia no seu lugar" : "Espaço para suas próximas ideias"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+                Text { text: searchField.text ? "Tente buscar por outro nome." : root.activeFolder ? "Crie um quadro ou arraste um para esta pasta." : root.viewMode!=="folder" ? "Seus quadros aparecerão aqui." : App.folders.length ? "Seus quadros estão nas pastas acima." : "Seu primeiro quadro está esperando."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
             }
         }
-        Text { Layout.fillWidth: true; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.controlGap
+            Text { Layout.fillWidth: true; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight }
+            Text { objectName: "libraryProjectCount"; text: root.displayedProjects.length + (root.displayedProjects.length===1 ? " quadro" : " quadros"); color: Theme.secondary; font.pixelSize: Theme.caption }
+        }
     }
     }
 }

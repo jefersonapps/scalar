@@ -9,7 +9,7 @@ C.ModernDialog {
     property bool permanent: false
     function ask(project, forever) { entry = project; permanent = forever; open() }
     contentItem: ColumnLayout {
-        spacing: Theme.lg
+        spacing: Theme.groupGap
         Text { text: root.permanent ? "Excluir permanentemente?" : "Mover para a lixeira?"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         Text { text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
         Text { text: root.permanent ? (root.entry.isFolder ? "A pasta, seus quadros e suas subpastas serão removidos deste dispositivo. Esta ação não pode ser desfeita." : "O quadro e suas imagens serão removidos deste dispositivo. Esta ação não pode ser desfeita.") : "Você poderá restaurar este quadro durante 30 dias. Após esse prazo, ele será excluído automaticamente."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
