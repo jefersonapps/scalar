@@ -2349,6 +2349,31 @@ private slots:
         QSKIP("Requires Windows.");
 #endif
     }
+    void contributionDialogCopiesValidPixAndAdaptsToThemes(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* action=window->findChild<QObject*>("contributeAction");auto* dialog=window->findChild<QObject*>("contributionDialog");QVERIFY(action);QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(action,"trigger"));QTRY_VERIFY(dialog->property("opened").toBool());
+        auto* key=findVisualItem(window->contentItem(),"contributionPixKey");QVERIFY(key);QCOMPARE(key->property("text").toString(),QString("6616c0e2-79f6-44c5-b067-0b8003f44aa6"));QVERIFY(key->property("readOnly").toBool());
+        auto* copy=findVisualItem(window->contentItem(),"copyPixKeyButton");QVERIFY(copy);QVERIFY(QMetaObject::invokeMethod(copy,"clicked"));QCOMPARE(QGuiApplication::clipboard()->text(),key->property("text").toString());
+        auto* payloadButton=findVisualItem(window->contentItem(),"copyPixPayloadButton");QVERIFY(payloadButton);QVERIFY(QMetaObject::invokeMethod(payloadButton,"clicked"));
+        const auto payload=QGuiApplication::clipboard()->text().toUtf8();QVERIFY(payload.startsWith("000201"));QVERIFY(payload.contains(key->property("text").toString().toUtf8()));
+        unsigned crc=0xffff;for(const auto byte:payload.first(payload.size()-4)){crc^=unsigned(uchar(byte))<<8;for(int bit=0;bit<8;++bit)crc=(crc&0x8000)?((crc<<1)^0x1021)&0xffff:(crc<<1)&0xffff;}
+        QCOMPARE(payload.last(4),QByteArray::number(crc,16).rightJustified(4,'0').toUpper());
+        QMap<QByteArray,QByteArray> fields;int offset=0;
+        while(offset<payload.size()){const auto tag=payload.mid(offset,2);bool ok=false;const int length=payload.mid(offset+2,2).toInt(&ok);QVERIFY(ok);QVERIFY(offset+4+length<=payload.size());fields[tag]=payload.mid(offset+4,length);offset+=4+length;}
+        QCOMPARE(fields["53"],QByteArray("986"));QCOMPARE(fields["58"],QByteArray("BR"));QCOMPARE(fields["60"],QByteArray("SUME"));QVERIFY(!fields.contains("54"));QCOMPARE(fields["62"],QByteArray("0503***"));
+        auto* qr=findVisualItem(window->contentItem(),"contributionQrCode");QVERIFY(qr);QTRY_COMPARE(qr->property("status").toInt(),1);
+        const QImage bitmap(":/assets/donations/pix.png");QVERIFY(!bitmap.isNull());QCOMPARE(bitmap.width(),bitmap.height());QCOMPARE(bitmap.pixelColor(0,0),QColor(Qt::white));
+        QDir().mkpath("build/screenshots");
+        for(const auto& theme:QStringList{"Dark","Light"}){controller.setTheme(theme);QTest::qWait(200);QVERIFY(window->grabWindow().save("build/screenshots/contribution-"+theme.toLower()+".png"));}
+        window->resize(400,540);QTest::qWait(80);
+        const auto buttonBottom=payloadButton->mapToScene({0,payloadButton->height()}).y();QVERIFY(buttonBottom<=window->height());
+        QVERIFY(window->grabWindow().save("build/screenshots/contribution-compact.png"));
+        auto* close=findVisualItem(window->contentItem(),"closeContributionButton");QVERIFY(close);QVERIFY(QMetaObject::invokeMethod(close,"clicked"));QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());QGuiApplication::clipboard()->clear();
+    }
     void commandShortcutsRejectConflictsPersistAndRestore(){
         QTemporaryDir dir;const auto database=dir.filePath("commands.sqlite");
         {
@@ -2375,7 +2400,7 @@ private slots:
     void commandPaletteCapturesWithoutExecutingAndAppliesBindings(){
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
-        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));QCOMPARE(window->title(),QString());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));QCOMPARE(window->title(),QString("Scalar"));
         QVERIFY(window->findChild<QObject*>("applicationMenuBar"));QVERIFY(window->findChild<QObject*>("viewFullScreenAction"));QVERIFY(window->findChild<QObject*>("developerProfileAction"));
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);auto* palette=window->findChild<QObject*>("commandPaletteDialog");QVERIFY(palette);
         canvas->forceActiveFocus();QTest::keyClick(window,Qt::Key_P,Qt::ControlModifier|Qt::ShiftModifier);QTRY_VERIFY(palette->property("opened").toBool());

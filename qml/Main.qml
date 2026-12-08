@@ -68,6 +68,7 @@ ApplicationWindow {
             Component.onCompleted: windowFrame.useThemedMenu(this)
             Action { property string commandId: ""; objectName: "developerProfileAction"; text: "Desenvolvedor"; onTriggered: Qt.openUrlExternally("https://github.com/jefersonapps") }
             Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: "Paleta de comandos"; onTriggered: commandPalette.open() }
+            Action { property string commandId: ""; objectName: "contributeAction"; text: "Contribuir com o projeto"; onTriggered: contribution.open() }
         }
     }
     color: Theme.background
@@ -141,11 +142,12 @@ ApplicationWindow {
     }
     Component {
         id: editor
-        EditorPage { overlaysOpen: App.leaving || commandPalette.visible || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.open(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
+        EditorPage { overlaysOpen: App.leaving || contribution.visible || commandPalette.visible || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.open(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
     }
     NewProjectDialog { id: newProject }
     SettingsDialog { id: settings }
     CommandPaletteDialog { id: commandPalette }
+    ContributionDialog { id: contribution }
     ImportPdfDialog { id: pdfImport }
     FileDialog { id: pdfFile; title: "Importar PDF"; nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
     FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: "Importar quadro"; nameFilters: ["Quadros Scalar (*.scalar *.board *.zip)"]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }
@@ -187,8 +189,8 @@ ApplicationWindow {
         App.detectToolbarBlurSupport(window)
         if(App.recoveryAvailable) recovery.open()
     }
-    Shortcut { sequences: App.commands.bindings.open; enabled: !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
-    Shortcut { sequences: App.commands.bindings.new; enabled: !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
+    Shortcut { sequences: App.commands.bindings.open; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
+    Shortcut { sequences: App.commands.bindings.new; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
     Shortcut { sequences: App.commands.bindings.fullscreen; enabled: !commandPalette.visible; onActivated: window.toggleFullScreen() }
-    Shortcut { sequences: App.commands.bindings.commands; enabled: !commandPalette.visible && !App.leaving && !recovery.visible; onActivated: commandPalette.open() }
+    Shortcut { sequences: App.commands.bindings.commands; enabled: !contribution.visible && !commandPalette.visible && !App.leaving && !recovery.visible; onActivated: commandPalette.open() }
 }
