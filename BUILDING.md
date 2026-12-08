@@ -2,6 +2,33 @@
 
 Execute os comandos abaixo na raiz do projeto (`scalar/`).
 
+## Gerar o pacote MSIX para a Microsoft Store
+
+No PowerShell, execute `powershell -ExecutionPolicy Bypass -File .\scripts\package-msix.ps1`.
+O script reutiliza a compilação Release de `build/`, prepara as dependências com
+`cmake --install` e usa o MakeAppx do Windows SDK para validar e criar
+`build-store/packages/Scalar-1.3.0-x64.msix`, junto de seu SHA-256.
+A versão acompanha o CMake; no manifesto, usa quatro partes (`1.3.0.0`).
+
+A identidade reservada é `jefersonapps.Scalar`, com publicador
+`CN=247A3B40-F609-4443-9791-6DB01749806F` e nome público `jefersonapps`.
+O manifesto está em `packaging/msix/AppxManifest.xml.in`. O pacote é x64,
+em português brasileiro, e requer Windows 10 build 19041 ou posterior.
+Ícones são gerados de `icon.png`. Qt/QML, runtime Visual C++ e matemática
+offline são incluídos; o navegador utiliza o WebView2 Runtime do Windows.
+
+Parâmetros opcionais: `-BuildDirectory`, `-QtPrefix`, `-PythonExecutable` e
+`-SkipBuild` (usa um build previamente configurado e compilado). São necessários
+Python 3.12+, Qt/MSVC, CMake e o Windows SDK com `MakeAppx.exe`.
+Não é necessário instalar o NSIS para este formato.
+
+O arquivo é gerado sem assinatura para envio à Store; o script não instala
+o pacote nem publica o produto. Testes locais de instalação exigem preparar
+uma assinatura de teste ou outro fluxo de desenvolvimento compatível.
+Use o Windows App Certification Kit e teste uma instalação empacotada antes
+da publicação. As notas para a capacidade `runFullTrust` e instruções para
+os avaliadores estão em [certification-notes.md](packaging/msix/certification-notes.md).
+
 ## Gerar o instalador Windows
 
 O navegador lateral usa o WebView2 do Windows, sem empacotar um motor web. A compilação baixa apenas o SDK leve; veja [runtime, compilação offline e limitações](docs/SYSTEM_BROWSER.md).
