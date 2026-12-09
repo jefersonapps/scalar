@@ -15,7 +15,7 @@ Row {
             height: root.height
             // Leave the title bar's border visible around the button backgrounds.
             topInset: root.frame.clientDecorated ? 1 : 0
-            bottomInset: root.frame.clientDecorated ? 1 : 0
+            bottomInset: 1
             rightInset: root.frame.clientDecorated && index===2 ? 1 : 0
             readonly property bool hot: hovered || root.frame.hoveredButton===index+1
             Accessible.name: index===0 ? "Minimizar" : index===1 ? (root.targetWindow.visibility===Window.Maximized ? "Restaurar janela" : "Maximizar") : "Fechar"

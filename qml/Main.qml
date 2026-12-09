@@ -63,9 +63,10 @@ ApplicationWindow {
         background: Rectangle {
             color: Theme.surface
             border.color: Theme.border
-            border.width: window.roundedFrame ? 0 : 1
+            // Windows supplies the outer frame; rounded Linux windows draw it separately.
+            border.width: window.roundedFrame || (windowFrame.integrated && !windowFrame.clientDecorated) ? 0 : 1
             Rectangle {
-                visible: window.roundedFrame
+                visible: parent.border.width === 0
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
