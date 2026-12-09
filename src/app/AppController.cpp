@@ -652,8 +652,24 @@ bool AppController::deleteFolder(const QString& id){
     }
     return false;
 }
-void AppController::trashProject(const QString& id){
+bool AppController::projectFileMissing(const QString& id) const {
+    const auto entry=library_->project(id);
+    return !entry.isEmpty() && !QFileInfo::exists(entry.value("originalPath").toString());
+}
+void AppController::trashProject(const QString& id,bool referenceOnly){
     if(active()||busy())return;auto entry=library_->project(id);if(entry.isEmpty())return;
+    if(!QFileInfo::exists(entry.value("originalPath").toString())){
+        const bool removed=library_->forgetMissingProject(id);
+        status_=removed ? "Quadro removido da biblioteca" : "Não foi possível remover o quadro da biblioteca.";
+        if(removed)emit recentChanged();
+        emit changed();
+        return;
+    }
+    if(referenceOnly){
+        status_="O arquivo está disponível novamente. Abra o menu do quadro para tentar outra vez.";
+        emit changed();
+        return;
+    }
     entry["trashPath"]=dataDir_+"/trash/"+QUuid::createUuid().toString(QUuid::WithoutBraces)+".board";entry["deletedAt"]=now();
     if(!library_->recordTrash(entry)){status_="Não foi possível registrar o quadro na lixeira.";emit changed();return;}
     trashPending_=true;trashWatcher_.setFuture(QtConcurrent::run([entry]{return moveProjectToTrash(entry);}));emit changed();emit recentChanged();

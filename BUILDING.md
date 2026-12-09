@@ -155,17 +155,17 @@ Referências do empacotamento: [linuxdeploy](https://github.com/linuxdeploy/linu
 
 ## Organização das pastas
 
-| Pasta | Uso |
-| --- | --- |
-| `src/`, `qml/` | Código C++ e interface Qt Quick. |
-| `assets/`, `icon.png` | Fontes e imagens do aplicativo. |
-| `packaging/`, `cmake/` | Recursos e configuração dos pacotes. |
-| `scripts/` | Comandos de empacotamento, preparação e testes. |
-| `tests/`, `docs/` | Testes e documentação. |
-| `third_party/mathjax/` | Dependências de matemática offline. |
-| `build-package/` | Compilação para distribuição; instaladores em `packages/`. |
-| `build/` | Compilação de desenvolvimento e testes; criada quando necessário. |
-| `build-core/` | Compilação e testes do núcleo sem Qt; criada quando necessário. |
+| Pasta                  | Uso                                                               |
+| ---------------------- | ----------------------------------------------------------------- |
+| `src/`, `qml/`         | Código C++ e interface Qt Quick.                                  |
+| `assets/`, `icon.png`  | Fontes e imagens do aplicativo.                                   |
+| `packaging/`, `cmake/` | Recursos e configuração dos pacotes.                              |
+| `scripts/`             | Comandos de empacotamento, preparação e testes.                   |
+| `tests/`, `docs/`      | Testes e documentação.                                            |
+| `third_party/mathjax/` | Dependências de matemática offline.                               |
+| `build-package/`       | Compilação para distribuição; instaladores em `packages/`.        |
+| `build/`               | Compilação de desenvolvimento e testes; criada quando necessário. |
+| `build-core/`          | Compilação e testes do núcleo sem Qt; criada quando necessário.   |
 
 As três pastas `build*` acima contêm saídas geradas e são ignoradas pelo Git. Não use `dist/` nem pastas `build-windows-*` para novas compilações. Capturas de validação, quando necessárias, devem ficar em `build/screenshots/`.
 
@@ -228,6 +228,13 @@ ctest --test-dir build --output-on-failure
 Use Python >= 3.12. Para Qt instalado fora do sistema, acrescente `-DCMAKE_PREFIX_PATH=/caminho/Qt/6.x/gcc_64` ao comando de configuração.
 
 Qt 6.4 é suportado no Linux Mint. Na abertura da interface, o app verifica uma única vez se o componente de desfoque pode ser carregado no Qt instalado. Com Qt >= 6.5 e Qt Quick Effects disponível, habilita o desfoque e sua opção nas configurações; caso contrário, usa fundo sólido e oculta a opção. Um build Linux com Qt 6.4 também pode aproveitar o efeito ao executar com Qt mais recente. `qml6-module-qtquick-effects` é opcional e não bloqueia a instalação do `.deb` em distribuições que não oferecem esse pacote.
+
+Se já tiver tudo instalado, para recompilar, basta rodar:
+
+```sh
+cmake --build build --parallel
+./build/scalar
+```
 
 ### Núcleo sem Qt
 

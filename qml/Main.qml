@@ -12,12 +12,14 @@ ApplicationWindow {
     property string homeFolder: ""
     property bool wasMaximized: false
     property bool shutdownApproved: false
+    readonly property bool roundedFrame: windowFrame.cornerRadius > 0 && visibility === Window.Windowed
     function toggleFullScreen() {
         if(visibility===Window.FullScreen){if(wasMaximized)showMaximized();else showNormal()}
         else {wasMaximized=visibility===Window.Maximized;windowFrame.prepareFullScreen();showFullScreen()}
     }
     width: Theme.windowWidth; height: Theme.windowHeight
     minimumWidth: Theme.minimumWidth; minimumHeight: Theme.minimumHeight
+    flags: Qt.Window | (windowFrame.clientDecorated ? Qt.FramelessWindowHint : 0)
     visible: true
     title: "Scalar"
     NativeWindowFrame {
@@ -39,10 +41,17 @@ ApplicationWindow {
             id: menuLabel
             implicitHeight: windowFrame.integrated ? windowFrame.captionHeight : 32
             topPadding: 0; bottomPadding: 0
-            leftPadding: Theme.md; rightPadding: Theme.md
+            leftPadding: Theme.sm; rightPadding: Theme.sm
             font.pixelSize: Theme.body
             contentItem: Text { text: menuLabel.text.replace(/&/g,""); font: menuLabel.font; color: Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-            background: Rectangle { anchors.fill: parent; anchors.topMargin: Theme.xs/2; anchors.bottomMargin: Theme.xs/2; radius: Theme.radiusSmall; color: menuLabel.down ? Theme.pressed : menuLabel.highlighted || menuLabel.hovered ? Theme.hover : "transparent" }
+            background: Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: Math.min(parent.height,22)
+                radius: Theme.xs
+                color: menuLabel.down ? Theme.pressed : menuLabel.highlighted || menuLabel.hovered ? Theme.hover : "transparent"
+            }
         }
         palette.buttonText: Theme.text
         palette.windowText: Theme.text
@@ -52,8 +61,30 @@ ApplicationWindow {
         palette.highlight: Theme.hover
         palette.highlightedText: Theme.text
         background: Rectangle {
-            color: Theme.surface; border.color: Theme.border
-            ApplicationLogo { visible: windowFrame.integrated; width: 16; height: 16; x: 10; anchors.verticalCenter: parent.verticalCenter }
+            color: Theme.surface
+            border.color: Theme.border
+            border.width: window.roundedFrame ? 0 : 1
+            Rectangle {
+                visible: window.roundedFrame
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: Theme.border
+            }
+            ApplicationLogo { objectName: "captionLogo"; visible: windowFrame.integrated; width: 16; height: 16; x: 10; anchors.verticalCenter: parent.verticalCenter }
+            Item {
+                objectName: "captionDragArea"
+                visible: windowFrame.clientDecorated
+                x: applicationMenu.leftPadding + applicationMenu.contentWidth
+                width: Math.max(0, parent.width - x - windowFrame.captionButtonsWidth)
+                height: parent.height
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active) window.startSystemMove()
+                }
+                TapHandler { onDoubleTapped: windowFrame.toggleMaximize() }
+            }
             C.CaptionButtons { visible: windowFrame.integrated; anchors.right: parent.right; height: parent.height; frame: windowFrame; targetWindow: window }
         }
         C.TitleBarMenu {
@@ -70,6 +101,25 @@ ApplicationWindow {
             Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: "Paleta de comandos"; onTriggered: commandPalette.open() }
             Action { property string commandId: ""; objectName: "contributeAction"; text: "Contribuir com o projeto"; onTriggered: contribution.open() }
         }
+    }
+    Rectangle {
+        parent: window.contentItem.parent
+        anchors.fill: parent
+        // Keep the antialiased stroke inside the native window mask.
+        anchors.margins: 1
+        z: 1
+        visible: window.roundedFrame
+        radius: Math.max(0, windowFrame.cornerRadius - anchors.margins)
+        antialiasing: true
+        color: "transparent"
+        border.color: Theme.border
+    }
+    C.WindowResizeHandles {
+        parent: window.contentItem.parent
+        anchors.fill: parent
+        z: 1
+        visible: windowFrame.clientDecorated && window.visibility === Window.Windowed
+        targetWindow: window
     }
     color: Theme.background
     onClosing: close => {
@@ -106,7 +156,8 @@ ApplicationWindow {
         parent: Overlay.overlay
         anchors.fill: parent
         z: 10000
-        enabled: !App.leaving && !App.loading
+        // A drop target above a modal popup makes Qt Quick block wheel delivery.
+        enabled: !App.leaving && !App.loading && !commandPalette.visible
         property Item targetFolder: null
         function clearTarget() {
             if(targetFolder)targetFolder.importDropActive=false

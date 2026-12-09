@@ -67,6 +67,27 @@ QVariantMap Library::project(const QString& id) const {
     QSqlQuery q(db_);q.prepare("SELECT name,path,updated FROM projects WHERE id=? AND id NOT IN (SELECT id FROM trash)");q.addBindValue(id);
     if(!q.exec()||!q.next())return {};return {{"id",id},{"name",q.value(0)},{"originalPath",q.value(1)},{"updated",q.value(2)}};
 }
+bool Library::forgetMissingProject(const QString& id){
+    if(!db_.transaction())return false;
+    const auto entry=project(id);
+    if(entry.isEmpty() || QFileInfo::exists(entry.value("originalPath").toString())){
+        db_.rollback();
+        return false;
+    }
+
+    QSqlQuery q(db_);
+    for(const auto* sql:{"DELETE FROM project_folders WHERE project_id=?","DELETE FROM projects WHERE id=?"}){
+        q.prepare(sql);
+        q.addBindValue(id);
+        if(!q.exec()){
+            db_.rollback();
+            return false;
+        }
+    }
+    if(db_.commit())return true;
+    db_.rollback();
+    return false;
+}
 QVariantList Library::trash() const {
     QVariantList result;QSqlQuery q(db_);
     const auto entry=[](QSqlQuery& row){return QVariantMap{{"id",row.value(0)},{"name",row.value(1)},{"originalPath",row.value(2)},{"trashPath",row.value(3)},{"deletedAt",row.value(4)},{"thumbnail",QUrl::fromLocalFile(row.value(3).toString()+".png").toString()}};};

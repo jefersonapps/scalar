@@ -20,7 +20,7 @@ Animações: 100 ms para hover/press; 160 ms para abrir superfícies. Selected i
 
 ## Componentes
 
-No Windows, `NativeWindowFrame` integra os menus à área da barra de título e preserva os alvos nativos de arraste, redimensionamento, encaixe e controles da janela. `CaptionButtons` apresenta minimizar, maximizar/restaurar e fechar nessa mesma linha. Os menus usam `TitleBarMenu`, com superfície do tema, cantos arredondados, destaque azul e atalhos alinhados à direita. A faixa de título fica oculta em tela cheia; nas outras plataformas, a moldura padrão do sistema é preservada.
+No Windows, `NativeWindowFrame` integra os menus à área da barra de título e preserva os alvos nativos de arraste, redimensionamento, encaixe e controles da janela. No Linux, o Scalar desenha a mesma barra e solicita ao gerenciador de janelas as operações de arraste e redimensionamento. `CaptionButtons` apresenta minimizar, maximizar/restaurar e fechar nessa mesma linha. Os menus usam `TitleBarMenu`, com superfície do tema, cantos arredondados, destaque azul e atalhos alinhados à direita. A faixa de título fica oculta em tela cheia nas duas plataformas.
 
 Os menus Ver e Sobre ficam na barra superior; a barra de título conserva apenas o ícone do aplicativo. Sobre oferece o perfil do desenvolvedor e a Paleta de comandos (Ctrl+Shift+P por padrão). A paleta reúne comandos pesquisáveis, captura combinações pelo teclado, bloqueia conflitos e teclas reservadas, permite remover vínculos e restaurar os padrões. `CommandShortcuts` centraliza os vínculos, persiste as preferências e atualiza os atalhos e as dicas das ferramentas em tempo real. Gestos com modificadores e navegação são apresentados como fixos; campos de texto mantêm os comandos nativos de edição.
 

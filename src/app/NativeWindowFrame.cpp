@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QPalette>
 #include <QPlatformSurfaceEvent>
+#include <QRegion>
 #include <QTimer>
 #include <QQuickWindow>
 #ifdef Q_OS_WIN
@@ -25,7 +26,23 @@ bool NativeWindowFrame::integrated() const {
 #ifdef Q_OS_WIN
     return window_ && QGuiApplication::platformName()=="windows";
 #else
+    return clientDecorated();
+#endif
+}
+bool NativeWindowFrame::clientDecorated() const {
+#ifdef Q_OS_LINUX
+    return !window_.isNull();
+#else
     return false;
+#endif
+}
+int NativeWindowFrame::cornerRadius() const {
+#ifdef Q_OS_LINUX
+    // X11 clips the visible window to its mask. Wayland only masks input.
+    const auto platform=QGuiApplication::platformName();
+    return platform=="xcb" || platform=="offscreen" ? 8 : 0;
+#else
+    return 0;
 #endif
 }
 void NativeWindowFrame::setWindow(QWindow* window){
@@ -107,10 +124,34 @@ void NativeWindowFrame::refresh(){
     updateNativeColors();
     // Keep QWindow's title for taskbar previews and Alt+Tab. The integrated
     // client caption already controls which content is visible in the title bar.
+#elif defined(Q_OS_LINUX)
+    const int radius=cornerRadius();
+    if(!window_ || radius==0)return;
+
+    QRegion mask;
+    if(window_->windowState()==Qt::WindowNoState){
+        const int width=window_->width(),height=window_->height();
+        const int diameter=2*radius;
+        if(width>=diameter && height>=diameter){
+            mask=QRegion(radius,0,width-diameter,height)
+                | QRegion(0,radius,width,height-diameter);
+            const QRegion corner(0,0,diameter,diameter,QRegion::Ellipse);
+            mask|=corner;
+            mask|=corner.translated(width-diameter,0);
+            mask|=corner.translated(0,height-diameter);
+            mask|=corner.translated(width-diameter,height-diameter);
+        }
+    }
+    window_->setMask(mask);
 #endif
 }
 bool NativeWindowFrame::eventFilter(QObject* object,QEvent* event){
-    if(object==window_ && event->type()==QEvent::Resize)if(auto* quick=qobject_cast<QQuickWindow*>(window_.data()))quick->update();
+    if(object==window_ && event->type()==QEvent::Resize){
+        if(auto* quick=qobject_cast<QQuickWindow*>(window_.data()))quick->update();
+#ifdef Q_OS_LINUX
+        scheduleRefresh();
+#endif
+    }
     if(object==window_ && (event->type()==QEvent::WinIdChange || event->type()==QEvent::Show || (event->type()==QEvent::PlatformSurface && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType()==QPlatformSurfaceEvent::SurfaceCreated)))scheduleRefresh();
     return QObject::eventFilter(object,event);
 }

@@ -29,8 +29,24 @@ C.ModernDialog {
             objectName: "commandList"
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true; spacing: Theme.xs
+            flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds; boundsMovement: Flickable.StopAtBounds
             model: root.filtered
+            FontMetrics { id: scrollMetrics; font.pixelSize: Theme.body }
+            WheelHandler {
+                id: listWheel
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                        : event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * scrollMetrics.height
+                    if (delta === 0) return
+                    list.cancelFlick()
+                    const end = list.originY + Math.max(0, list.contentHeight - list.height)
+                    list.contentY = Math.max(list.originY, Math.min(end, list.contentY - delta))
+                    event.accepted = true
+                }
+            }
             delegate: Rectangle {
                 required property var modelData
                 width: list.width; height: 66; radius: Theme.radiusSmall
@@ -52,7 +68,10 @@ C.ModernDialog {
                     }
                 }
             }
-            ScrollBar.vertical: C.OverlayScrollBar { x: list.width-width; y: 0; height: list.height }
+            ScrollBar.vertical: C.OverlayScrollBar {
+                x: list.width-width; y: 0; height: list.height
+                active: list.movingVertically || listWheel.active || hovered || pressed
+            }
             Text { anchors.centerIn: parent; visible: list.count===0; text: "Nenhum comando encontrado."; color: Theme.secondary; font.pixelSize: Theme.body }
         }
         Text { Layout.fillWidth: true; text: "Gestos e teclas de navegação são fixos. Campos de texto mantêm os atalhos nativos de edição."; color: Theme.secondary; wrapMode: Text.WordWrap; font.pixelSize: Theme.caption }

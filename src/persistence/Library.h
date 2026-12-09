@@ -21,6 +21,7 @@ public:
     bool saveBackgroundPreset(const QString& name,const QVariantMap& values);
     QVariantList trash() const;
     QVariantMap project(const QString& id) const;
+    bool forgetMissingProject(const QString& id);
     bool recordTrash(const QVariantMap& entry);
     bool forgetTrash(const QString& id,bool permanent);
 private:

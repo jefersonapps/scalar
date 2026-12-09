@@ -6,13 +6,15 @@
 #include <QWindow>
 #include <QColor>
 namespace scalar {
-// Extend the client area into the Windows caption while retaining the system
-// frame, caption hit targets, Snap Layouts and native move/resize behavior.
+// Integrate the title bar with the native frame on Windows and use a
+// client-side frame on Linux.
 class NativeWindowFrame : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
     Q_PROPERTY(QWindow* window READ window WRITE setWindow NOTIFY changed)
     Q_PROPERTY(QQuickItem* titleBar READ titleBar WRITE setTitleBar NOTIFY changed)
     Q_PROPERTY(bool integrated READ integrated NOTIFY changed)
+    Q_PROPERTY(bool clientDecorated READ clientDecorated NOTIFY changed)
+    Q_PROPERTY(int cornerRadius READ cornerRadius CONSTANT)
     Q_PROPERTY(int captionHeight READ captionHeight NOTIFY changed)
     Q_PROPERTY(int captionButtonsWidth READ captionButtonsWidth NOTIFY changed)
     Q_PROPERTY(int hoveredButton READ hoveredButton NOTIFY hoverChanged)
@@ -28,6 +30,8 @@ public:
     void setWindow(QWindow* window);
     void setTitleBar(QQuickItem* item);
     bool integrated() const;
+    bool clientDecorated() const;
+    int cornerRadius() const;
     int captionHeight() const { return captionHeight_; }
     int captionButtonsWidth() const { return captionButtonsWidth_; }
     int hoveredButton() const { return hoveredButton_; }

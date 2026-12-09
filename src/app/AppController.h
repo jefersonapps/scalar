@@ -145,7 +145,8 @@ public:
     bool busy() const { return documentBusy()||savePending_; }
     QString status() const { return status_; }
     QVariantList trashedProjects() const {return library_->trash();}
-    Q_INVOKABLE void trashProject(const QString& id);
+    Q_INVOKABLE bool projectFileMissing(const QString& id) const;
+    Q_INVOKABLE void trashProject(const QString& id,bool referenceOnly=false);
     Q_INVOKABLE void duplicateProject(const QString& id);
     Q_INVOKABLE void exportLibraryProject(const QString& id,const QUrl& url,bool pdf);
     Q_INVOKABLE void restoreProject(const QString& id);

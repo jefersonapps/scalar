@@ -75,6 +75,8 @@ Item {
         fullScreen: "M3 9 V3 H9 M3 3 L9 9 M15 3 H21 V9 M21 3 L15 9 M21 15 V21 H15 M21 21 L15 15 M9 21 H3 V15 M3 21 L9 15",
         restoreScreen: "M3 3 L9 9 M3 9 H9 V3 M21 3 L15 9 M15 3 V9 H21 M21 21 L15 15 M21 15 H15 V21 M3 21 L9 15 M9 21 V15 H3",
         close: "M5 5 L19 19 M19 5 L5 19",
+        windowMaximize: "M4 4 H20 V20 H4 Z",
+        windowRestore: "M4 8 H16 V20 H4 Z M8 8 V4 H20 V16 H16",
         check: "M4 12 L9 17 L20 6",
         arrow: "M4 12 L20 12 M14 6 L20 12 L14 18",
         page: "M6 3 H14 L20 9 V19 Q20 21 18 21 H6 Q4 21 4 19 V5 Q4 3 6 3 Z M14 3 V7 Q14 9 16 9 H20 M8 13 H16 M8 17 H14",
