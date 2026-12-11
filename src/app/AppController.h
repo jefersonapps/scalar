@@ -144,6 +144,7 @@ public:
     bool documentBusy() const { return leaving()||loading_||pageImagesPending_||imageImportPending_||textPending_||trashPending_||pdfPending_||renamePending_||duplicatePending_||fillPending_; }
     bool busy() const { return documentBusy()||savePending_; }
     QString status() const { return status_; }
+    void reportClipboardStatus(const QString& message) { status_=message;emit changed(); }
     QVariantList trashedProjects() const {return library_->trash();}
     Q_INVOKABLE bool projectFileMissing(const QString& id) const;
     Q_INVOKABLE void trashProject(const QString& id,bool referenceOnly=false);

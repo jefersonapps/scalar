@@ -3,13 +3,20 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components" as C
 import "../theme"
-C.GlassPopover {
+Item {
     id: root
     objectName: "backgroundOptions"
-    closePolicy: colorDialogOpen ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     readonly property bool colorDialogOpen: customColor.visible
+    property bool expanded: false
+    readonly property bool opened: expanded
+    readonly property bool popupOpen: colorDialogOpen
+    readonly property var popupMenus: []
+    signal openRequested()
+    signal closeRequested()
+    function open() { initialize();openRequested() }
+    function close() { closeRequested() }
     property string colorTarget: "color"
-    C.CustomColorDialog { id: customColor; onChosen: value => root.change(root.colorTarget,value.toString()); onPreviewed: value => root.change(root.colorTarget,value.toString()) }
+    C.CustomColorDialog { id: customColor; objectName: "backgroundColorDialog"; parent: root.Overlay.overlay; onChosen: value => root.change(root.colorTarget,value.toString()); onPreviewed: value => root.change(root.colorTarget,value.toString()) }
     property var draft: ({})
     signal pageSizeChanged()
     function applyPageSize(landscape) {
@@ -27,18 +34,17 @@ C.GlassPopover {
         draft = Object.assign({},draft,{gridType:preset.gridType,spacingX:preset.spacingX,spacingY:preset.spacingY})
         applyLive()
     }
-    onOpened: {
+    function initialize() {
         draft=Object.assign({},App.background)
         const w=Math.min(App.pageWidth,App.pageHeight),h=Math.max(App.pageWidth,App.pageHeight)
         pagePreset.currentIndex=App.pageInfinite ? 3 : Math.abs(w-210)<0.01 && Math.abs(h-297)<0.01 ? 0 : Math.abs(w-215.9)<0.01 && Math.abs(h-279.4)<0.01 ? 1 : 2
         pageWidth.text=App.pageWidth.toFixed(2);pageHeight.text=App.pageHeight.toFixed(2)
     }
-    contentItem: ScrollView {
+    ScrollView {
+        anchors.fill: parent
         id: backgroundScroll
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        implicitWidth: Theme.propertiesWidth
-        implicitHeight: Math.min(form.implicitHeight,root.parent.height-root.y-root.topPadding-root.bottomPadding-Theme.lg)
         clip: true
         ColumnLayout {
         id: form
@@ -121,5 +127,10 @@ C.GlassPopover {
         }
         Text { Layout.fillWidth: true; text: "Alterações aplicadas em tempo real"; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap }
     }
+    }
+    Connections {
+        target: App
+        function onPageChanged() { if(root.visible)root.initialize() }
+        function onChanged() { if(root.visible && JSON.stringify(root.draft)!==JSON.stringify(App.background))root.draft=Object.assign({},App.background) }
     }
 }

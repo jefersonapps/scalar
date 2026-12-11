@@ -9,6 +9,10 @@ import "../theme"
 FocusScope {
     id: root
     property bool suspended: false
+    property bool resizing: false
+    function presentResizePreview() {
+        if(resizing && resizeSource.status===Image.Ready && resizeBlur.status===Image.Ready)web.presentResizePreview()
+    }
     readonly property bool browserFocused: activeFocus || web.browserFocused
     property alias browser: web
     readonly property real cornerRadius: Math.max(0,Math.min(Theme.radiusFloating,width/2,height/2))
@@ -56,8 +60,36 @@ FocusScope {
             SystemBrowser {
                 id: web; objectName: "systemBrowser"; anchors.fill: parent
                 suspended: root.suspended || failure.visible
+                resizing: root.resizing
                 onChanged: if(!address.activeFocus)address.text=url.toString()
                 onFocusAddressRequested: { address.forceActiveFocus();address.selectAll() }
+            }
+            Image {
+                id: resizeSource
+                objectName: "browserResizeSource"
+                anchors.fill: parent
+                source: root.resizing ? web.resizeSource : ""
+                visible: root.resizing && status===Image.Ready && resizeBlur.opacity<1
+                fillMode: Image.Stretch
+                smooth: true
+                cache: false
+                asynchronous: false
+                onStatusChanged: root.presentResizePreview()
+            }
+            Image {
+                id: resizeBlur
+                objectName: "browserResizePreview"
+                anchors.fill: parent
+                source: root.resizing ? web.resizePreview : ""
+                visible: root.resizing && status===Image.Ready
+                fillMode: Image.Stretch
+                smooth: true
+                cache: false
+                asynchronous: false
+                opacity: web.resizePreviewPresented ? 1 : 0
+                onStatusChanged: root.presentResizePreview()
+                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Rectangle { anchors.fill: parent; color: Theme.surface; opacity: .12 }
             }
             BusyIndicator { anchors.centerIn: parent; running: web.loading && !web.ready; visible: running }
             ColumnLayout {

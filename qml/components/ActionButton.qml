@@ -4,6 +4,7 @@ import "../theme"
 AbstractButton {
     id: root
     property bool primary: false
+    property bool neutralChecked: false
     property real cornerRadius: Theme.radiusMedium
     property string iconName: ""
     property real iconSize: Theme.icon
@@ -18,9 +19,9 @@ AbstractButton {
     background: Rectangle {
         id: buttonBackground
         radius: root.cornerRadius
-        color: root.primary ? Theme.accent : root.checked ? Theme.accentSoft : Theme.surface
+        color: root.primary ? Theme.accent : root.checked ? (root.neutralChecked ? Theme.selectionSurface : Theme.accentSoft) : Theme.surface
         border.width: root.primary ? 0 : 1
-        border.color: Theme.border
+        border.color: root.checked && root.neutralChecked ? Theme.selectionBorder : Theme.border
         opacity: root.enabled ? 1 : 0.4
         Behavior on color { ColorAnimation { duration: Theme.normal } }
         Rectangle {

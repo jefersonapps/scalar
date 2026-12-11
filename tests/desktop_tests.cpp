@@ -2,6 +2,7 @@
 #include "app/Branding.h"
 #include "app/NativeWindowFrame.h"
 #include "persistence/Thumbnail.h"
+#include "rendering/EraseMask.h"
 #include <QQuickImageProvider>
 #include "browser/SystemBrowser.h"
 #include <QQmlApplicationEngine>
@@ -19,6 +20,7 @@
 #include <QQuickStyle>
 #include <QImage>
 #include <QImageReader>
+#include <QFutureWatcher>
 #include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QDir>
@@ -61,6 +63,7 @@
 #include "app/AppController.h"
 #include "canvas/CanvasItem.h"
 #include "clipboard/ImageImporter.h"
+#include "clipboard/SelectionClipboard.h"
 #include "tools/RegionFill.h"
 #include "rendering/TextRenderer.h"
 #include "rendering/PageRenderer.h"
@@ -169,22 +172,91 @@ private slots:
         QMouseEvent release(QEvent::MouseButtonRelease,point,point,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);canvas.mouseReleaseEvent(&release);blocked.unblock();
         QTRY_VERIFY_WITH_TIMEOUT(!controller.dirty(),5000);QCOMPARE(controller.page()->strokes.size(),std::size_t(2));QVERIFY(controller.shutdown());
     }
+    void browserResizePreviewIsSmallBlurredAndDiscarded(){
+        class PreviewBrowser final:public SystemBrowser {
+        public:
+            using SystemBrowser::SystemBrowser;
+            QImage sample;
+            mutable int captures=0;
+        protected:
+            QImage captureResizeImage() const override {++captures;return sample;}
+        };
+        PreviewBrowser browser;
+        browser.sample=QImage(1280,640,QImage::Format_RGB32);browser.sample.fill(Qt::black);
+        {QPainter painter(&browser.sample);painter.fillRect(640,0,640,640,Qt::white);}
+        QVERIFY(browser.resizePreview().isEmpty());browser.setResizing(true);QCOMPARE(browser.captures,1);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.resizePreview().isEmpty(),5000);
+        const auto decode=[](const QUrl& url){const auto encoded=url.toEncoded();return QImage::fromData(QByteArray::fromBase64(QByteArray::fromPercentEncoding(encoded.mid(encoded.indexOf(',')+1))));};
+        QCOMPARE(browser.resizePreview().scheme(),QString("data"));
+        QVERIFY(!browser.resizeSource().isEmpty());browser.presentResizePreview();QVERIFY(browser.resizePreviewPresented());
+        const auto image=decode(browser.resizePreview());QVERIFY(!image.isNull());QCOMPARE(image.size(),QSize(160,80));
+        const auto edge=image.pixelColor(80,40);QVERIFY(edge.red()>0 && edge.red()<255);QCOMPARE(edge.red(),edge.green());QCOMPARE(edge.green(),edge.blue());
+        QCOMPARE(image.pixelColor(0,40),QColor(Qt::black));QCOMPARE(image.pixelColor(159,40),QColor(Qt::white));
+        const auto cached=browser.resizePreview();
+        for(int i=0;i<40;++i){browser.setWidth(320+i*12);browser.setHeight(500+i);browser.setResizing(true);}
+        QCOMPARE(browser.captures,1);QCOMPARE(browser.resizePreview(),cached);
+        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        browser.setResizing(true);browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());QVERIFY(browser.resizePreview().isEmpty());
+        browser.sample.fill(Qt::red);browser.setResizing(true);QCOMPARE(browser.captures,3);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.resizePreview().isEmpty(),5000);QCOMPARE(decode(browser.resizePreview()).pixelColor(80,40),QColor(Qt::red));
+        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        QQuickWindow surface;surface.resize(320,240);surface.show();QVERIFY(QTest::qWaitForWindowExposed(&surface));
+        PreviewBrowser attached(surface.contentItem());attached.sample=browser.sample;attached.setResizing(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!attached.resizePreview().isEmpty(),5000);QVERIFY(!attached.resizePreviewPresented());
+        QSignalSpy frames(&surface,&QQuickWindow::frameSwapped);attached.presentResizePreview();
+        QTRY_VERIFY_WITH_TIMEOUT(attached.resizePreviewPresented(),5000);QVERIFY(frames.count()>=2);
+        attached.setResizing(false);QVERIFY(attached.resizePreview().isEmpty());QVERIFY(attached.resizeSource().isEmpty());
+        attached.setResizing(true);QTRY_VERIFY_WITH_TIMEOUT(!attached.resizePreview().isEmpty(),5000);
+        attached.presentResizePreview();attached.setResizing(false);QTest::qWait(60);
+        QVERIFY(!attached.resizePreviewPresented());QVERIFY(attached.resizePreview().isEmpty());QVERIFY(attached.resizeSource().isEmpty());
+        auto closing=std::make_unique<PreviewBrowser>();closing->sample=browser.sample;closing->setResizing(true);closing.reset();QCoreApplication::processEvents();
+    }
     void browserPanelResizesAndDoesNotStealBoardShortcuts(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);
         engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
-        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1600,900);QVERIFY(QTest::qWaitForWindowExposed(window));
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);const auto initialWidth=canvas->width();
         auto* toggle=findVisualItem(window->contentItem(),"openBrowserButton");QVERIFY(toggle);QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
         auto* loader=findVisualItem(window->contentItem(),"browserPanelLoader");QVERIFY(loader);QTRY_VERIFY(loader->isVisible());
         auto* browser=window->findChild<SystemBrowser*>("systemBrowser");QVERIFY(browser);
-        browser->navigate("http://127.0.0.1:1"); // No external browsing in UI tests.
+        BrowserTestServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
+        server.handle=[](QTcpSocket* socket,const QByteArray&){BrowserTestServer::reply(socket,"<!doctype html><title>Resize test</title><p>Local browser content</p>");};
+        browser->navigate(server.url("/resize"));
+        auto* panel=loader->property("item").value<QQuickItem*>();QVERIFY(panel);
+        const auto resizeSuspended=[&]{return panel->property("suspended").toBool() || panel->property("resizing").toBool();};
+        QTRY_VERIFY(!resizeSuspended());
         QTRY_VERIFY(canvas->width()<initialWidth-300);QCOMPARE(qRound(canvas->width()+loader->width()+6),qRound(initialWidth));
         QTRY_COMPARE(qRound(loader->width()),qRound(std::clamp(initialWidth/3.,300.,std::max(300.,initialWidth-320.))));
         auto* divider=findVisualItem(window->contentItem(),"browserDivider");QVERIFY(divider);const auto previous=loader->width();
         const auto start=divider->mapToScene({3,divider->height()/2}).toPoint();
-        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(window,start-QPoint(70,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start-QPoint(70,0));
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());QTest::mouseMove(window,start-QPoint(70,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start-QPoint(70,0));QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());
         QTRY_VERIFY(loader->width()>previous+40);QCOMPARE(qRound(canvas->width()+loader->width()+6),qRound(initialWidth));
+        auto* handle=findVisualItem(window->contentItem(),"sidePanelResizeHandle");QVERIFY(handle);QVERIFY(handle->property("preventStealing").toBool());
+        QPointingDevice pen("Browser resize stylus",983,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+        const auto send=[&](QEvent::Type type,QPointF position,double pressure){
+            QTabletEvent event(type,&pen,position,window->mapToGlobal(position.toPoint()),pressure,0,0,0,0,0,Qt::NoModifier,type==QEvent::TabletMove?Qt::NoButton:Qt::LeftButton,type==QEvent::TabletRelease?Qt::NoButton:Qt::LeftButton);
+            event.setAccepted(false);QCoreApplication::sendEvent(window,&event);
+            if(!event.isAccepted()){
+                const auto mouseType=type==QEvent::TabletPress?QEvent::MouseButtonPress:type==QEvent::TabletRelease?QEvent::MouseButtonRelease:QEvent::MouseMove;
+                QMouseEvent mouse(mouseType,position,position,window->mapToGlobal(position.toPoint()),event.button(),event.buttons(),event.modifiers(),Qt::MouseEventSynthesizedByQt);QCoreApplication::sendEvent(window,&mouse);
+            }
+            QCoreApplication::processEvents();
+        };
+        const auto pageUrl=browser->url();const auto inkCount=controller.page()->strokes.size();
+        for(double pressure:{0.,.5}){
+            const auto position=handle->mapToScene({2,handle->height()/2});const auto widthBefore=loader->width();
+            send(QEvent::TabletPress,position,pressure);QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());
+            for(int offset:{20,80,140,180,120,60,0,-40,-100,-60,0}){
+                send(QEvent::TabletMove,position+QPointF(offset,0),.5);
+                QVERIFY(resizeSuspended());QVERIFY(browser->resizing());QVERIFY(handle->property("pressed").toBool());QTRY_COMPARE(qRound(loader->width()),qRound(widthBefore-offset));
+            }
+            send(QEvent::TabletRelease,position,0);QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());QCOMPARE(browser->url(),pageUrl);QCOMPARE(controller.page()->strokes.size(),inkCount);QVERIFY(!canvas->drawing());
+        }
+        const auto cancelPoint=handle->mapToScene({2,handle->height()/2}).toPoint();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,cancelPoint);QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());handle->ungrabMouse();QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,cancelPoint);
         auto* address=findVisualItem(window->contentItem(),"browserAddressField");QVERIFY(address);address->forceActiveFocus();canvas->setTool("select");
         QTest::keyClick(window,Qt::Key_P);QTest::keyClick(window,Qt::Key_E);QCOMPARE(canvas->tool(),QString("select"));
         auto* close=findVisualItem(window->contentItem(),"closeBrowserButton");QVERIFY(close);QVERIFY(QMetaObject::invokeMethod(close,"clicked"));QTRY_COMPARE(canvas->width(),initialWidth);
@@ -202,16 +274,10 @@ private slots:
         auto* browserPanel=loader->property("item").value<QQuickItem*>();QVERIFY(browserPanel);
         const auto suspended=[&]{return browserPanel->property("suspended").toBool();};
         QTRY_VERIFY(!suspended());
-        for(const auto* name:{"penOptions","eraserOptions","shapeOptions","geometryOptions"}){
-            auto* popup=window->findChild<QObject*>(name);QVERIFY(popup);QVERIFY(QMetaObject::invokeMethod(popup,"open"));
-            QTRY_VERIFY(popup->property("opened").toBool());QVERIFY2(!suspended(),name);
-            QVERIFY(QMetaObject::invokeMethod(popup,"close"));QTRY_VERIFY(!popup->property("visible").toBool());
+        for(const auto* name:{"fileMenuButton"}){
+            auto* button=findVisualItem(window->contentItem(),name);QVERIFY(button);QVERIFY(QMetaObject::invokeMethod(button,"clicked"));QCoreApplication::processEvents();QVERIFY(!suspended());
+            auto* close=findVisualItem(window->contentItem(),"closeContextOptions");QVERIFY(close);QVERIFY(QMetaObject::invokeMethod(close,"clicked"));
         }
-        auto* popup=window->findChild<QObject*>("penOptions");QVERIFY(popup);QVERIFY(QMetaObject::invokeMethod(popup,"open"));QTRY_VERIFY(popup->property("opened").toBool());
-        // Moving an open panel across the divider must update the native view.
-        popup->setProperty("x",loader->x()+20);QTRY_VERIFY(suspended());
-        popup->setProperty("x",20);QTRY_VERIFY(!suspended());
-        QVERIFY(QMetaObject::invokeMethod(popup,"close"));QTRY_VERIFY(!popup->property("visible").toBool());
         auto* pages=window->findChild<QObject*>("pagesPanel");QVERIFY(pages);QVERIFY(QMetaObject::invokeMethod(pages,"open"));
         QTRY_VERIFY(pages->property("opened").toBool());QTRY_VERIFY(suspended());
         QVERIFY(QMetaObject::invokeMethod(pages,"close"));QTRY_VERIFY(!pages->property("visible").toBool());QTRY_VERIFY(!suspended());
@@ -1105,7 +1171,7 @@ private slots:
         controller.undo();point=canvas.screenPoint({target.x,target.y});send(QEvent::MouseButtonPress,center());send(QEvent::MouseMove,point+QPointF(4,3));QVERIFY(QLineF(center(),point+QPointF(4,3)).length()<1e-7);send(QEvent::MouseButtonRelease,center());
         QCOMPARE(controller.page()->strokes.size(),std::size_t(1));QVERIFY(controller.shutdown());
     }
-    void toolbarCustomColorOpensBeforeLegacyPanel(){
+    void toolbarCustomColorWorksWithoutOptionsPanel(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
@@ -1132,11 +1198,11 @@ private slots:
         auto* bar=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(bar);QVERIFY(bar->mapToScene({0,0}).y()<canvas->mapToScene({0,0}).y());
         const auto click=[&](const QString& name){auto* button=findVisualItem(bar,name);if(!button)return false;QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene({button->width()/2,button->height()/2}).toPoint());return true;};
         canvas->setTool("pen");QCoreApplication::processEvents();QCOMPARE(canvas->penWidth(),.4);QVERIFY(findVisualItem(bar,"thicknessPreset_1")->property("selected").toBool());QVERIFY(click("thicknessPreset_0"));QCOMPARE(canvas->penWidth(),.1);QVERIFY(click("thicknessPreset_1"));QCOMPARE(canvas->penWidth(),.4);QVERIFY(click("thicknessPreset_4"));QCOMPARE(canvas->penWidth(),3.);
-        auto* color=findVisualItem(bar,"toolbarInkColor_2");QVERIFY(color);const auto swatch=color->property("swatch").value<QColor>();QVERIFY(click("toolbarInkColor_2"));QCOMPARE(canvas->penColor(),swatch);
+        auto* color=findVisualItem(bar,"toolbarInkColor_2");QVERIFY(color);const auto swatch=color->property("swatch").value<QColor>();QVERIFY(QMetaObject::invokeMethod(color,"clicked"));QCOMPARE(canvas->penColor(),swatch);
         canvas->setTool("marker");QCoreApplication::processEvents();QVERIFY(click("thicknessPreset_2"));QCOMPARE(canvas->markerWidth(),10.5);QCOMPARE(canvas->penWidth(),3.);
         canvas->setTool("eraser");QCoreApplication::processEvents();QVERIFY(findVisualItem(bar,"toolbarEraserRadius")->isVisible());QVERIFY(!findVisualItem(bar,"toolbarThicknessPresets")->isVisible());
         for(const auto& tool:{"ruler","compass","rectangle","select","hand","text","pen"}){canvas->setTool(tool);QCoreApplication::processEvents();}
-        QTest::qWait(80);QVERIFY(window->grabWindow().save("/tmp/scalar-contextual-toolbar.png"));
+        QTest::qWait(80);QDir().mkpath("build/screenshots");QVERIFY(window->grabWindow().save("build/screenshots/contextual-toolbar.png"));
         window->resize(520,720);QCoreApplication::processEvents();QVERIFY(bar->width()<=window->width());
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
@@ -1802,9 +1868,10 @@ private slots:
         controller.newDefault();QTRY_VERIFY(!controller.busy());auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
         ShapeObject triangle;triangle.id=newId();triangle.kind=ShapeKind::Triangle;triangle.vertices={{70,100},{140,100},{105,160}};triangle.style.pattern=LinePattern::Dashed;controller.addShape(triangle);
         canvas->setTool("select");QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({105,120})).toPoint());QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectedPattern(),1);
+        auto* selectionBar=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(selectionBar);QVERIFY(QMetaObject::invokeMethod(findVisualItem(selectionBar,"selectionMoreOptionsButton"),"clicked"));QCoreApplication::processEvents();
         for(int pattern:{0,2,1}){
-            auto* button=findVisualItem(window->contentItem(),"selectedPattern_"+QString::number(pattern));QVERIFY(button);QVERIFY(button->isVisible());
-            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene({button->width()/2,button->height()/2}).toPoint());
+            auto* style=findVisualItem(window->contentItem(),"selectedLineStyle");QVERIFY(style);QVERIFY(style->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(style,"activated",Q_ARG(int,pattern)));
             QCOMPARE(canvas->selectedPattern(),pattern);QCOMPARE(int(controller.page()->shapes[0].style.pattern),pattern);
         }
         controller.undo();QCOMPARE(canvas->selectedPattern(),2);controller.redo();QCOMPARE(canvas->selectedPattern(),1);canvas->setSelectedPattern(99);QCOMPARE(canvas->selectedPattern(),1);
@@ -1816,11 +1883,12 @@ private slots:
         }
         canvas->setSelectedPattern(2);auto* dotField=findVisualItem(window->contentItem(),"selecteddotSpacingField");QVERIFY(dotField);QVERIFY(dotField->isVisible());QVERIFY(!dashField->isVisible());dotField->setProperty("text","0.65");QVERIFY(QMetaObject::invokeMethod(dotField,"editingFinished"));QCOMPARE(canvas->selectedDotSpacing(),.65);
         canvas->setSelectedPattern(1);
-        auto* inscribed=findVisualItem(window->contentItem(),"constructIncircleButton");QVERIFY(inscribed);QVERIFY(QMetaObject::invokeMethod(inscribed,"clicked"));
+        QCoreApplication::processEvents();
+        auto* inscribed=findVisualItem(window->contentItem(),"construct_incircle");QVERIFY(inscribed);QVERIFY(QMetaObject::invokeMethod(inscribed,"clicked"));
         QCOMPARE(controller.page()->shapes.size(),std::size_t(2));const auto circle=controller.page()->shapes.back();QCOMPARE(circle.kind,ShapeKind::Circle);
         for(int i=0;i<3;++i)QVERIFY(std::abs(distanceToSegment(circle.center,triangle.vertices[i],triangle.vertices[(i+1)%3])-circle.radiusX)<1e-8);
         controller.undo();QCOMPARE(controller.page()->shapes.size(),std::size_t(1));controller.redo();QCOMPARE(controller.page()->shapes.size(),std::size_t(2));
-        controller.setTheme("Dark");window->resize(760,600);QTest::qWait(100);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({105,120})).toPoint());QTest::qWait(50);auto* panel=findVisualItem(window->contentItem(),"objectPropertiesPanel");QVERIFY(panel);QVERIFY(panel->isVisible());QVERIFY(panel->height()+panel->y()<=canvas->parentItem()->height()-89);
+        controller.setTheme("Dark");window->resize(760,600);QTest::qWait(100);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({105,120})).toPoint());QTest::qWait(50);auto* panel=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(panel);QVERIFY(panel->isVisible());QVERIFY(panel->mapToScene({0,panel->height()}).y()<=canvas->mapToScene({0,0}).y());
         auto* duplicate=findVisualItem(window->contentItem(),"duplicateSelectionButton");QVERIFY(duplicate);QVERIFY(duplicate->mapToScene({0,duplicate->height()}).y()<=window->height());
         QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/object-properties-organized.png"));QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
@@ -2128,29 +2196,74 @@ private slots:
         const auto saved=ProjectStore::load(filename);QVERIFY(saved);QVERIFY(saved.project.pages[0].shapes[0].erasedRegions.empty());QVERIFY(saved.project.pages[0].shapes[0].eraseMask);QVERIFY(!hitTest(saved.project.pages[0].shapes[0],{50,50},0));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
-    void toolOptionsFadeTracksOverflowAndTheme(){
+    void contextualControlsStayInOneRowAndShareInkPalette(){
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
+        ShapeObject shape;shape.id=newId();shape.kind=ShapeKind::Rectangle;shape.vertices={{80,120},{120,120},{120,160},{80,160}};controller.addShape(shape);
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
-        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));window->resize(1000,800);
-        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->setTool("pen");
-        auto* scroll=findVisualItem(window->contentItem(),"toolOptionsScroll");auto* left=findVisualItem(window->contentItem(),"toolOptionsLeftFade");auto* right=findVisualItem(window->contentItem(),"toolOptionsRightFade");QVERIFY(scroll);QVERIFY(left);QVERIFY(right);
-        QTRY_VERIFY(scroll->property("contentWidth").toReal()>scroll->width());QTRY_VERIFY(right->isVisible());QVERIFY(!left->isVisible());
-        // Wheel input reaches the scroller even when the pointer is over a fade.
-        const auto position=right->mapToScene({right->width()/2,right->height()/2});
-        QWheelEvent wheel(position,window->mapToGlobal(position.toPoint()),{},QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QCoreApplication::sendEvent(window,&wheel);
-        QTRY_VERIFY(scroll->property("contentX").toReal()>0);QTRY_VERIFY(left->isVisible());QVERIFY(right->isVisible());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        auto* selection=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(selection);
+        auto* strip=findVisualItem(window->contentItem(),"editorContextStrip");QVERIFY(strip);
+        auto* tool=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(tool);
+        auto* palette=window->findChild<QObject*>("penOptions");QVERIFY(palette);
         QDir().mkpath("build/screenshots");
-        for(const auto& theme:QStringList{"Light","Dark"}){
-            controller.setTheme(theme);QTest::qWait(180);
-            const auto image=window->grabWindow();QVERIFY(!image.isNull());QVERIFY(image.save("build/screenshots/spacing-fade-"+theme.toLower()+".png"));
-            // The opaque outer edge merges into the workspace in either theme.
-            const auto edge=right->mapToScene({right->width()-1,right->height()/2});const auto outside=right->mapToScene({right->width()+2,right->height()/2});const auto ratio=window->devicePixelRatio();
-            const auto a=image.pixelColor((edge*ratio).toPoint()),b=image.pixelColor((outside*ratio).toPoint());QVERIFY(std::abs(a.red()-b.red())<12);QVERIFY(std::abs(a.green()-b.green())<12);QVERIFY(std::abs(a.blue()-b.blue())<12);
+        auto* dock=findVisualItem(window->contentItem(),"editorDetailsDock");QVERIFY(dock);
+        auto* divider=findVisualItem(window->contentItem(),"browserDivider");QVERIFY(divider);
+        for(const auto& theme:QStringList{"Light","Dark"})for(int width:{1920,1280,760,520}){
+            controller.setTheme(theme);window->resize(width,800);canvas->setTool("select");canvas->clearSelection();canvas->setRulerVisible(false);canvas->setCompassVisible(false);canvas->setProtractorVisible(false);QTest::qWait(60);
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({100,120})).toPoint());QTRY_COMPARE(canvas->selectedCount(),1);QTRY_VERIFY(selection->isVisible());
+            QVERIFY(!findVisualItem(window->contentItem(),"selectionSectionSelector"));
+            QVERIFY(findVisualItem(selection,"selectionBorderPalette")->isVisible());QVERIFY(findVisualItem(selection,"selectedLineStyle")->isVisible());
+            const auto center=canvas->viewportCenter();
+            QVERIFY(QMetaObject::invokeMethod(findVisualItem(selection,"selectionMoreOptionsButton"),"clicked"));QTRY_VERIFY(dock->isVisible());
+            QCOMPARE(canvas->width()+dock->width()+divider->width(),window->width());
+            QCOMPARE(dock->mapToScene({0,0}).x(),canvas->mapToScene({canvas->width(),0}).x()+6);
+            QCOMPARE(dock->mapToScene({0,0}).y(),canvas->mapToScene({0,0}).y());QVERIFY(canvas->isEnabled());QCOMPARE(canvas->viewportCenter(),center);
+            auto* more=findVisualItem(selection,"selectionMoreOptionsButton");QVERIFY(more);QVERIFY(more->property("neutralChecked").toBool());
+            auto* buttonBackground=more->property("background").value<QQuickItem*>();QVERIFY(buttonBackground);
+            QTRY_COMPARE(buttonBackground->property("color").value<QColor>(),QColor(theme=="Dark" ? "#303034" : "#e0e6eb"));
+            auto* footer=findVisualItem(dock,"selectionExportFooter");QVERIFY(footer);QCOMPARE(footer->mapToScene({0,footer->height()}).y(),dock->mapToScene({0,dock->height()}).y()-12);
+            auto* align=findVisualItem(dock,"alignSelection_left");QVERIFY(align);QVERIFY(align->width()>32);QCOMPARE(align->height(),44.);
+            QCOMPARE(selection->height(),32.);QVERIFY(strip->mapToScene({0,strip->height()}).y()<=canvas->mapToScene({0,0}).y());
+            if(width==1280){
+                const auto oldWidth=dock->width();const auto point=divider->mapToScene({3,100}).toPoint();
+                QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point);QTest::mouseMove(window,point-QPoint(80,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point-QPoint(80,0));
+                QVERIFY(dock->width()>oldWidth+60);QCOMPARE(canvas->width()+dock->width()+6,window->width());
+                auto* hit=findVisualItem(window->contentItem(),"sidePanelResizeHandle");QVERIFY(hit);QCOMPARE(hit->width(),30.);
+                QPointingDevice pen("Resize stylus",982,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+                const auto send=[&](QEvent::Type type,QPointF position){
+                    QTabletEvent event(type,&pen,position,window->mapToGlobal(position.toPoint()),type==QEvent::TabletRelease?0:.5,0,0,0,0,0,Qt::NoModifier,type==QEvent::TabletMove?Qt::NoButton:Qt::LeftButton,type==QEvent::TabletRelease?Qt::NoButton:Qt::LeftButton);
+                    event.setAccepted(false);QCoreApplication::sendEvent(window,&event);
+                    if(!event.isAccepted()){
+                        const auto mouseType=type==QEvent::TabletPress?QEvent::MouseButtonPress:type==QEvent::TabletRelease?QEvent::MouseButtonRelease:QEvent::MouseMove;
+                        QMouseEvent mouse(mouseType,position,position,window->mapToGlobal(position.toPoint()),event.button(),event.buttons(),event.modifiers(),Qt::MouseEventSynthesizedByQt);QCoreApplication::sendEvent(window,&mouse);
+                    }
+                };
+                const auto inkCount=controller.page()->strokes.size();const auto widthBeforePen=dock->width();
+                const auto penPoint=hit->mapToScene({2,150});QVERIFY(penPoint.x()<canvas->mapToScene({canvas->width(),0}).x()-16);
+                send(QEvent::TabletPress,penPoint);send(QEvent::TabletMove,penPoint-QPointF(40,0));send(QEvent::TabletRelease,penPoint-QPointF(40,0));
+                QVERIFY(dock->width()>widthBeforePen+30);QCOMPARE(controller.page()->strokes.size(),inkCount);QVERIFY(!canvas->drawing());
+            }
+            QVERIFY(window->grabWindow().save(QString("build/screenshots/docked-selection-%1-%2.png").arg(theme).arg(width)));
+            QVERIFY(QMetaObject::invokeMethod(findVisualItem(dock,"closeDetailsButton"),"clicked"));QTRY_VERIFY(!dock->isVisible());QCOMPARE(canvas->width(),window->width());
         }
-        scroll->setProperty("contentX",scroll->property("contentWidth").toReal()-scroll->width());QTRY_VERIFY(!right->isVisible());QVERIFY(left->isVisible());
-        canvas->setTool("hand");QTRY_VERIFY(scroll->property("contentWidth").toReal()<scroll->width());QTRY_VERIFY(!left->isVisible());QVERIFY(!right->isVisible());
-        auto* file=findVisualItem(window->contentItem(),"fileMenuButton");QVERIFY(file);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,file->mapToScene({file->width()/2,file->height()/2}).toPoint());
-        auto* menu=window->findChild<QObject*>("fileOptions");QVERIFY(menu);QTRY_VERIFY(menu->property("opened").toBool());QVERIFY(window->grabWindow().save("build/screenshots/spacing-file-menu.png"));
+        window->resize(1280,800);QCoreApplication::processEvents();
+        auto* browser=findVisualItem(window->contentItem(),"openBrowserButton");QVERIFY(browser);QVERIFY(QMetaObject::invokeMethod(browser,"clicked"));
+        auto* browserLoader=findVisualItem(window->contentItem(),"browserPanelLoader");QVERIFY(browserLoader);QTRY_VERIFY(browserLoader->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(findVisualItem(selection,"selectionMoreOptionsButton"),"clicked"));QTRY_VERIFY(dock->isVisible());QVERIFY(!browserLoader->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(browser,"clicked"));QTRY_VERIFY(browserLoader->isVisible());QVERIFY(!dock->isVisible());QVERIFY(QMetaObject::invokeMethod(browser,"clicked"));
+        window->resize(1280,800);canvas->setTool("select");canvas->setRulerVisible(false);canvas->setCompassVisible(false);canvas->setProtractorVisible(false);QTest::qWait(80);canvas->clearSelection();
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({100,120})).toPoint());QTRY_COMPARE(canvas->selectedCount(),1);
+        QVERIFY(!findVisualItem(selection,"selectionBorderColor"));
+        auto* colors=findVisualItem(selection,"selectionCustomBorderColor");QVERIFY(colors);
+        auto* picker=findVisualItem(selection,"selectionBorderPalette");QVERIFY(picker);
+        auto* blue=findVisualItem(picker,"selectionBorderColor_2");QVERIFY(blue);const auto ink=findVisualItem(tool,"toolbarInkColor_2")->property("swatch").value<QColor>();
+        QCOMPARE(blue->property("swatch").value<QColor>(),ink);QVERIFY(QMetaObject::invokeMethod(blue,"clicked"));QCOMPARE(canvas->selectedBorderColor().rgba(),ink.rgba());QVERIFY(blue->property("selected").toBool());
+        controller.undo();QVERIFY(canvas->selectedBorderColor()!=ink);controller.redo();QCOMPARE(canvas->selectedBorderColor().rgba(),ink.rgba());
+        QVERIFY(QMetaObject::invokeMethod(colors,"clicked"));auto* dialog=window->findChild<QObject*>("selectionColorDialog");QVERIFY(dialog);QTRY_VERIFY(dialog->property("opened").toBool());QVERIFY(!canvas->isEnabled());
+        const auto original=canvas->selectedBorderColor();QVERIFY(QMetaObject::invokeMethod(dialog,"load",Q_ARG(QVariant,QString("#c97b22"))));QVERIFY(QMetaObject::invokeMethod(dialog,"close"));QTRY_VERIFY(!dialog->property("visible").toBool());QCOMPARE(canvas->selectedBorderColor(),original);
+        QVERIFY(QMetaObject::invokeMethod(colors,"clicked"));QTRY_VERIFY(dialog->property("opened").toBool());QVERIFY(QMetaObject::invokeMethod(dialog,"load",Q_ARG(QVariant,QString("#c97b22"))));
+        auto* confirm=findVisualItem(window->contentItem(),"confirmCustomColor");QVERIFY(confirm);QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));QTRY_VERIFY(!dialog->property("visible").toBool());QCOMPARE(canvas->selectedBorderColor(),QColor("#c97b22"));QCOMPARE(controller.customPenColor(),QColor("#c97b22"));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
     void libraryContextMenuDuplicatesExportsAndDeletes(){
@@ -2760,9 +2873,10 @@ private slots:
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);QTRY_VERIFY(!controller.busy());canvas->setTool("compass");
-        auto* options=window->findChild<QObject*>("geometryOptions");QVERIFY(options);QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());
-        auto* toggle=findVisualItem(window->contentItem(),"compassMarkCenterToggle");QVERIFY(toggle);QVERIFY(toggle->isVisible());QVERIFY(toggle->property("checked").toBool());
-        auto* draw=findVisualItem(window->contentItem(),"drawCompassCircleButton");QVERIFY(draw);QVERIFY(QMetaObject::invokeMethod(draw,"clicked"));QTRY_VERIFY(!options->property("visible").toBool());
+        auto* options=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(options);QVERIFY(options->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(findVisualItem(window->contentItem(),"toolMoreOptionsButton"),"clicked"));QCoreApplication::processEvents();
+        auto* toggle=findVisualItem(window->contentItem(),"toolbarCompassMarkCenter");QVERIFY(toggle);QVERIFY(toggle->isVisible());QVERIFY(toggle->property("checked").toBool());
+        auto* draw=window->findChild<QObject*>("toolbarDrawCompassCircle");QVERIFY(draw);QVERIFY(QMetaObject::invokeMethod(draw,"clicked"));QVERIFY(canvas->isEnabled());
         QCOMPARE(controller.page()->shapes.size(),std::size_t(1));QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
         const auto center=controller.page()->shapes.front().center,dot=controller.page()->strokes.front().samples.front().position;
         QVERIFY(center==dot);QCOMPARE(controller.page()->strokes.front().samples.size(),std::size_t(1));QVERIFY(!controller.page()->strokes.front().marker);QVERIFY(!strokeDisplayMesh(controller.page()->strokes.front()).empty());
@@ -2772,11 +2886,11 @@ private slots:
         const auto saved=ProjectStore::load(path);QVERIFY2(saved,qPrintable(saved.error));QCOMPARE(saved.project.pages[0].strokes.size(),std::size_t(1));QVERIFY(saved.project.pages[0].strokes[0].samples[0].position==center);
         canvas->setTool("eraser");const auto point=canvas->mapToScene(canvas->screenPoint({center.x,center.y})).toPoint();
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,point);QVERIFY(controller.page()->strokes.empty());QCOMPARE(controller.page()->shapes.size(),std::size_t(1));controller.undo();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
-        canvas->setTool("compass");QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());
+        canvas->setTool("compass");QCoreApplication::processEvents();QVERIFY(options->isVisible());
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,toggle->mapToScene({toggle->width()/2,toggle->height()/2}).toPoint());QVERIFY(!controller.sessionCompassMarkCenter());
-        QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());QVERIFY(!toggle->property("checked").toBool());
-        QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());
+        QVERIFY(canvas->isEnabled());
+        QVERIFY(options->isVisible());QVERIFY(!toggle->property("checked").toBool());
+        QVERIFY(canvas->isEnabled());
         controller.addPage();canvas->setTool("compass");canvas->drawCompassCircle();QVERIFY(!controller.sessionCompassMarkCenter());QCOMPARE(controller.page()->shapes.size(),std::size_t(1));QVERIFY(controller.page()->strokes.empty());
         controller.selectPage(0);QVERIFY(!controller.sessionCompassMarkCenter());QTRY_VERIFY(!controller.busy());
         controller.newDefault();QVERIFY(controller.sessionCompassMarkCenter());
@@ -3053,12 +3167,12 @@ private slots:
         const auto worldPoint=[&](Point p){const auto c=canvas->viewportCenter();const double scale=canvas->zoom()*96/25.4;return canvas->mapToScene({canvas->width()/2+(p.x-c.x())*scale,canvas->height()/2+(p.y-c.y())*scale}).toPoint();};
         ShapeObject line;line.id=newId();line.kind=ShapeKind::Line;line.vertices={{70,100},{140,100}};controller.addShape(line);canvas->setTool("select");QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,worldPoint({100,100}));QCOMPARE(canvas->selectedCount(),1);QVERIFY(canvas->constructFromSelection("bisector"));QCOMPARE(controller.page()->shapes.size(),std::size_t(2));controller.undo();QCOMPARE(controller.page()->shapes.size(),std::size_t(1));controller.redo();
         ShapeObject triangle;triangle.id=newId();triangle.kind=ShapeKind::Triangle;triangle.vertices={{70,150},{140,150},{105,210}};controller.addShape(triangle);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,worldPoint({105,165}));QVERIFY(canvas->constructFromSelection("circumcircle"));QCOMPARE(controller.page()->shapes.size(),std::size_t(4));const auto circle=controller.page()->shapes.back();for(auto vertex:triangle.vertices)QVERIFY(std::abs(length(vertex-circle.center)-circle.radiusX)<1e-8);
-        canvas->setTool("ruler");auto* options=window->findChild<QObject*>("geometryOptions");QVERIFY(options);QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/milestone5-ruler-options-light.png"));QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());
-        canvas->setRulerVisible(false);canvas->setTool("compass");QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());QVERIFY(window->grabWindow().save("screenshots/milestone5-compass-options-light.png"));QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());
+        canvas->setTool("ruler");auto* options=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(options);QVERIFY(options->isVisible());QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/milestone5-ruler-options-light.png"));QVERIFY(canvas->isEnabled());
+        canvas->setRulerVisible(false);canvas->setTool("compass");QCoreApplication::processEvents();QVERIFY(options->isVisible());QVERIFY(window->grabWindow().save("screenshots/milestone5-compass-options-light.png"));QVERIFY(canvas->isEnabled());
         canvas->drawCompassCircle();QCOMPARE(controller.page()->shapes.size(),std::size_t(5));
-        window->resize(520,640);canvas->setTool("ruler");QVERIFY(QMetaObject::invokeMethod(options,"open"));QTRY_VERIFY(options->property("opened").toBool());
+        window->resize(520,640);canvas->setTool("ruler");QVERIFY(options->isVisible());
         QVERIFY(options->property("height").toDouble()<window->height());QVERIFY(options->property("y").toDouble()>=0);QVERIFY(options->property("y").toDouble()+options->property("height").toDouble()<=window->height());
-        QVERIFY(window->grabWindow().save("screenshots/milestone5-ruler-options-small.png"));QVERIFY(QMetaObject::invokeMethod(options,"close"));QTRY_VERIFY(!options->property("visible").toBool());QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
+        QVERIFY(window->grabWindow().save("screenshots/milestone5-ruler-options-small.png"));QVERIFY(canvas->isEnabled());QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());
     }
     void tabletPageNavigation_data(){
         QTest::addColumn<bool>("zeroPressurePress");
@@ -3134,7 +3248,7 @@ private slots:
         QTRY_VERIFY(!controller.busy());QTest::qWait(1500);QTRY_VERIFY(!controller.busy());
         QVERIFY(newPage->isEnabled());QCOMPARE(enabledChanges.count(),0);
         window->resize(520,640);QTest::qWait(200);QVERIFY(click("fileMenuButton"));auto* fileOptions=window->findChild<QObject*>("fileOptions");QVERIFY(fileOptions);QTRY_VERIFY(fileOptions->property("opened").toBool());
-        auto* exportButton=findVisualItem(window->contentItem(),"exportPdfButton");QVERIFY(exportButton);QVERIFY(exportButton->isVisible());QVERIFY(exportButton->mapToScene(QPointF(exportButton->width(),0)).x()<=window->width());
+        auto* exportButton=findVisualItem(window->contentItem(),"exportPdfButton");QVERIFY(exportButton);QVERIFY(exportButton->isVisible());QVERIFY(fileOptions->property("overflowing").toBool());
         QVERIFY(window->grabWindow().save("screenshots/editor-file-actions-small.png"));
         QVERIFY(QMetaObject::invokeMethod(fileOptions,"close"));QTRY_VERIFY(!fileOptions->property("visible").toBool());
         QVERIFY(next->mapToScene(QPointF(0,0)).y()>window->height()-100);QVERIFY(next->mapToScene(QPointF(next->width(),0)).x()>window->width()-100);
@@ -3200,21 +3314,19 @@ private slots:
     }
     void panelButtonsToggleWithoutReopening(){
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
-        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
-        QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
-        struct PanelCase{const char* button;const char* panel;const char* tool;};
-        for(const auto& value:std::vector<PanelCase>{{"backgroundOptionsButton","backgroundOptions","pen"},{"fileMenuButton","fileOptions","pen"},{"openPagesButton","pagesPanel","pen"},{"pageCounterButton","pagesPanel","pen"},{"penToolButton","penOptions","pen"},{"markerToolButton","penOptions","marker"},{"eraserToolButton","eraserOptions","eraser"},{"shapesToolButton","shapeOptions","pen"},{"rulerToolButton","geometryOptions","ruler"},{"compassToolButton","geometryOptions","compass"}}){
-            canvas->setTool(value.tool);auto* button=findVisualItem(window->contentItem(),value.button);auto* panel=window->findChild<QObject*>(value.panel);QVERIFY(button);QVERIFY(panel);
-            const auto click=[&](){QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene({button->width()/2,button->height()/2}).toPoint());};
-            click();QTRY_VERIFY2(panel->property("opened").toBool(),value.button);
-            click();QTRY_VERIFY2(!panel->property("visible").toBool(),value.button);
-            click();QTRY_VERIFY2(panel->property("opened").toBool(),value.button);
-            QTest::keyClick(window,Qt::Key_Escape);QTRY_VERIFY2(!panel->property("visible").toBool(),value.button);
+        QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));window->resize(1400,900);
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        const auto click=[&](const char* name){auto* button=findVisualItem(window->contentItem(),name);QVERIFY(button);QVERIFY(QMetaObject::invokeMethod(button,"clicked"));QCoreApplication::processEvents();};
+        for(const auto& value:std::vector<std::pair<const char*,const char*>>{{"backgroundOptionsButton","backgroundOptions"},{"fileMenuButton","fileOptions"}}){
+            auto* bar=window->findChild<QObject*>(value.second);QVERIFY(bar);click(value.first);QTRY_VERIFY(bar->property("visible").toBool());QVERIFY(canvas->isEnabled());
+            click(value.first);QTRY_VERIFY(!bar->property("visible").toBool());click(value.first);QTRY_VERIFY(bar->property("visible").toBool());click(value.first==std::string("backgroundOptionsButton") ? "closeDetailsButton" : "closeContextOptions");QTRY_VERIFY(!bar->property("visible").toBool());
         }
-        auto* button=findVisualItem(window->contentItem(),"backgroundOptionsButton");auto* panel=window->findChild<QObject*>("backgroundOptions");
-        const auto click=[&](){QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,button->mapToScene({button->width()/2,button->height()/2}).toPoint());};
-        click();QTRY_VERIFY(panel->property("opened").toBool());QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene({180,160}).toPoint());QTRY_VERIFY(!panel->property("visible").toBool());
-        click();QTRY_VERIFY(panel->property("opened").toBool());click();QTRY_VERIFY(!panel->property("visible").toBool());
+        auto* pages=window->findChild<QObject*>("pagesPanel");QVERIFY(pages);
+        for(const auto* name:{"openPagesButton","pageCounterButton"}){click(name);QTRY_VERIFY(pages->property("opened").toBool());QVERIFY(!canvas->isEnabled());click(name);QTRY_VERIFY(!pages->property("visible").toBool());}
+        for(const auto& value:std::vector<std::pair<const char*,const char*>>{{"penToolButton","pen"},{"markerToolButton","marker"},{"eraserToolButton","eraser"},{"shapesToolButton","rectangle"},{"rulerToolButton","ruler"},{"compassToolButton","compass"}}){
+            canvas->setTool(value.second);click(value.first);QVERIFY(canvas->isEnabled());QVERIFY(findVisualItem(window->contentItem(),"toolOptionsBar")->isVisible());
+        }
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
     void visibleThumbnailsLoadWithoutScrollDebounce(){
@@ -3264,6 +3376,72 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(panel,"close"));QTRY_VERIFY(!panel->property("visible").toBool());
         wheel(position,-120);QCOMPARE(canvas->zoom(),1.);QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
+    void tabletInkCursorRepairsWindowAndRespectsControls(){
+        QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();controller.setRecognitionEnabled(false);QTRY_VERIFY(!controller.busy());
+        QQuickWindow window;window.resize(1100,800);window.show();QVERIFY(QTest::qWaitForWindowExposed(&window));
+        InspectableCanvas canvas(window.contentItem());canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);
+        QQuickItem control(window.contentItem());control.setPosition({100,20});control.setWidth(400);control.setHeight(50);
+        canvas.setProperty("tabletInputExclusions",QVariant::fromValue(QList<QQuickItem*>{&control}));
+        QPointingDevice pen("Cursor regression pen",934,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+        const auto send=[&](QEvent::Type type,QPointF position,double pressure=0.){
+            const auto button=type==QEvent::TabletMove?Qt::NoButton:Qt::LeftButton;
+            const auto buttons=pressure>0?Qt::LeftButton:Qt::NoButton;
+            const auto scene=canvas.mapToScene(position);
+            QTabletEvent event(type,&pen,scene,window.mapToGlobal(scene.toPoint()),pressure,0,0,0,0,0,Qt::NoModifier,button,buttons);
+            QCoreApplication::sendEvent(&window,&event);
+        };
+        for(const auto* tool:{"pen","marker"}){
+            canvas.setTool(tool);window.setCursor(QCursor(Qt::ArrowCursor));canvas.setCursor(QCursor(Qt::ArrowCursor));
+            send(QEvent::TabletMove,{400,300});QCOMPARE(canvas.cursor().shape(),Qt::CrossCursor);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+            for(int i=0;i<3;++i){
+                // Qt Quick can keep the item cursor correct while the native
+                // window has reverted to the last toolbar/mouse cursor.
+                window.setCursor(QCursor(Qt::ArrowCursor));send(QEvent::TabletPress,{400.,300.+i*10},.5);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+                window.setCursor(QCursor(Qt::ArrowCursor));send(QEvent::TabletMove,{430.,300.+i*10},.6);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+                window.setCursor(QCursor(Qt::ArrowCursor));send(QEvent::TabletRelease,{430.,300.+i*10});QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+            }
+            window.setCursor(QCursor(Qt::IBeamCursor));send(QEvent::TabletMove,{200,40});QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);
+            send(QEvent::TabletPress,{200,40},.5);const auto count=controller.page()->strokes.size();
+            send(QEvent::TabletMove,{400,300},.5);QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);QVERIFY(!canvas.drawing());
+            send(QEvent::TabletRelease,{400,300});QCOMPARE(controller.page()->strokes.size(),count);
+            send(QEvent::TabletMove,{410,310});QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+            // Core mouse hover may be stale during pen proximity, but must
+            // still repair the cursor without moving the tablet's ink/eraser.
+            window.setCursor(QCursor(Qt::ArrowCursor));QHoverEvent hover(QEvent::HoverMove,{200,40},{200,40},{190,40},Qt::NoModifier);canvas.hoverMoveEvent(&hover);
+            QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        }
+        QCOMPARE(controller.page()->strokes.size(),std::size_t(6));
+        QKeyEvent handPress(QEvent::KeyPress,Qt::Key_Space,Qt::NoModifier);canvas.keyPressEvent(&handPress);QCOMPARE(window.cursor().shape(),Qt::OpenHandCursor);
+        QKeyEvent handRelease(QEvent::KeyRelease,Qt::Key_Space,Qt::NoModifier);canvas.keyReleaseEvent(&handRelease);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        QGuiApplication::setOverrideCursor(QCursor(Qt::WaitCursor));send(QEvent::TabletMove,{400,300});
+        const auto overrideShape=QGuiApplication::overrideCursor()->shape();QGuiApplication::restoreOverrideCursor();QCOMPARE(overrideShape,Qt::WaitCursor);
+        window.setCursor(QCursor(Qt::IBeamCursor));
+        QTabletEvent leave(QEvent::TabletLeaveProximity,&pen,{400,300},{400,300},0,0,0,0,0,0,Qt::NoModifier,Qt::NoButton,Qt::NoButton);QCoreApplication::sendEvent(qGuiApp,&leave);
+        QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);
+        QHoverEvent mouse(QEvent::HoverMove,{400,300},{400,300},{390,300},Qt::NoModifier);canvas.hoverMoveEvent(&mouse);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        window.setCursor(QCursor(Qt::ArrowCursor));QMouseEvent mousePress(QEvent::MouseButtonPress,{400,300},{400,300},Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);canvas.mousePressEvent(&mousePress);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        window.setCursor(QCursor(Qt::ArrowCursor));QMouseEvent mouseMove(QEvent::MouseMove,{410,300},{410,300},Qt::NoButton,Qt::LeftButton,Qt::NoModifier);canvas.mouseMoveEvent(&mouseMove);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        window.setCursor(QCursor(Qt::ArrowCursor));QMouseEvent mouseRelease(QEvent::MouseButtonRelease,{410,300},{410,300},Qt::LeftButton,Qt::NoButton,Qt::NoModifier);canvas.mouseReleaseEvent(&mouseRelease);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        QVERIFY(controller.shutdown());
+    }
+    void tabletCursorOwnershipEndsWithCanvasLifecycle(){
+        QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
+        QQuickWindow window;window.resize(1000,700);window.setCursor(QCursor(Qt::IBeamCursor));
+        QQuickWindow other;other.setCursor(QCursor(Qt::SizeHorCursor));
+        QPointingDevice pen("Lifecycle pen",935,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position,1,1);
+        {
+            CanvasItem canvas(window.contentItem());canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);
+            const auto hover=[&]{QTabletEvent event(QEvent::TabletMove,&pen,{400,300},{400,300},0,0,0,0,0,0,Qt::NoModifier,Qt::NoButton,Qt::NoButton);QCoreApplication::sendEvent(&window,&event);};
+            hover();QCOMPARE(window.cursor().shape(),Qt::CrossCursor);QCOMPARE(other.cursor().shape(),Qt::SizeHorCursor);
+            canvas.setEnabled(false);QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);canvas.setEnabled(true);
+            hover();QCOMPARE(window.cursor().shape(),Qt::CrossCursor);canvas.setVisible(false);QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);canvas.setVisible(true);
+            hover();QCOMPARE(window.cursor().shape(),Qt::CrossCursor);QEvent deactivate(QEvent::WindowDeactivate);QCoreApplication::sendEvent(&window,&deactivate);QCOMPARE(window.cursor().shape(),Qt::IBeamCursor);
+            hover();QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+            canvas.setParentItem(other.contentItem());QVERIFY(window.cursor().shape()!=Qt::CrossCursor);
+            QTabletEvent event(QEvent::TabletMove,&pen,{400,300},{400,300},0,0,0,0,0,0,Qt::NoModifier,Qt::NoButton,Qt::NoButton);QCoreApplication::sendEvent(&other,&event);QCOMPARE(other.cursor().shape(),Qt::CrossCursor);
+        }
+        QVERIFY(other.cursor().shape()!=Qt::CrossCursor);QVERIFY(controller.shutdown());
+    }
     void inkCursorRestoresOnHoverAndPress(){
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();controller.setRecognitionEnabled(false);QTRY_VERIFY(!controller.busy());
         InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);canvas.restorePageView();
@@ -3282,16 +3460,16 @@ private slots:
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);QVERIFY(QTest::qWaitForWindowExposed(window));auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);QVERIFY(canvas->setZoom(1));
-        auto* panel=window->findChild<QObject*>("backgroundOptions");QVERIFY(panel);QVERIFY(QMetaObject::invokeMethod(panel,"open"));QTRY_VERIFY(panel->property("opened").toBool());QVERIFY(!canvas->isEnabled());
+        auto* panel=window->findChild<QObject*>("backgroundOptions");QVERIFY(panel);QVERIFY(QMetaObject::invokeMethod(panel,"open"));QTRY_VERIFY(panel->property("opened").toBool());QVERIFY(canvas->isEnabled());
         auto* field=findVisualItem(window->contentItem(),"currentPageSizeSelector");QVERIFY(field);const auto overPopup=field->mapToScene({field->width()/2,field->height()/2});
         const auto wheel=[&](QPointF position,Qt::KeyboardModifiers modifiers,int angle=120,QPoint pixels={}){QWheelEvent event(position,window->mapToGlobal(position.toPoint()),pixels,QPoint(0,angle),Qt::NoButton,modifiers,Qt::NoScrollPhase,false);QCoreApplication::sendEvent(window,&event);};
-        wheel(overPopup,Qt::NoModifier);QCOMPARE(canvas->zoom(),1.05);QVERIFY(panel->property("opened").toBool());
-        wheel(canvas->mapToScene({200,160}),Qt::NoModifier,-120);QCOMPARE(canvas->zoom(),1.);QVERIFY(panel->property("opened").toBool());
-        wheel(overPopup,Qt::ControlModifier,-120);QCOMPARE(canvas->zoom(),1.);
-        wheel(overPopup,Qt::NoModifier,0,{0,40});QCOMPARE(canvas->zoom(),1.05);
-        canvas->setProperty("wheelZoomEnabled",false);wheel(overPopup,Qt::NoModifier);QCOMPARE(canvas->zoom(),1.05);
+        wheel(overPopup,Qt::NoModifier);QCOMPARE(canvas->zoom(),1.);QVERIFY(panel->property("opened").toBool());
+        wheel(canvas->mapToScene({200,160}),Qt::NoModifier,-120);QCOMPARE(canvas->zoom(),1/1.05);QVERIFY(panel->property("opened").toBool());
+        wheel(overPopup,Qt::ControlModifier,-120);QCOMPARE(canvas->zoom(),1/1.05);
+        wheel(overPopup,Qt::NoModifier,0,{0,40});QCOMPARE(canvas->zoom(),1/1.05);
+        canvas->setProperty("wheelZoomEnabled",false);wheel(overPopup,Qt::NoModifier);QCOMPARE(canvas->zoom(),1/1.05);
         QVERIFY(QMetaObject::invokeMethod(panel,"close"));QTRY_VERIFY(!panel->property("visible").toBool());
-        canvas->setProperty("wheelZoomEnabled",true);wheel(canvas->mapToScene({200,160}),Qt::NoModifier,-120);QCOMPARE(canvas->zoom(),1.);
+        canvas->setProperty("wheelZoomEnabled",true);wheel(canvas->mapToScene({200,160}),Qt::NoModifier,120);QCOMPARE(canvas->zoom(),1.);
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
     void controlledWheelAndEditableZoom(){
@@ -3547,7 +3725,7 @@ private slots:
         controller.changeObjects(std::move(changes),CommandKind::AddObject);canvas->fitPage();canvas->setTool("select");
         const auto first=canvas->mapToScene(canvas->screenPoint({20,80})).toPoint(),last=canvas->mapToScene(canvas->screenPoint({195,120})).toPoint();
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,first);QTest::mouseMove(window,last);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,last);QCOMPARE(canvas->selectedCount(),3);
-        auto* bar=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(bar);auto* horizontal=findVisualItem(bar,"distributeSelection_horizontal");auto* vertical=findVisualItem(bar,"distributeSelection_vertical");QVERIFY(horizontal&&vertical);QVERIFY(horizontal->isVisible());QVERIFY(vertical->isVisible());
+        auto* bar=findVisualItem(window->contentItem(),"selectionDetails");QVERIFY(bar);QVERIFY(QMetaObject::invokeMethod(findVisualItem(window->contentItem(),"selectionMoreOptionsButton"),"clicked"));QCoreApplication::processEvents();auto* horizontal=findVisualItem(bar,"distributeSelection_horizontal");auto* vertical=findVisualItem(bar,"distributeSelection_vertical");QVERIFY(horizontal&&vertical);QVERIFY(horizontal->isVisible());QVERIFY(vertical->isVisible());
         QVERIFY(QMetaObject::invokeMethod(horizontal,"clicked"));auto images=controller.page()->images;std::sort(images.begin(),images.end(),[](const auto& a,const auto& b){return bounds(CanvasObject(a)).left<bounds(CanvasObject(b)).left;});const auto a=bounds(CanvasObject(images[0])),b=bounds(CanvasObject(images[1])),c=bounds(CanvasObject(images[2]));QVERIFY(std::abs((b.left-a.right)-(c.left-b.right))<1e-8);
         canvas->selectText(QString::fromStdString(images.front().id));QVERIFY(!horizontal->isVisible());QVERIFY(!vertical->isVisible());QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
     }
@@ -3560,7 +3738,7 @@ private slots:
         const auto position=canvas->mapToScene(canvas->screenPoint({165,210}));
         const auto wheel=[&](int angle,Qt::KeyboardModifiers modifiers=Qt::NoModifier){QWheelEvent event(position,window->mapToGlobal(position.toPoint()),{},QPoint(0,angle),Qt::NoButton,modifiers,Qt::NoScrollPhase,false);QCoreApplication::sendEvent(window,&event);};
         wheel(120*40);QVERIFY(canvas->zoom()>initialZoom*5);QVERIFY(!canvas->selectionFrame().intersects(QRectF(0,0,canvas->width(),canvas->height())));
-        QTest::qWait(200);QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionHandles().size(),9);auto* panel=findVisualItem(window->contentItem(),"objectPropertiesPanel");QVERIFY(panel&&panel->isVisible());
+        QTest::qWait(200);QCOMPARE(canvas->selectedCount(),1);QCOMPARE(canvas->selectionHandles().size(),9);auto* panel=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(panel&&panel->isVisible());
         wheel(-120*40);QVERIFY(std::abs(canvas->zoom()-initialZoom)<1e-8);QVERIFY(canvas->selectionFrame().intersects(QRectF(0,0,canvas->width(),canvas->height())));QCOMPARE(canvas->selectedCount(),1);
         wheel(120*25,Qt::ControlModifier);QCOMPARE(canvas->selectedCount(),1);wheel(-120*25,Qt::ControlModifier);QCOMPARE(canvas->selectedCount(),1);
         // Render availability and edits to unrelated objects do not own selection.
@@ -3590,7 +3768,8 @@ private slots:
         StrokeObject stroke;stroke.id=newId();stroke.samples={{{40,70},1},{{50,75},1}};controller.addStroke(stroke);
         const auto first=canvas->mapToScene(canvas->screenPoint({20,40})).toPoint(),last=canvas->mapToScene(canvas->screenPoint({180,220})).toPoint();
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,first);QTest::mouseMove(window,last);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,last);QTRY_COMPARE(canvas->selectedCount(),2);
-        auto* bar=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(bar);auto* align=findVisualItem(bar,"alignSelection_left");QVERIFY(align);QVERIFY(align->isVisible());QVERIFY(QMetaObject::invokeMethod(align,"clicked"));
+        auto* more=findVisualItem(window->contentItem(),"selectionMoreOptionsButton");QVERIFY(more);QVERIFY(QMetaObject::invokeMethod(more,"clicked"));
+        auto* dock=findVisualItem(window->contentItem(),"editorDetailsDock");QVERIFY(dock);QTRY_VERIFY(dock->isVisible());auto* align=findVisualItem(dock,"alignSelection_left");QVERIFY(align);QVERIFY(align->isVisible());QVERIFY(QMetaObject::invokeMethod(align,"clicked"));
         QCOMPARE(align->property("iconName").toString(),QString("alignLeft"));
         QVERIFY(std::abs(bounds(CanvasObject(controller.page()->images.front())).left-bounds(CanvasObject(controller.page()->strokes.front())).left)<1e-8);
         QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
@@ -3731,24 +3910,23 @@ private slots:
             QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
             QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
             auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);QTRY_VERIFY(!controller.busy());
-            auto* pen=window->findChild<QObject*>("penOptions");QVERIFY(pen);QVERIFY(QMetaObject::invokeMethod(pen,"open"));QTRY_VERIFY(pen->property("opened").toBool());
-            auto* palette=findVisualItem(window->contentItem(),"penPalette");QVERIFY(palette);
-            std::vector<QColor> colors;double previousRight=0;
+            auto* pen=window->findChild<QObject*>("penOptions");QVERIFY(pen);QVERIFY(!pen->property("visible").toBool());
+            auto* palette=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(palette);
+            std::vector<QColor> colors;
             for(int i=0;i<7;++i){
-                auto* swatch=findVisualItem(palette,"paletteColor_"+QString::number(i));QVERIFY(swatch);
-                QCOMPARE(swatch->y(),0.);QVERIFY(swatch->x()>=previousRight);previousRight=swatch->x()+swatch->width();
-                QVERIFY(previousRight<=palette->width());colors.push_back(swatch->property("swatch").value<QColor>());
+                auto* swatch=findVisualItem(palette,"toolbarInkColor_"+QString::number(i));QVERIFY(swatch);
+                colors.push_back(swatch->property("swatch").value<QColor>());
             }
-            QVERIFY(pen->property("y").toDouble()>=0);QVERIFY(pen->property("y").toDouble()+pen->property("height").toDouble()<=window->contentItem()->height());
-            // The shortcuts also work while the palette is open.
+            QVERIFY(palette->mapToScene({0,palette->height()}).y()<=canvas->mapToScene({0,0}).y());
+            // The shortcuts work independently of the compact color submenu.
             QTest::keyClick(window,Qt::Key_3);QCOMPARE(canvas->penColor(),colors[2]);
-            auto* customButton=findVisualItem(window->contentItem(),"customPenColorButton");QVERIFY(customButton);QVERIFY(QMetaObject::invokeMethod(customButton,"clicked"));
+            auto* customButton=findVisualItem(window->contentItem(),"toolbarCustomColor");QVERIFY(customButton);QVERIFY(QMetaObject::invokeMethod(customButton,"clicked"));
             auto* dialog=window->findChild<QObject*>("penColorDialog");QVERIFY(dialog);QTRY_VERIFY(dialog->property("opened").toBool());
             QVERIFY(QMetaObject::invokeMethod(dialog,"load",Q_ARG(QVariant,custom.name())));
             auto* confirm=findVisualItem(window->contentItem(),"confirmCustomColor");QVERIFY(confirm);QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));QTRY_VERIFY(!dialog->property("visible").toBool());
             QCOMPARE(controller.customPenColor(),custom);QCOMPARE(canvas->penColor(),custom);
-            auto* stored=findVisualItem(palette,"paletteColor_6");QVERIFY(stored);QCOMPARE(stored->property("swatch").value<QColor>(),custom);
-            QVERIFY(QMetaObject::invokeMethod(pen,"close"));QTRY_VERIFY(!pen->property("visible").toBool());canvas->forceActiveFocus();
+            auto* stored=findVisualItem(palette,"toolbarInkColor_6");QVERIFY(stored);QCOMPARE(stored->property("swatch").value<QColor>(),custom);
+            QVERIFY(!pen->property("visible").toBool());canvas->forceActiveFocus();
             auto* indicator=findVisualItem(window->contentItem(),"penColorIndicator");auto* icon=findVisualItem(window->contentItem(),"penToolIcon");QVERIFY(indicator);QVERIFY(icon);
             QVERIFY(icon->mapToScene({0,icon->height()}).y()<=indicator->mapToScene({0,0}).y());
             QCOMPARE(icon->mapToScene({icon->width()/2,0}).x(),indicator->mapToScene({indicator->width()/2,0}).x());
@@ -3759,12 +3937,12 @@ private slots:
             QVERIFY(markerIcon->mapToScene({0,markerIcon->height()}).y()<=markerIndicator->mapToScene({0,0}).y());
             canvas->setTool("marker");
             for(int i=0;i<7;++i){QTest::keyClick(window,static_cast<Qt::Key>(Qt::Key_1+i));QCOMPARE(canvas->markerColor(),i==6?controller.customMarkerColor():colors[i]);QCOMPARE(canvas->penColor(),custom);QCOMPARE(markerIndicator->property("color").value<QColor>(),canvas->markerColor());QCOMPARE(indicator->property("color").value<QColor>(),custom);}
-            QVERIFY(QMetaObject::invokeMethod(pen,"open"));QTRY_VERIFY(pen->property("opened").toBool());
+            QVERIFY(!pen->property("visible").toBool());
             QVERIFY(QMetaObject::invokeMethod(customButton,"clicked"));QTRY_VERIFY(dialog->property("opened").toBool());
             QVERIFY(QMetaObject::invokeMethod(dialog,"load",Q_ARG(QVariant,QString("#3cb579"))));QCOMPARE(canvas->penColor(),custom);
             QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));QTRY_VERIFY(!dialog->property("visible").toBool());
             QCOMPARE(controller.customMarkerColor(),QColor("#3cb579"));QCOMPARE(controller.customPenColor(),custom);QCOMPARE(canvas->markerColor(),QColor("#3cb579"));
-            QVERIFY(QMetaObject::invokeMethod(pen,"close"));QTRY_VERIFY(!pen->property("visible").toBool());canvas->forceActiveFocus();
+            QVERIFY(!pen->property("visible").toBool());canvas->forceActiveFocus();
             QTest::keyClick(window,Qt::Key_1);QTest::keyClick(window,Qt::Key_7);QCOMPARE(canvas->markerColor(),QColor("#3cb579"));QCOMPARE(canvas->penColor(),custom);
             canvas->setTool("pen");QTest::keyClick(window,Qt::Key_2);QCOMPARE(canvas->penColor(),colors[1]);QCOMPARE(canvas->markerColor(),QColor("#3cb579"));QTest::keyClick(window,Qt::Key_7);
             QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/independent-ink-indicators.png"));
@@ -3777,7 +3955,7 @@ private slots:
             auto* zoomInput=findVisualItem(window->contentItem(),"zoomValueInput");QVERIFY(zoomInput);QTRY_VERIFY(zoomInput->hasActiveFocus());
             QTest::keyClick(window,Qt::Key_5);QCOMPARE(zoomInput->property("text").toString(),QString("5"));QCOMPARE(canvas->penColor(),custom);QTest::keyClick(window,Qt::Key_Escape);
             // Cancelling a preview must preserve the saved custom swatch.
-            QVERIFY(QMetaObject::invokeMethod(pen,"open"));QTRY_VERIFY(pen->property("opened").toBool());
+            QVERIFY(!pen->property("visible").toBool());
             QVERIFY(QMetaObject::invokeMethod(customButton,"clicked"));QTRY_VERIFY(dialog->property("opened").toBool());
             QVERIFY(QMetaObject::invokeMethod(dialog,"load",Q_ARG(QVariant,QString("#abcdef"))));
             QTest::keyClick(window,Qt::Key_1);QCOMPARE(canvas->penColor().name(),QString("#abcdef"));
@@ -3818,22 +3996,22 @@ private slots:
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
-        auto* pen=window->findChild<QObject*>("penOptions");QVERIFY(pen);QVERIFY(QMetaObject::invokeMethod(pen,"open"));QTRY_VERIFY(pen->property("opened").toBool());
-        auto* palette=findVisualItem(window->contentItem(),"penPalette");QVERIFY(palette);
-        auto* blue=findVisualItem(palette,"paletteColor_2");QVERIFY(blue);const auto lightInk=blue->property("swatch").value<QColor>();
-        QVERIFY(QMetaObject::invokeMethod(pen,"close"));QTRY_VERIFY(!pen->property("visible").toBool());
+        auto* pen=window->findChild<QObject*>("penOptions");QVERIFY(pen);QVERIFY(!pen->property("visible").toBool());
+        auto* palette=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(palette);
+        auto* blue=findVisualItem(palette,"toolbarInkColor_2");QVERIFY(blue);const auto lightInk=blue->property("swatch").value<QColor>();
+        QVERIFY(!pen->property("visible").toBool());
         auto* background=window->findChild<QObject*>("backgroundOptions");QVERIFY(background);QVERIFY(QMetaObject::invokeMethod(background,"open"));QTRY_VERIFY(background->property("opened").toBool());
         auto* black=findVisualItem(window->contentItem(),"backgroundColor_9");QVERIFY(black);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,black->mapToScene(QPointF(black->width()/2,black->height()/2)).toPoint());
         QCOMPARE(controller.pageColor(),QColor("#000000"));QVERIFY(background->property("visible").toBool());controller.undo();QCOMPARE(controller.pageColor(),QColor("#ffffff"));controller.redo();QCOMPARE(controller.pageColor(),QColor("#000000"));
         auto* custom=findVisualItem(window->contentItem(),"customBackgroundColorButton");QVERIFY(custom);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,custom->mapToScene(QPointF(custom->width()/2,custom->height()/2)).toPoint());
-        auto* color=window->findChild<QObject*>("customColorDialog");QVERIFY(color);QTRY_VERIFY(color->property("opened").toBool());
+        auto* color=window->findChild<QObject*>("backgroundColorDialog");QVERIFY(color);QTRY_VERIFY(color->property("opened").toBool());
         QVERIFY(QMetaObject::invokeMethod(color,"load",Q_ARG(QVariant,QString("#abcdef"))));QCOMPARE(controller.pageColor(),QColor("#abcdef"));
         QVERIFY(QMetaObject::invokeMethod(color,"close"));QTRY_VERIFY(!color->property("visible").toBool());QCOMPARE(controller.pageColor(),QColor("#000000"));
         QVERIFY(QMetaObject::invokeMethod(background,"close"));QTRY_VERIFY(!background->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(pen,"open"));QTRY_VERIFY(pen->property("opened").toBool());
-        blue=findVisualItem(palette,"paletteColor_2");QVERIFY(blue);const auto darkInk=blue->property("swatch").value<QColor>();QVERIFY(darkInk.lightnessF()>lightInk.lightnessF());QVERIFY(std::abs(darkInk.hslHueF()-lightInk.hslHueF())<0.01);QVERIFY(std::abs(darkInk.hslSaturationF()-lightInk.hslSaturationF())<0.01);
+        QVERIFY(!pen->property("visible").toBool());
+        blue=findVisualItem(palette,"toolbarInkColor_2");QVERIFY(blue);const auto darkInk=blue->property("swatch").value<QColor>();QVERIFY(darkInk.lightnessF()>lightInk.lightnessF());QVERIFY(std::abs(darkInk.hslHueF()-lightInk.hslHueF())<0.01);QVERIFY(std::abs(darkInk.hslSaturationF()-lightInk.hslSaturationF())<0.01);
         QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/pen-adaptive-dark-page.png"));
-        auto* customPen=findVisualItem(window->contentItem(),"customPenColorButton");QVERIFY(customPen);const auto previous=canvas->penColor();QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,customPen->mapToScene(QPointF(customPen->width()/2,customPen->height()/2)).toPoint());
+        auto* customPen=findVisualItem(window->contentItem(),"toolbarCustomColor");QVERIFY(customPen);const auto previous=canvas->penColor();QVERIFY(QMetaObject::invokeMethod(customPen,"clicked"));
         auto* penColor=window->findChild<QObject*>("penColorDialog");QVERIFY(penColor);QTRY_VERIFY(penColor->property("opened").toBool());QVERIFY(!canvas->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(penColor,"load",Q_ARG(QVariant,QString("#ff8800"))));QCOMPARE(canvas->penColor().name(),QString("#ff8800"));
         auto* plane=findVisualItem(window->contentItem(),"colorSaturationPlane");QVERIFY(plane);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,plane->mapToScene(QPointF(plane->width()/2,plane->height()/2)).toPoint());QVERIFY(canvas->penColor()!=QColor("#ff8800"));
@@ -4226,7 +4404,7 @@ private slots:
             QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
             QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
             auto* fileMenu=window->findChild<QObject*>("fileOptions");QVERIFY(fileMenu);QVERIFY(QMetaObject::invokeMethod(fileMenu,"open"));QTRY_VERIFY(fileMenu->property("opened").toBool());
-            auto* importButton=findVisualItem(window->contentItem(),"importBoardButton");QVERIFY(importButton);QVERIFY(importButton->isEnabled());
+            auto* importButton=window->findChild<QObject*>("importBoardButton");QVERIFY(importButton);QVERIFY(importButton->property("enabled").toBool());
             auto* dialog=window->findChild<QObject*>("importBoardFileDialog");QVERIFY(dialog);
             const auto filters=dialog->property("nameFilters").toStringList();QVERIFY(filters.join(' ').contains("*.scalar"));QVERIFY(filters.join(' ').contains("*.board"));
             QVERIFY(dialog->setProperty("selectedFile",QUrl::fromLocalFile(portable)));
@@ -4469,13 +4647,13 @@ private slots:
         for(int i=0;i<9;++i){const auto* swatch=findVisualItem(window->contentItem(),"backgroundColor_"+QString::number(i));QVERIFY(swatch);const auto x=swatch->mapToScene(QPointF(swatch->width(),0)).x();QVERIFY(x<=window->width());}
         QVERIFY(window->grabWindow().save("screenshots/milestone3-background.png"));
         window->resize(520,640);QTest::qWait(200);
-        const auto panelRight=background->property("x").toDouble()+background->property("width").toDouble();
+        const auto panelRight=double(window->width());
         double firstRow=0;bool wrapped=false;
         for(int i=0;i<9;++i){const auto* swatch=findVisualItem(window->contentItem(),"backgroundColor_"+QString::number(i));QVERIFY(swatch);const auto corner=swatch->mapToScene(QPointF(swatch->width(),0));QVERIFY(corner.x()<panelRight);if(i==0)firstRow=corner.y();else wrapped|=corner.y()>firstRow;}
         QVERIFY(wrapped);QVERIFY(window->grabWindow().save("screenshots/milestone3-background-small.png"));
         window->resize(1200,800);QTest::qWait(200);
         auto* choose=findVisualItem(window->contentItem(),"customBackgroundColorButton");QVERIFY(choose);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,choose->mapToScene(QPointF(choose->width()/2,choose->height()/2)).toPoint());
-        auto* colorDialog=window->findChild<QObject*>("customColorDialog");QVERIFY(colorDialog);QTRY_VERIFY(colorDialog->property("opened").toBool());QVERIFY(background->property("visible").toBool());QVERIFY(!canvas->isEnabled());
+        auto* colorDialog=window->findChild<QObject*>("backgroundColorDialog");QVERIFY(colorDialog);QTRY_VERIFY(colorDialog->property("opened").toBool());QVERIFY(background->property("visible").toBool());QVERIFY(!canvas->isEnabled());
         QVERIFY(window->grabWindow().save("screenshots/milestone3-color-picker.png"));QVERIFY(QMetaObject::invokeMethod(colorDialog,"close"));QTRY_VERIFY(!colorDialog->property("visible").toBool());QVERIFY(QMetaObject::invokeMethod(background,"close"));
         controller.upsertText({},QPointF(30,70),{{"source","Área $\\pi r^2$\n$$\\int_a^b f(x)dx$$"},{"fontSizePt",20},{"color","#263345"}});QTRY_VERIFY(!controller.textBusy());QVERIFY2(controller.textError().isEmpty(),qPrintable(controller.textError()));QCOMPARE(controller.page()->texts.size(),std::size_t(2));QCOMPARE(controller.page()->texts.back().math.size(),std::size_t(2));QVERIFY(!controller.mathGeometry(controller.page()->texts.back().id).empty());
         QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/milestone3-latex.png"));
@@ -4599,8 +4777,8 @@ private slots:
         canvas->zoomBy(1.5);QCOMPARE(controller.page()->strokes.front().samples.front().position.x,points.front().position.x);
         controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
         QTest::qWait(100);QVERIFY(window->grabWindow().save("screenshots/editor-light.png"));
-        auto* options=window->findChild<QObject*>("penOptions");QVERIFY(options);QVERIFY(QMetaObject::invokeMethod(options,"open"));
-        QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/pen-options.png"));QVERIFY(QMetaObject::invokeMethod(options,"close"));
+        auto* options=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(options);QVERIFY(options->isVisible());
+        QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/pen-options.png"));QVERIFY(canvas->isEnabled());
         controller.setTheme("Dark");QTest::qWait(200);QCOMPARE(controller.pageColor(),QColor("#ffffff"));
         QVERIFY(window->grabWindow().save("screenshots/editor-dark.png"));
         auto* settings=window->findChild<QObject*>("settingsDialog");QVERIFY(settings);QVERIFY(QMetaObject::invokeMethod(settings,"open"));
@@ -4665,13 +4843,18 @@ private slots:
         int vertices=0;for(const auto& handle:canvas->selectionHandles())if(handle.toMap()["type"]=="vertex")++vertices;
         QCOMPARE(vertices,5);
         const auto border=controller.page()->shapes[0].style.rgba;
-        auto* redFill=findVisualItem(window->contentItem(),"fillColor_3");QVERIFY(redFill);QVERIFY(redFill->isVisible());
+        auto* selectionBar=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(selectionBar);QCoreApplication::processEvents();
+        auto* fillMenu=findVisualItem(selectionBar,"selectionFillColor");QVERIFY(fillMenu);QVERIFY(QMetaObject::invokeMethod(fillMenu,"clicked"));QCoreApplication::processEvents();
+        auto* picker=findVisualItem(window->contentItem(),"selectionFillColorPalette");QVERIFY(picker);
+        auto* redFill=findVisualItem(picker,"paletteColor_3");QVERIFY(redFill);QVERIFY(redFill->isVisible());
+        const auto fillColor=redFill->property("swatch").value<QColor>();
+        const auto fillRgba=std::uint32_t(fillColor.red())<<24|std::uint32_t(fillColor.green())<<16|std::uint32_t(fillColor.blue())<<8|255u;
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,redFill->mapToScene({redFill->width()/2,redFill->height()/2}).toPoint());
-        QCOMPARE(controller.page()->shapes[0].fillColor(),std::uint32_t(0xcc5364ff));QCOMPARE(controller.page()->shapes[0].style.rgba,border);
+        QCOMPARE(controller.page()->shapes[0].fillColor(),fillRgba);QCOMPARE(controller.page()->shapes[0].style.rgba,border);
         controller.undo();QVERIFY(!controller.page()->shapes[0].fillRgba);controller.redo();
         canvas->setSelectedColor(QColor("#397ce0"));QCOMPARE(controller.page()->shapes[0].style.rgba,std::uint32_t(0x397ce0ff));
-        QCOMPARE(controller.page()->shapes[0].fillColor(),std::uint32_t(0xcc5364ff));
-        QCOMPARE(canvas->selectedFillColor(),QColor("#cc5364"));
+        QCOMPARE(controller.page()->shapes[0].fillColor(),fillRgba);
+        QCOMPARE(canvas->selectedFillColor().rgba(),fillColor.rgba());
         // Editing a generic vertex is independent of the group resize handle.
         const auto handle=canvas->selectionHandles()[0].toMap();
         const auto vertexPoint=canvas->mapToScene({handle["x"].toDouble(),handle["y"].toDouble()}).toPoint();
@@ -4683,7 +4866,7 @@ private slots:
         controller.setTheme("Dark");QTest::qWait(200);QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/polygon-fill-panel.png"));
         const auto path=directory.filePath("polygon.board");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.busy());
         controller.home();controller.openPath(path);QTRY_VERIFY(!controller.loading());
-        QCOMPARE(controller.page()->shapes[0].kind,ShapeKind::Polygon);QCOMPARE(controller.page()->shapes[0].fillColor(),std::uint32_t(0xcc5364ff));
+        QCOMPARE(controller.page()->shapes[0].kind,ShapeKind::Polygon);QCOMPARE(controller.page()->shapes[0].fillColor(),fillRgba);
         QCOMPARE(controller.page()->shapes[0].style.rgba,std::uint32_t(0x397ce0ff));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
@@ -4709,15 +4892,10 @@ private slots:
         QCOMPARE(controller.page()->shapes[0].style.pattern,LinePattern::Dashed);
         controller.undo();QCOMPARE(controller.page()->strokes[0].style.pattern,LinePattern::Solid);
         controller.redo();QCOMPARE(controller.page()->shapes[0].style.pattern,LinePattern::Dashed);
-        auto* popup=window->findChild<QObject*>("shapeOptions");QVERIFY(popup);
-        QVERIFY(QMetaObject::invokeMethod(popup,"open"));QTest::qWait(200);
-        auto* style=window->findChild<QObject*>("shapeLineStyleControl");QVERIFY(style);
-        QVERIFY(QMetaObject::invokeMethod(style,"selected",Q_ARG(int,1)));
-        QCOMPARE(canvas->shapeLineStyle(),QString("dashed"));
-        controller.setTheme("Dark");QTest::qWait(200);
-        QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/shape-options-styles.png"));
-        auto* circleButton=findVisualItem(window->contentItem(),"shapeChoice_circle");QVERIFY(circleButton);
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,circleButton->mapToScene({circleButton->width()/2,circleButton->height()/2}).toPoint());
+        canvas->setTool("rectangle");auto* options=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(options);QCoreApplication::processEvents();
+        auto* style=findVisualItem(options,"toolbarLineStyle");QVERIFY(style);QVERIFY(QMetaObject::invokeMethod(style,"activated",Q_ARG(int,1)));QCOMPARE(canvas->shapeLineStyle(),QString("dashed"));
+        controller.setTheme("Dark");QTest::qWait(200);QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/shape-options-styles.png"));
+        canvas->setTool("circle");
         QTRY_VERIFY(canvas->isEnabled());QCOMPARE(canvas->tool(),QString("circle"));
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start+QPoint(0,90));
         QTest::mouseMove(window,start+QPoint(80,170));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start+QPoint(80,170));
@@ -4731,7 +4909,7 @@ private slots:
         QCOMPARE(controller.page()->shapes[0].style.pattern,LinePattern::Dashed);
         QCOMPARE(controller.page()->shapes[1].style.pattern,LinePattern::Dashed);
         auto* settings=window->findChild<QObject*>("settingsDialog");QVERIFY(settings);QVERIFY(QMetaObject::invokeMethod(settings,"open"));
-        QTest::qWait(200);QVERIFY(settings->property("height").toDouble()<600);
+        QTest::qWait(200);QVERIFY(settings->property("height").toDouble()<window->height());
         auto* hint=window->findChild<QObject*>("recognitionShiftHint");QVERIFY(hint);QVERIFY(hint->property("text").toString().contains("Shift"));
         QVERIFY(window->grabWindow().save("screenshots/settings-compact-dark.png"));
         controller.setTheme("Light");QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/settings-compact-light.png"));
@@ -4795,6 +4973,63 @@ private slots:
         const auto send=[&](QEvent::Type type,QPointF point){const auto local=canvas.screenPoint(point);QMouseEvent event(type,local,local,Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else canvas.mouseReleaseEvent(&event);};
         send(QEvent::MouseButtonPress,{40,40});send(QEvent::MouseButtonRelease,{56,48});QVERIFY(canvas.fragmentSelected());verify();
         QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void imageSelectionUsesSurvivingPixelsIncludingSavedMasks(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(200,1000,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);
+        auto imported=encodeImage(bitmap,{60,140},controller.page()->size);auto image=imported.object;image.corners={{40,40},{80,40},{80,240},{40,240}};
+        // Repeated mask resampling can leave one alpha level of invisible
+        // residue below the surviving strip. Hit testing treats 254 as erased.
+        QImage mask(200,900,QImage::Format_ARGB32_Premultiplied);mask.fill(QColor(0,0,0,254));QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));QVERIFY(mask.save(&buffer,"PNG"));
+        image.eraseMask=EraseMask{{{40,60},{80,60},{80,240},{40,240}},std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(),bytes.end()),200,900,{}};prepareEraseMask(*image.eraseMask,mask);
+        controller.cacheImage(image.id,bitmap);controller.changeObjects({{{},CanvasObject(image)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();canvas.selectText(QString::fromStdString(image.id));
+        const auto frame=canvas.selectionFrame();QVERIFY2(frame.height()<frame.width()*.52,"Erased tail must not extend selection to the original bottom edge");
+        const auto send=[&](QEvent::Type type,QPointF point){QMouseEvent event(type,point,point,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        canvas.setTool("select");const auto start=canvas.screenPoint({60,50});send(QEvent::MouseButtonPress,start);send(QEvent::MouseMove,start+QPointF(30,15));
+        QVERIFY(std::abs(canvas.selectionFrame().height()-frame.height())<1e-8);send(QEvent::MouseButtonRelease,start+QPointF(30,15));QVERIFY(std::abs(canvas.selectionFrame().height()-frame.height())<1e-8);
+        controller.undo();QVERIFY(std::abs(canvas.selectionFrame().height()-frame.height())<1e-8);
+        canvas.beginImageCrop();QVERIFY(canvas.imageCropping());QVERIFY(canvas.selectionFrame().height()>frame.height()*9);canvas.cancelImageCrop();QVERIFY(std::abs(canvas.selectionFrame().height()-frame.height())<1e-8);
+        Project project;project.id=newId();project.name="Existing mask";project.pages.push_back(*controller.page());const auto loaded=ProjectStore::deserialize(ProjectStore::serialize(project));QVERIFY(loaded);QCOMPARE(loaded.project.pages.front().images.front().corners,image.corners);
+        canvas.setTool("fragment");send(QEvent::MouseButtonPress,canvas.screenPoint({40,40}));send(QEvent::MouseButtonRelease,canvas.screenPoint({60,60}));QVERIFY(canvas.fragmentSelected());canvas.deleteSelection();
+        QCOMPARE(controller.page()->images.size(),std::size_t(1));const auto trimmed=controller.page()->images.front();QVERIFY(trimmed.pixelHeight<=101);QVERIFY(bounds(CanvasObject(trimmed)).bottom<=60.2);
+        canvas.setTool("select");canvas.selectText(QString::fromStdString(trimmed.id));QVERIFY(canvas.selectionFrame().height()<frame.height()*1.02);
+        QVERIFY(controller.shutdown());
+    }
+    void fragmentCutsTrimImageBoundsAndPreserveUndo(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(200,200,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);
+        auto imported=encodeImage(bitmap,{60,60},controller.page()->size);auto original=imported.object;original.corners={{40,40},{80,40},{80,80},{40,80}};
+        controller.cacheImage(original.id,bitmap);controller.changeObjects({{{},CanvasObject(original)}},CommandKind::AddObject);
+        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();
+        const auto send=[&](QEvent::Type type,QPointF point){const auto p=canvas.screenPoint(point);QMouseEvent event(type,p,p,Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);else canvas.mouseReleaseEvent(&event);};
+        const auto cut=[&](QPointF from,QPointF to){canvas.setTool("fragment");send(QEvent::MouseButtonPress,from);send(QEvent::MouseButtonRelease,to);QVERIFY(canvas.fragmentSelected());canvas.cutSelection();};
+        cut({35,35},{85,60});QCOMPARE(controller.page()->images.size(),std::size_t(1));
+        const auto after=controller.page()->images.front();const auto box=bounds(CanvasObject(after));
+        QCOMPARE(box.left,40.);QCOMPARE(box.right,80.);QVERIFY(std::abs(box.top-60)<.3);QCOMPARE(box.bottom,80.);
+        QCOMPARE(after.pixelWidth,200);QVERIFY(after.pixelHeight<=101);QVERIFY(after.id!=original.id);QCOMPARE(controller.image(after.id).size(),QSize(after.pixelWidth,after.pixelHeight));
+        canvas.setTool("select");canvas.selectText(QString::fromStdString(after.id));QVERIFY(canvas.selectionFrame().height()<canvas.selectionFrame().width()*.51);
+        controller.undo();QCOMPARE(controller.page()->images.front().corners,original.corners);QCOMPARE(controller.image(original.id),bitmap);
+        controller.redo();QCOMPARE(controller.page()->images.front().corners,after.corners);
+        cut({35,70},{85,85});const auto middle=controller.page()->images.front();QVERIFY(middle.pixelHeight<=51);QVERIFY(bounds(CanvasObject(middle)).bottom<=70.3);
+        Project project;project.id=newId();project.name="Trimmed";project.pages.push_back(*controller.page());const auto loaded=ProjectStore::deserialize(ProjectStore::serialize(project));QVERIFY(loaded);QCOMPARE(loaded.project.pages.front().images.front().corners,middle.corners);
+        cut({35,35},{85,85});QVERIFY(controller.page()->images.empty());controller.undo();QCOMPARE(controller.page()->images.front().corners,middle.corners);
+        QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void maskedImageDragRetainsRasterTextures(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        QImage bitmap(800,800,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);auto imported=encodeImage(bitmap,{70,70},controller.page()->size);
+        auto image=imported.object;image.corners={{40,40},{100,40},{100,100},{40,100}};image.erasedRegions={{{50,50},{60,50},2,false}};
+        controller.cacheImage(image.id,bitmap);controller.changeObjects({{{},CanvasObject(image)}},CommandKind::AddObject);
+        QQuickWindow window;window.resize(800,700);auto* canvas=new ZoomInspectableCanvas(window.contentItem());canvas->setWidth(800);canvas->setHeight(700);canvas->setController(&controller);canvas->fitPage();canvas->setTool("select");
+        window.show();QVERIFY(QTest::qWaitForWindowExposed(&window));QVERIFY(!window.grabWindow().isNull());QVERIFY(!canvas->textures.empty());
+        std::vector<std::unique_ptr<QSignalSpy>> destroyed;for(const auto& tile:canvas->textures)destroyed.push_back(std::make_unique<QSignalSpy>(tile.first,&QObject::destroyed));
+        const auto send=[&](QEvent::Type type,QPointF point){QMouseEvent event(type,point,point,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);if(type==QEvent::MouseButtonPress)canvas->mousePressEvent(&event);else if(type==QEvent::MouseMove)canvas->mouseMoveEvent(&event);else canvas->mouseReleaseEvent(&event);};
+        const auto start=canvas->screenPoint({80,80});send(QEvent::MouseButtonPress,start);
+        for(int i=1;i<=15;++i){send(QEvent::MouseMove,start+QPointF(i*2,i));QVERIFY(!window.grabWindow().isNull());for(const auto& spy:destroyed)QCOMPARE(spy->count(),0);}
+        send(QEvent::MouseButtonRelease,start+QPointF(30,15));QVERIFY(length(controller.page()->images.front().corners[0]-image.corners[0])>1);
+        controller.undo();QCOMPARE(controller.page()->images.front().corners,image.corners);controller.redo();QVERIFY(length(controller.page()->images.front().corners[0]-image.corners[0])>1);
+        window.hide();delete canvas;QVERIFY(controller.shutdown());
     }
     void rectangularFragmentsCopyMoveAndLeavePersistentHoles(){
         for(const auto kind:{QString("image"),QString("shape"),QString("stroke"),QString("marker")}){
@@ -4889,6 +5124,94 @@ private slots:
         QImage image(80,40,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::green);QGuiApplication::clipboard()->setImage(image);hover({90,180});canvas.pasteSelection();QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));const auto b=bounds(CanvasObject(controller.page()->images.back()));QVERIFY(std::abs((b.left+b.right)/2-90)<1e-6);QVERIFY(std::abs((b.top+b.bottom)/2-180)<1e-6);
         QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
     }
+    void denseBoardResizeReusesSceneUntilRelease(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newProject("Resize","A4",210,297,false,"Sem grade");
+        std::vector<ObjectChange> changes;
+        for(int i=0;i<2000;++i){
+            StrokeObject stroke;stroke.id=newId();stroke.properties.zIndex=i;
+            for(int j=0;j<64;++j)stroke.samples.push_back({{10.+i%50+j*.05,10.+i/50+j*.03},.8});
+            changes.push_back({{},CanvasObject(std::move(stroke))});
+        }
+        controller.changeObjects(std::move(changes),CommandKind::AddObject);
+        QQuickWindow window;window.resize(1600,900);
+        InspectableCanvas canvas(window.contentItem());canvas.setWidth(1100);canvas.setHeight(800);canvas.setController(&controller);
+        std::unique_ptr<QSGNode> scene(canvas.updatePaintNode(nullptr,nullptr));
+        auto* first=scene->firstChild()->nextSibling()->firstChild();QVERIFY(first);
+        const auto measure=[&](bool resizing){
+            canvas.setViewportResizing(resizing);scene.reset(canvas.updatePaintNode(scene.release(),nullptr));
+            QElapsedTimer timer;timer.start();
+            for(int i=0;i<80;++i){canvas.setWidth(1000+(i%20)*10);scene.reset(canvas.updatePaintNode(scene.release(),nullptr));}
+            return timer.nsecsElapsed();
+        };
+        const auto normal=measure(false),cached=measure(true);
+        qInfo("2000 strokes / 128000 samples, 80 resize syncs: normal %.2f ms, cached %.2f ms",normal/1e6,cached/1e6);
+        QVERIFY(cached<normal);QCOMPARE(scene->firstChild()->nextSibling()->firstChild(),first);
+        // Edits invalidate the snapshot during a gesture; release restores the
+        // normal refinement path. Growing the viewport must retain all objects.
+        StrokeObject extra;extra.id=newId();extra.samples={{{190,20},1},{{195,30},1}};controller.addStroke(extra);
+        scene.reset(canvas.updatePaintNode(scene.release(),nullptr));
+        QCOMPARE(scene->firstChild()->nextSibling()->childCount(),2001);canvas.setWidth(1280);
+        scene.reset(canvas.updatePaintNode(scene.release(),nullptr));canvas.setViewportResizing(false);
+        scene.reset(canvas.updatePaintNode(scene.release(),nullptr));
+        auto* clip=scene->firstChild()->nextSibling();QCOMPARE(clip->childCount(),2001);
+        QVERIFY(controller.shutdown());
+    }
+    void largeSelectionSurvivesClosingSourceBoard(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        Project project;project.id=newId();project.name="Clipboard test";Page page;page.id=newId();
+        constexpr int count=1200,samples=96;
+        for(int i=0;i<count;++i){
+            StrokeObject stroke;stroke.id=newId();stroke.properties.zIndex=i;stroke.style.rgba=0x91c4ffff;
+            for(int j=0;j<samples;++j)stroke.samples.push_back({{10.+i%40+j*.02,10.+i/40+j*.01},.25+j*.005,12.,7.,3.,std::uint64_t(j),1,DeviceType::Stylus});
+            page.strokes.push_back(std::move(stroke));
+        }
+        project.pages.push_back(std::move(page));QVERIFY(setSelectionClipboard(std::move(project)));
+        std::string sourceId;
+        {
+            CanvasItem source;source.setWidth(800);source.setHeight(600);source.setController(&controller);
+            source.pasteSelection();QCOMPARE(source.selectedCount(),count);
+            sourceId=controller.page()->strokes.front().id;
+            QVERIFY(source.copySelection());
+        }
+        const auto snapshot=selectionClipboardProject();QVERIFY(snapshot);QCOMPARE(snapshot->pages.front().strokes.size(),std::size_t(count));
+        controller.home();QVERIFY(!controller.active());controller.newDefault();
+        CanvasItem target;target.setWidth(800);target.setHeight(600);target.setController(&controller);
+        target.pasteSelection();QCOMPARE(target.selectedCount(),count);QCOMPARE(controller.page()->strokes.size(),std::size_t(count));
+        const auto& pasted=controller.page()->strokes.back();QVERIFY(controller.page()->strokes.front().id!=sourceId);
+        QCOMPARE(pasted.samples.size(),std::size_t(samples));QCOMPARE(pasted.samples.back().pressure,.25+(samples-1)*.005);
+        QCOMPARE(pasted.samples.back().device,DeviceType::Stylus);QCOMPARE(pasted.style.rgba,0x91c4ffffu);
+        controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();QCOMPARE(controller.page()->strokes.size(),std::size_t(count));
+        // External clipboard replacement must never resurrect the cached selection.
+        QGuiApplication::clipboard()->setText("External replacement");QVERIFY(!selectionClipboardProject());
+        target.pasteSelection();QCOMPARE(controller.page()->strokes.size(),std::size_t(count));
+        QTRY_VERIFY(!controller.documentBusy());
+        QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
+    void selectionPasteWaitsForTargetAndKeepsShortcutSnapshot(){
+        QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
+        CanvasItem canvas;canvas.setWidth(800);canvas.setHeight(600);canvas.setController(&controller);
+        StrokeObject stroke;stroke.id=newId();stroke.samples={{{20,20},1},{{40,30},.5}};controller.addStroke(stroke);
+        canvas.selectText(QString::fromStdString(stroke.id));QVERIFY(canvas.copySelection());controller.addPage();
+        {
+            SaveWorkerBlock blocker;
+            controller.upsertText({},QPointF(20,20),{{"source","Loading target"},{"latexEnabled",false}});
+            QVERIFY(controller.documentBusy());canvas.pasteSelection();QVERIFY(controller.page()->strokes.empty());
+            QGuiApplication::clipboard()->setText("Changed during loading");
+            blocker.unblock();
+        }
+        QTRY_VERIFY(!controller.documentBusy());QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
+        QCoreApplication::processEvents();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
+        canvas.selectText(QString::fromStdString(controller.page()->strokes.front().id));QVERIFY(canvas.copySelection());
+        {
+            SaveWorkerBlock blocker;
+            controller.upsertText({},QPointF(20,40),{{"source","Another load"},{"latexEnabled",false}});
+            QVERIFY(controller.documentBusy());canvas.pasteSelection();canvas.setController(nullptr);
+            blocker.unblock();
+        }
+        QTRY_VERIFY(!controller.documentBusy());canvas.setController(&controller);
+        QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
+        QGuiApplication::clipboard()->clear();QVERIFY(controller.shutdown());
+    }
     void selectionClipboardAcrossPages(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
         CanvasItem canvas;canvas.setWidth(800);canvas.setHeight(600);canvas.setController(&controller);
@@ -4898,6 +5221,12 @@ private slots:
         controller.addPage();canvas.pasteSelection();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
         QVERIFY(controller.page()->strokes[0].id!=stroke.id);QCOMPARE(controller.page()->strokes[0].samples.size(),stroke.samples.size());
         QCOMPARE(canvas.selectedCount(),1);controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
+        // A different process supplies only the public MIME format. Keep its
+        // validated deserialization path working alongside the local snapshot.
+        const auto serialized=QGuiApplication::clipboard()->mimeData()->data("application/x-scalar-selection");
+        auto* external=new QMimeData;external->setData("application/x-scalar-selection",serialized);
+        QGuiApplication::clipboard()->setMimeData(external);QVERIFY(!selectionClipboardProject());
+        controller.addPage();canvas.pasteSelection();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
         QImage bitmap(8,6,QImage::Format_ARGB32);bitmap.fill(Qt::red);
         const auto path=directory.filePath(QString::fromUtf8("imagem ação sem extensão"));QVERIFY(bitmap.save(path,"PNG"));
         controller.importImage(QUrl::fromLocalFile(path),{50,50});QTRY_COMPARE(controller.page()->images.size(),std::size_t(1));
@@ -5067,7 +5396,8 @@ private slots:
         controller.undo();QCOMPARE(objectId(objects(*controller.page()).back()),selectedId);
         controller.redo();QCOMPARE(objectId(objects(*controller.page())[layerAfter.size()-2]),selectedId);
         QTest::keyClick(window,Qt::Key_Up,Qt::ControlModifier);QCOMPARE(objectId(objects(*controller.page()).back()),selectedId);
-        auto* duplicateButton=window->findChild<QQuickItem*>("duplicateSelectionButton");QVERIFY(duplicateButton);QCOMPARE(duplicateButton->property("text").toString(),QString("Duplicar"));
+        auto* duplicateButton=window->findChild<QQuickItem*>("duplicateSelectionButton");QVERIFY(duplicateButton);QVERIFY(duplicateButton->property("label").toString().contains("Duplicar"));
+        auto* selectionBar=findVisualItem(window->contentItem(),"selectionOptionsBar");QVERIFY(selectionBar);QVERIFY(QMetaObject::invokeMethod(findVisualItem(selectionBar,"selectionMoreOptionsButton"),"clicked"));QCoreApplication::processEvents();
         auto* backwardButton=window->findChild<QQuickItem*>("moveLayerBackwardButton");QVERIFY(backwardButton);
         QCOMPARE(backwardButton->property("tooltip").toString(),QString("Mover para trás (Ctrl + seta para baixo)"));
         auto* forwardButton=window->findChild<QQuickItem*>("moveLayerForwardButton");QVERIFY(forwardButton);

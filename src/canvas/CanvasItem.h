@@ -13,9 +13,11 @@
 #include "rendering/ShapeRasterCache.h"
 #include "rendering/TextRenderer.h"
 namespace scalar {
+class CanvasCursor;
 class CanvasItem : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(AppController* controller READ controller WRITE setController NOTIFY controllerChanged)
+    Q_PROPERTY(bool viewportResizing READ viewportResizing WRITE setViewportResizing NOTIFY viewportResizingChanged)
     Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
     Q_PROPERTY(bool fragmentSelected READ fragmentSelected NOTIFY selectionChanged)
     Q_PROPERTY(QRectF fragmentSelectionRect READ fragmentSelectionRect NOTIFY selectionChanged)
@@ -82,6 +84,8 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(double compassRadius READ compassRadius WRITE setCompassRadius NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool compassLocked READ compassLocked WRITE setCompassLocked NOTIFY geometryToolsChanged)
 public:
+    bool viewportResizing() const { return viewportResizing_; }
+    void setViewportResizing(bool value);
     explicit CanvasItem(QQuickItem* parent=nullptr);
     ~CanvasItem() override;
     AppController* controller() const {return controller_;}
@@ -168,7 +172,7 @@ public:
     Q_INVOKABLE QString selectedTextId() const;
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
-    Q_INVOKABLE void copySelection();
+    Q_INVOKABLE bool copySelection();
     Q_INVOKABLE void pasteSelection(bool atContext=false);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void cutSelection();
@@ -229,6 +233,7 @@ public:
     Q_INVOKABLE void drawCompassCircle();
     Q_INVOKABLE bool constructFromSelection(const QString& kind);
 signals:
+    void viewportResizingChanged();
     void windowPointerPressed(QPointF position);
     void windowPointerReleased();
     void controllerChanged();
@@ -260,6 +265,9 @@ protected:
     void keyReleaseEvent(QKeyEvent*) override;
     void geometryChange(const QRectF&,const QRectF&) override;
 private:
+    friend class CanvasCursor;
+    CanvasCursor* pointerCursor_=nullptr;
+    bool canvasOwnsPointer(QPointF position) const;
     bool hasVisibleInk(const CanvasObject& object,std::optional<Point> near={}) const;
     mutable std::map<std::string,ShapeRasterCache> visibilityCaches_;
     bool wheelZoomEnabled_=true;
@@ -297,6 +305,9 @@ private:
     void updateSelection(Point point);
     void commitSelection();
     Bounds selectedBounds() const;
+    std::vector<Point> visibleImageCorners(const ImageObject& image) const;
+    struct ImageVisibleExtent {std::uint64_t revision=0;qint64 bitmapKey=0;QRect pixels;};
+    mutable std::map<std::string,ImageVisibleExtent> imageVisibleExtents_;
     const std::vector<CanvasObject>& selectedObjects() const;
     void selectionUpdated();
     ShapeObject directShape(Point start,Point end) const;
@@ -325,6 +336,9 @@ private:
     std::uint64_t inputEpoch_=0,requestEpoch_=0;
     Point holdAnchor_;
     SelectionModel selection_;
+    bool viewportResizing_=false;
+    QMetaObject::Connection pendingPasteConnection_;
+    void pasteObjects(std::vector<CanvasObject> copied,QPointF center);
     std::vector<CanvasObject> editBefore_,editPreview_;
     mutable std::vector<CanvasObject> selectedObjectsCache_;
     mutable bool selectedObjectsCacheValid_=false;

@@ -53,6 +53,8 @@ struct SceneRoot : QSGTransformNode {
     quint64 documentRevision=0,pdfSceneRevision=0;
     QRectF documentViewport;
     bool wasDrawing=false;
+    bool wasViewportResizing=false;
+    double documentScale=0;
     struct LiveMarker {
         struct Tile {QImage image;std::unique_ptr<QSGTexture> texture;QSGSimpleTextureNode* node=nullptr;};
         std::map<std::pair<int,int>,Tile> tiles;
@@ -202,12 +204,17 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
     const Page* page=controller_?controller_->page():nullptr;
     const auto a=view_.screenToWorld({0,0}),b=view_.screenToWorld({width(),height()});
     const QRectF viewport(a.x,a.y,b.x-a.x,b.y-a.y);
-    const auto paper=page&&page->size.infinite?viewport.adjusted(-viewport.width()*.5,-viewport.height()*.5,viewport.width()*.5,viewport.height()*.5):QRectF(0,0,page?page->size.widthMm:0,page?page->size.heightMm:0);
+    // Prepare the whole possible horizontal viewport once per divider gesture.
+    // Its world center stays fixed as the dock changes width, so subsequent
+    // frames can reuse meshes and masked tiles without traversing the document.
+    const double extra=viewportResizing_&&window()?std::max(0.,double(window()->width())-width())/(2*view_.pixelsPerMm*view_.zoom):0;
+    const auto coverage=viewport.adjusted(-extra,0,extra,0);
+    const auto paper=page&&page->size.infinite?coverage.adjusted(-coverage.width()*.5,-coverage.height()*.5,coverage.width()*.5,coverage.height()*.5):QRectF(0,0,page?page->size.widthMm:0,page?page->size.heightMm:0);
     root->paper->setRect(paper);root->paper->setColor(page?fromRgba(page->background):QColor(Qt::transparent));
     root->clip->setClipRect(paper);
-    const QRectF visible=viewport.intersected(paper);
+    const QRectF visible=coverage.intersected(paper);
     const double scale=view_.pixelsPerMm*view_.zoom;
-    const bool navigating=viewRefinementTimer_.isActive()||affineSelectionPreview_||drawing();
+    const bool navigating=viewportResizing_||viewRefinementTimer_.isActive()||affineSelectionPreview_||drawing();
     // Resolution bands avoid rebuilding masks for every 5% wheel step. While
     // navigating, existing textures are transformed; refinement runs at rest.
     const double physicalScale=scale*(window()?window()->devicePixelRatio():1.);
@@ -230,10 +237,12 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
 
     // Pointer updates only change live ink. Do not traverse/sort the whole page
     // or refine cached objects on every sample of an otherwise unchanged scene.
-    const bool reuseDocument=drawing()&&root->wasDrawing&&controller_
+    const bool resizeReuse=viewportResizing_&&root->wasViewportResizing&&state_==State::Idle
+        &&root->documentScale==scale&&root->documentViewport.adjusted(-1e-6,-1e-6,1e-6,1e-6).contains(coverage);
+    const bool reuseDocument=controller_
         &&root->documentRevision==controller_->documentRevision()
         &&root->pdfSceneRevision==controller_->pdfImageRevision()
-        &&root->documentViewport==viewport;
+        &&(resizeReuse||(drawing()&&root->wasDrawing&&root->documentViewport==viewport));
     if(!reuseDocument){
     QSet<QString> present,rasterPresent;
     QElapsedTimer refinementBudget;refinementBudget.start();
@@ -362,9 +371,11 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
     std::erase_if(root->rasterShapes,[&](const auto& entry){return !rasterPresent.contains(QString::fromStdString(entry.first));});
     root->documentRevision=controller_?controller_->documentRevision():0;
     root->pdfSceneRevision=controller_?controller_->pdfImageRevision():0;
-    root->documentViewport=viewport;
+    root->documentViewport=coverage;
+    root->documentScale=scale;
     }
     root->wasDrawing=drawing();
+    root->wasViewportResizing=viewportResizing_;
     const bool liveMarker=drawing()&&!previewShape_&&current_.marker&&window();
     const bool livePen=drawing()&&!previewShape_&&!current_.marker
         &&(current_.style.rgba&255)==255;

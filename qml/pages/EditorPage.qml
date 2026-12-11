@@ -16,6 +16,20 @@ Item {
     property bool browserCreated: false
     property real browserPreferredWidth: width/3
     readonly property real browserWidth: browserOpen ? Math.min(Math.max(300,browserPreferredWidth),Math.max(300,width-320)) : 0
+    property string detailsMode: ""
+    property real detailsPreferredWidth: 360
+    readonly property bool detailsOpen: detailsMode!==""
+    readonly property real detailsWidth: detailsOpen ? Math.min(Math.max(300,detailsPreferredWidth),Math.max(300,width-320)) : 0
+    readonly property real rightDockWidth: browserOpen ? browserWidth : detailsWidth
+    function openDetails(mode) {
+        board.cancelStroke();browserOpen=false;detailsMode=mode;contextMode="tool"
+        if(mode==="background")backgroundOptions.initialize()
+        board.forceActiveFocus()
+    }
+    function closeDetails() { detailsMode="";board.forceActiveFocus() }
+    function toggleDetails(mode) { if(detailsMode===mode)closeDetails();else openDetails(mode) }
+    function toggleBrowser() { detailsMode="";browserCreated=true;browserOpen=!browserOpen;if(!browserOpen)board.forceActiveFocus() }
+    onBrowserOpenChanged: if(browserOpen)detailsMode=""
     readonly property bool browserFocused: browserOpen && browserLoader.item && browserLoader.item.browserFocused
     function popupOverlapsBrowser(popup) {
         if(!popup.visible || !popup.parent)return false
@@ -60,10 +74,7 @@ Item {
     property var pressedTogglePanel: null
     function rememberPanelTrigger(position) {
         pressedTogglePanel=null
-        const triggers=[[fileOptions,fileButton],[pagesPanel,pagesButton],[pagesPanel,navigator.overviewButton],
-                        [backgroundOptions,backgroundButton],[penOptions,toolbar.penButton],[penOptions,toolbar.markerButton],
-                        [eraserOptions,toolbar.eraserButton],[shapeOptions,toolbar.shapesButton],
-                        [geometryOptions,toolbar.rulerButton],[geometryOptions,toolbar.compassButton]]
+        const triggers=[[pagesPanel,pagesButton],[pagesPanel,navigator.overviewButton]]
         for(const pair of triggers){
             const button=pair[1],local=button.mapFromItem(null,position.x,position.y)
             if(pair[0].expanded && button.visible && button.enabled && button.contains(local)){pressedTogglePanel=pair[0];break}
@@ -91,6 +102,14 @@ Item {
     }
     readonly property real headerRowHeight: Theme.toolbarHeight
     readonly property real headerHeight: headerRowHeight
+    property string contextMode: "tool"
+    readonly property bool selectionContext: board.selectedCount>0 && board.tool==="select" && !inlineText.active && !board.imageCropping
+    function showToolOptions() { contextMode="tool";board.forceActiveFocus() }
+    function toggleContext(mode) {
+        if(mode==="background"){if(detailsMode==="background")closeDetails();else openDetails("background");return}
+        contextMode=contextMode===mode ? "tool" : mode
+        board.forceActiveFocus()
+    }
     signal saveAsRequested()
     signal importBoardRequested()
     signal imageRequested()
@@ -118,17 +137,18 @@ Item {
     BoardCanvas {
         id: board
         objectName: "boardCanvas"
+        viewportResizing: dividerDrag.pressed
         anchors.fill: parent
         anchors.topMargin: root.headerHeight
-        anchors.rightMargin: root.browserOpen ? root.browserWidth+6 : 0
+        anchors.rightMargin: root.rightDockWidth>0 ? root.rightDockWidth+6 : 0
         onWindowPointerPressed: position => root.rememberPanelTrigger(position)
         onWindowPointerReleased: Qt.callLater(function(){root.pressedTogglePanel=null})
         controller: App
-        wheelZoomEnabled: !toolOptions.textPopupOpen && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.formattingOpen && !App.loading
-        enabled: !App.constructionPlayback && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !fileOptions.visible && !pagesPanel.visible && !geometryOptions.visible && !penOptions.visible && !penOptions.colorDialogOpen && !shapeOptions.visible && !eraserOptions.visible && !backgroundOptions.visible && !backgroundOptions.colorDialogOpen
+        wheelZoomEnabled: !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.formattingOpen && !App.loading
+        enabled: !App.constructionPlayback && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !pagesPanel.visible && !penOptions.colorDialogOpen && !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen
         toolbarExclusion: Qt.rect(toolbar.x, toolbar.y-y, toolbar.width, toolbar.height)
-        optionsExclusion: properties.visible ? Qt.rect(properties.x,properties.y-y,properties.width,properties.height) : Qt.rect(0,0,0,0)
-        tabletInputExclusions: [toolbar, properties, navigator, constructionTimeline]
+        optionsExclusion: Qt.rect(0,0,0,0)
+        tabletInputExclusions: [toolbar, navigator, constructionTimeline, detailsDock, dividerDrag]
         wheelInputExclusions: [pagesPanel.background]
         onTextRequested: (position, id) => inlineText.begin(Qt.rect(position.x,position.y,60,18),id)
         onTextBoxRequested: box => inlineText.begin(box,"")
@@ -234,33 +254,87 @@ Item {
         anchors.right: parent.right; anchors.bottom: parent.bottom
         width: root.browserWidth; visible: root.browserOpen; active: root.browserCreated
         sourceComponent: BrowserPanel {
-            suspended: root.overlaysOpen || selectionExport.visible || penOptions.colorDialogOpen || backgroundOptions.colorDialogOpen
-                || root.popupOverlapsBrowser(selectionMenu) || root.popupOverlapsBrowser(fileOptions)
-                || root.popupOverlapsBrowser(pagesPanel) || root.popupOverlapsBrowser(geometryOptions)
-                || root.popupOverlapsBrowser(penOptions) || root.popupOverlapsBrowser(shapeOptions)
-                || root.popupOverlapsBrowser(eraserOptions) || root.popupOverlapsBrowser(backgroundOptions)
+            resizing: dividerDrag.pressed
+            suspended: root.overlaysOpen || selectionExport.visible || penOptions.colorDialogOpen || properties.colorDialogOpen || backgroundOptions.colorDialogOpen
+                || root.popupOverlapsBrowser(selectionMenu) || root.popupOverlapsBrowser(pagesPanel)
+                || root.popupOverlapsBrowser(importMenu)
+                || properties.popupMenus.some(p => root.popupOverlapsBrowser(p))
+                || backgroundOptions.popupMenus.some(p => root.popupOverlapsBrowser(p))
+                || toolOptions.popupMenus.some(p => root.popupOverlapsBrowser(p))
             onCloseRequested: root.closeBrowser()
         }
     }
     Rectangle {
         id: browserDivider; objectName: "browserDivider"
-        visible: root.browserOpen
+        z: 3
+        visible: root.rightDockWidth>0
         anchors.top: board.top; anchors.bottom: board.bottom
         x: board.width; width: 6
         color: dividerDrag.containsMouse || dividerDrag.pressed ? Theme.accent : "transparent"
-        Rectangle { anchors.centerIn: parent; width: 2; height: Theme.section; radius: 1; color: Theme.border }
+        Rectangle { anchors.centerIn: parent; width: 3; height: 56; radius: 1.5; color: dividerDrag.containsMouse || dividerDrag.pressed ? Theme.accent : Theme.border }
         MouseArea {
-            id: dividerDrag; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SplitHCursor
+            id: dividerDrag; objectName: "sidePanelResizeHandle"
+            anchors.fill: parent; anchors.leftMargin: -24
+            preventStealing: true
+            hoverEnabled: true; cursorShape: Qt.SplitHCursor
             property real startX: 0
             property real startWidth: 0
-            onPressed: mouse => { startX=mapToItem(root,mouse.x,mouse.y).x;startWidth=root.browserWidth;board.cancelStroke() }
-            onPositionChanged: mouse => {
-                if(pressed)root.browserPreferredWidth=Math.max(300,Math.min(root.width-320,startWidth+startX-mapToItem(root,mouse.x,mouse.y).x))
+            property real pendingWidth: 0
+            property bool pendingResize: false
+            function applyResize() {
+                if(!pendingResize)return
+                pendingResize=false
+                if(root.browserOpen)root.browserPreferredWidth=pendingWidth
+                else root.detailsPreferredWidth=pendingWidth
             }
+            FrameAnimation { running: dividerDrag.pressed; onTriggered: dividerDrag.applyResize() }
+            onPressed: mouse => { pendingResize=false;startX=mapToItem(root,mouse.x,mouse.y).x;startWidth=root.rightDockWidth;board.cancelStroke();board.forceActiveFocus() }
+            onPositionChanged: mouse => {
+                if(pressed){pendingWidth=Math.round(Math.max(300,Math.min(root.width-320,startWidth+startX-mapToItem(root,mouse.x,mouse.y).x)));pendingResize=true}
+            }
+            onReleased: applyResize()
+            onCanceled: applyResize()
+        }
+    }
+    Rectangle {
+        id: detailsDock
+        objectName: "editorDetailsDock"
+        anchors.top: board.top; anchors.bottom: parent.bottom; anchors.right: parent.right
+        width: root.detailsWidth; visible: root.detailsOpen
+        color: Theme.surface
+        enabled: !App.constructionPlayback
+        RowLayout {
+            id: detailsHeader
+            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+            anchors.margins: Theme.md; height: 40
+            Text { Layout.fillWidth: true; text: root.detailsMode==="selection" ? "Propriedades da seleção" : root.detailsMode==="background" ? "Fundo e grade" : "Opções da ferramenta"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
+            C.IconButton { objectName: "closeDetailsButton"; implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTr("Fechar painel"); onClicked: root.closeDetails() }
+        }
+        SelectionDetails {
+            id: selectionDetails
+            anchors.top: detailsHeader.bottom; anchors.topMargin: Theme.md
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.md
+            visible: root.detailsMode==="selection"
+            canvas: board
+            onExportRequested: svg => root.exportSelection(svg)
+        }
+        ToolDetails {
+            anchors.top: detailsHeader.bottom; anchors.topMargin: Theme.md
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.md
+            visible: root.detailsMode==="tool"
+            canvas: board
+        }
+        BackgroundOptions {
+            id: backgroundOptions
+            anchors.top: detailsHeader.bottom; anchors.topMargin: Theme.md
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.md
+            visible: root.detailsMode==="background"; expanded: visible
+            onOpenRequested: root.openDetails("background")
+            onCloseRequested: root.closeDetails()
+            onPageSizeChanged: board.fitPage()
         }
     }
     BusyIndicator { objectName: "pageImagesLoadingIndicator"; anchors.centerIn: board; visible: App.pageImagesLoading; running: visible }
-    PropertiesPanel { id: properties; z: 1; enabled: !App.constructionPlayback; canvas: board; onExportRequested: svg => root.exportSelection(svg); visible: board.selectedCount > 0 && board.tool === "select" && !inlineText.active && !board.imageCropping; anchors.top: parent.top; anchors.right: board.right; anchors.topMargin: root.headerHeight+Theme.lg; anchors.rightMargin: Theme.lg }
     RowLayout {
         id: topbar
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -286,20 +360,72 @@ Item {
             }
             Text { text: App.pageInfinite ? "Quadro infinito" : App.pageWidth.toFixed(1) + " × " + App.pageHeight.toFixed(1) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight; Layout.fillWidth: true }
         }
-        ToolOptionsBar {
-            id: toolOptions
-            enabled: !App.constructionPlayback
-            Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredWidth: implicitWidth
-            canvas: board; palette: penOptions; textEditor: inlineText
-            onCustomColorRequested: penOptions.chooseCustomColor()
+        Rectangle {
+            id: contextStrip
+            objectName: "editorContextStrip"
+            Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredHeight: 48
+            color: "transparent"
+            ToolOptionsBar {
+                id: toolOptions
+                x: Theme.sm; width: parent.width-Theme.sm*2; height: parent.height
+                visible: root.contextMode==="tool" && !root.selectionContext
+                enabled: !App.constructionPlayback
+                canvas: board; palette: penOptions; textEditor: inlineText
+                onCustomColorRequested: penOptions.chooseCustomColor()
+                detailsOpen: root.detailsMode==="tool"
+                onMoreRequested: root.toggleDetails("tool")
+            }
+            SelectionOptionsBar {
+                id: properties
+                x: Theme.lg; y: Theme.sm; width: parent.width-Theme.lg*2; height: 32
+                visible: root.contextMode==="tool" && root.selectionContext
+                enabled: !App.constructionPlayback
+                canvas: board; palette: penOptions; textEditor: inlineText
+                detailsOpen: root.detailsMode==="selection"
+                onMoreRequested: root.toggleDetails("selection")
+            }
+            C.ContextRow {
+                id: fileOptions; objectName: "fileOptions"
+                x: Theme.lg; y: Theme.sm; width: parent.width-Theme.lg*2-40; height: 32
+                readonly property bool expanded: root.contextMode==="file"
+                readonly property bool opened: expanded
+                visible: expanded
+                enabled: !App.constructionPlayback
+                function open() { root.contextMode="file" }
+                function close() { root.contextMode="tool" }
+                C.ActionButton { objectName: "newBoardInFolderButton"; text: qsTr("Novo quadro"); iconName: "plus"; implicitHeight: 32; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()})} }
+                C.ActionButton { objectName: "saveBoardAsButton"; text: qsTr("Salvar como"); iconName: "save"; implicitHeight: 32; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.saveAsRequested()} }
+                C.ActionButton {
+                    text: "Importar"; iconName: "folder"; implicitWidth: 128; implicitHeight: 32; enabled: !App.documentBusy
+                    C.Icon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; name: "chevron"; color: Theme.text }
+                    onClicked: importMenu.open()
+                    C.TitleBarMenu {
+                        id: importMenu
+                        y: parent.height+Theme.xs
+                        Action { objectName: "importBoardButton"; text: "Importar quadro"; onTriggered: {fileOptions.close();root.importBoardRequested()} }
+                        Action { objectName: "importPdfButton"; text: "Importar PDF"; onTriggered: {fileOptions.close();root.importPdfRequested()} }
+                    }
+                }
+                C.ActionButton { objectName: "exportPdfButton"; text: "Exportar PDF"; iconName: "pdfExport"; implicitHeight: 32; enabled: !App.documentBusy && !App.exporting; onClicked: {fileOptions.close();root.exportPdfRequested()} }
+                C.ActionButton { visible: root.width<700; implicitHeight: 32; text: qsTr("Fundo e grade"); iconName: "background"; onClicked: root.toggleContext("background") }
+                C.ActionButton { visible: root.width<800; implicitHeight: 32; text: qsTr("Navegador"); iconName: "planet"; onClicked: {fileOptions.close();root.toggleBrowser()} }
+            }
+            C.IconButton {
+                objectName: "closeContextOptions"
+                anchors.right: parent.right; anchors.rightMargin: Theme.xs; y: Theme.sm
+                implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTr("Voltar para a ferramenta")
+                visible: root.contextMode!=="tool"
+                onClicked: root.showToolOptions()
+            }
         }
+
         RowLayout {
             id: headerActions
             enabled: !App.constructionPlayback
             objectName: "headerActions"
             Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
             spacing: Theme.sm
-        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? "Arquivo" : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(fileOptions)}) }
+        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? "Arquivo" : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("file")}) }
         C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: pagesButton;objectName: "openPagesButton"; tooltip: "Páginas"; Accessible.name: "Páginas"; visible: root.width > Theme.zoomBreakpoint; iconName: "pages"; iconSize: 18; text: root.width>=1400 ? "Páginas" : ""; onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(pagesPanel)}) }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: "Diminuir zoom"; visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1/1.2) }
         Item {
@@ -329,28 +455,8 @@ Item {
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "plus"; label: "Aumentar zoom"; visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1.2) }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "fit"; label: "Ajustar página"; onClicked: board.fitPage() }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "fullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? "Sair da tela cheia" : "Tela cheia")+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: backgroundButton; visible: root.width>=700;objectName: "backgroundOptionsButton";iconName: "background"; label: "Personalizar fundo e grade da página"; onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(backgroundOptions)}) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? "Fechar navegador lateral" : "Abrir navegador lateral"; selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.browserCreated=true;root.browserOpen=!root.browserOpen;if(!root.browserOpen)board.forceActiveFocus()}) }
-        }
-    }
-    C.GlassPopover {
-        id: fileOptions;objectName: "fileOptions"
-        width: Theme.propertiesWidth
-        onAboutToShow: { const point=fileButton.mapToItem(root,0,fileButton.height+Theme.sm);x=Math.max(Theme.lg,Math.min(point.x,root.width-width-Theme.lg));y=point.y }
-        onClosed: board.forceActiveFocus()
-        contentItem: ColumnLayout {
-            spacing: Theme.menuGap
-            Text { text: "Arquivo";color: Theme.text;font.pixelSize: Theme.body;font.weight: Font.DemiBold; Layout.leftMargin: Theme.sm; Layout.bottomMargin: Theme.xs }
-            C.MenuAction { objectName: "newBoardInFolderButton"; text: "Novo quadro"; iconName: "plus"; Layout.fillWidth: true; enabled: !App.documentBusy; onClicked: { fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()}) } }
-            C.MenuAction { objectName: "saveBoardAsButton";text: "Salvar como";iconName: "save";Layout.fillWidth: true;enabled: !App.documentBusy;onClicked: { fileOptions.close();root.saveAsRequested() } }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
-            C.MenuAction { objectName: "importBoardButton";text: "Importar quadro";iconName: "folder";Layout.fillWidth: true;enabled: !App.documentBusy;onClicked: { fileOptions.close();root.importBoardRequested() } }
-            C.MenuAction { objectName: "importPdfButton";text: "Importar PDF";iconName: "pdfImport";Layout.fillWidth: true;enabled: !App.documentBusy;onClicked: { fileOptions.close();root.importPdfRequested() } }
-            C.MenuAction { objectName: "exportPdfButton";text: "Exportar PDF";iconName: "pdfExport";Layout.fillWidth: true;enabled: !App.documentBusy && !App.exporting;onClicked: { fileOptions.close();root.exportPdfRequested() } }
-            C.MenuAction { visible: root.width<700; text: "Fundo da página"; iconName: "background"; Layout.fillWidth: true; onClicked: {fileOptions.close();backgroundOptions.open()} }
-            C.MenuAction { visible: root.width<800; text: "Navegador lateral"; iconName: "planet"; Layout.fillWidth: true; onClicked: {fileOptions.close();root.browserCreated=true;root.browserOpen=!root.browserOpen} }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; Layout.topMargin: Theme.xs; Layout.bottomMargin: Theme.xs; color: Theme.border }
-            Text { text: "O arquivo .scalar guarda todas as páginas e objetos para abrir em outro computador.";Layout.fillWidth: true;wrapMode: Text.WordWrap;color: Theme.secondary;font.pixelSize: Theme.caption }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: backgroundButton; visible: root.width>=700;objectName: "backgroundOptionsButton";iconName: "background"; label: "Personalizar fundo e grade da página"; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("background")}) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? "Fechar navegador lateral" : "Abrir navegador lateral"; selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleBrowser()}) }
         }
     }
     FloatingToolbar {
@@ -376,12 +482,12 @@ Item {
         activeTool: board.tool
         penColor: board.penColor
         markerColor: board.markerColor
-        onToolSelected: tool => root.finishTextThen(function(){ root.recorder.closePreview();board.tool=tool;board.forceActiveFocus() })
-        onPenOptionsRequested: root.togglePanel(penOptions)
-        onShapeOptionsRequested: root.togglePanel(shapeOptions)
-        onEraserOptionsRequested: root.togglePanel(eraserOptions)
+        onToolSelected: tool => root.finishTextThen(function(){ root.recorder.closePreview();board.tool=tool;root.showToolOptions() })
+        onPenOptionsRequested: root.showToolOptions()
+        onShapeOptionsRequested: { if(!toolOptions.shapes)board.tool="rectangle";root.showToolOptions() }
+        onEraserOptionsRequested: root.showToolOptions()
         onImageRequested: root.imageRequested()
-        onGeometryOptionsRequested: root.togglePanel(geometryOptions)
+        onGeometryOptionsRequested: root.showToolOptions()
     }
     C.ConstructionTimeline {
         id: constructionTimeline
@@ -419,45 +525,8 @@ Item {
         onFinished: { const action=root.afterTextEdit;root.afterTextEdit=null;if(action)action() }
     }
     C.ImageCropOverlay { canvas: board; anchors.fill: board; z: .5 }
-    GeometryOptions {
-        id: geometryOptions; canvas: board
-        maximumHeight: Math.max(Theme.section*3,toolbar.y-root.headerHeight-Theme.lg*3)
-        function reposition() { x=Math.max(Theme.lg,(board.width-width)/2); y=Math.max(Theme.lg,toolbar.y-height-Theme.md) }
-        onAboutToShow: reposition()
-        onHeightChanged: Qt.callLater(reposition)
-        Connections {
-            target: root
-            function onWidthChanged() { Qt.callLater(geometryOptions.reposition) }
-            function onHeightChanged() { Qt.callLater(geometryOptions.reposition) }
-        }
-        onClosed: board.forceActiveFocus()
-    }
     PagesPanel { id: pagesPanel; x: Math.max(Theme.lg,root.width-width-Theme.lg); y: root.headerHeight; onClosed: board.forceActiveFocus() }
-    BackgroundOptions { id: backgroundOptions; x: Math.max(Theme.lg,root.width-width-Theme.lg); y: root.headerHeight;onPageSizeChanged: board.fitPage() }
-    PenOptions {
-        id: penOptions; canvas: board
-        function reposition() { x = Math.max(Theme.lg,(board.width-width)/2); y = Math.max(Theme.lg,toolbar.y-height-Theme.md) }
-        onAboutToShow: reposition()
-        onHeightChanged: Qt.callLater(reposition)
-        Connections {
-            target: root
-            function onWidthChanged() { penOptions.reposition() }
-            function onHeightChanged() { Qt.callLater(penOptions.reposition) }
-        }
-    }
-    ShapeOptions { id: shapeOptions; canvas: board; x: Math.max(Theme.lg, (board.width-width)/2); y: Math.max(Theme.lg,toolbar.y-height-Theme.md) }
-    C.GlassPopover {
-        id: eraserOptions; objectName: "eraserOptions"; x: Math.max(Theme.lg,(board.width-width)/2); y: toolbar.y-height-Theme.md
-        contentItem: ColumnLayout {
-            Text { text: "Borracha por trecho"; color: Theme.text; font.pixelSize: Theme.body }
-            Text { text: "Raio · " + board.eraserRadius.toFixed(1) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption }
-            C.ModernSlider { from: 0.5; to: 12; value: board.eraserRadius; onMoved: board.eraserRadius = value; Layout.preferredWidth: Theme.propertiesWidth }
-            Text { text: "+ ou ] para aumentar · - ou [ para diminuir\nSegure a tecla para ajustar · raio de 0,5 a 12 mm"; color: Theme.secondary; font.pixelSize: Theme.caption }
-            C.ModernCheckBox { objectName: "eraseShapesCheckBox"; text: "Apagar formas também"; checked: board.eraserShapes; onToggled: board.eraserShapes=checked }
-            Text { text: "Segure Ctrl para apagar trechos de formas\ntemporariamente."; color: Theme.secondary; font.pixelSize: Theme.caption }
-            Text { text: "Segure Shift para restaurar trechos apagados."; color: Theme.secondary; font.pixelSize: Theme.caption }
-        }
-    }
+    PenOptions { id: penOptions; canvas: board }
     Text {
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.lg
         width: Math.min(implicitWidth, board.width-Theme.xxl)
@@ -470,8 +539,7 @@ Item {
         const typing=focus && (focus.hasOwnProperty("textDocument") || focus.hasOwnProperty("acceptableInput"))
         return !typing && !inlineText.active && !projectTitle.editing && !zoomControl.editing && !root.overlaysOpen
             && !App.documentBusy && !board.drawing && !selectionExport.visible && !selectionMenu.visible
-            && !fileOptions.visible && !pagesPanel.visible && !geometryOptions.visible && !shapeOptions.visible
-            && !eraserOptions.visible && !backgroundOptions.visible && !backgroundOptions.colorDialogOpen && !penOptions.colorDialogOpen
+            && !pagesPanel.visible && !backgroundOptions.colorDialogOpen && !penOptions.colorDialogOpen && !properties.popupOpen
     }
     Repeater {
         model: 7
@@ -480,7 +548,7 @@ Item {
             Shortcut { sequences: App.commands.bindings["color"+(index+1)]; context: Qt.ApplicationShortcut; enabled: !App.constructionPlayback && !root.browserFocused && root.penColorShortcutsEnabled; onActivated: penOptions.pickColor(index) }
         }
     }
-    readonly property bool eraserSizeShortcutsEnabled: board.tool === "eraser" && (board.enabled || eraserOptions.visible) && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing
+    readonly property bool eraserSizeShortcutsEnabled: board.tool === "eraser" && board.enabled && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing
     Shortcut { sequences: App.commands.bindings.eraserIncrease; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(true) }
     Shortcut { sequences: App.commands.bindings.eraserDecrease; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(false) }
     Shortcut { sequences: App.commands.bindings.copy; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !projectTitle.editing && !zoomControl.editing && (board.fragmentSelected || board.selectedCount > 0); onActivated: board.copySelection() }

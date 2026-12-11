@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
+import "../theme"
 RowLayout {
     id: root
     property var canvas
+    property bool showLabels: false
     visible: canvas && canvas.selectedCount>=3 && !canvas.imageCropping
     spacing: 2
     Repeater {
@@ -11,7 +13,13 @@ RowLayout {
             required property var modelData
             objectName: "distributeSelection_"+modelData.axis
             iconName: modelData.icon; label: modelData.hint; compact: true
-            implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: 32
+            implicitWidth: root.showLabels ? 120 : 32; implicitHeight: root.showLabels ? 44 : 32; Layout.minimumWidth: 32; Layout.fillWidth: root.showLabels
+            padding: root.showLabels ? 8 : 4
+            contentItem: RowLayout {
+                spacing: Theme.sm
+                Icon { name: modelData.icon; color: Theme.text; Layout.preferredWidth: 18; Layout.preferredHeight: 18; Layout.alignment: Qt.AlignHCenter }
+                Text { visible: root.showLabels; text: modelData.axis==="horizontal" ? "Horizontal" : "Vertical"; color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
+            }
             onClicked: root.canvas.distributeSelection(modelData.axis)
         }
     }

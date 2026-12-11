@@ -3,10 +3,8 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMimeData>
-#include <QBuffer>
-#include <QPainter>
-#include "rendering/PageRenderer.h"
 #include "persistence/ProjectStore.h"
+#include "clipboard/SelectionClipboard.h"
 namespace scalar {
 bool CanvasItem::hasVisibleInk(const CanvasObject& object,std::optional<Point> near) const{
     if(!properties(object).visible)return false;
@@ -105,7 +103,8 @@ const std::vector<CanvasObject>& CanvasItem::selectedObjects() const{
 Bounds CanvasItem::selectedBounds() const{
     if(affineSelectionPreview_){const auto r=selectionPreviewTransform_.mapRect(QRectF(editBounds_.left,editBounds_.top,editBounds_.width(),editBounds_.height()));return {r.left(),r.top(),r.right(),r.bottom()};}
     const auto& selected=selectedObjects();if(selected.empty())return {};
-    auto b=bounds(selected[0]);for(const auto& o:selected){const auto r=bounds(o);b.left=std::min(b.left,r.left);b.right=std::max(b.right,r.right);b.top=std::min(b.top,r.top);b.bottom=std::max(b.bottom,r.bottom);}return b;
+    const auto extent=[&](const CanvasObject& object){auto visual=object;if(auto* image=std::get_if<ImageObject>(&visual))image->corners=visibleImageCorners(*image);return bounds(visual);};
+    auto b=extent(selected[0]);for(const auto& o:selected){const auto r=extent(o);b.left=std::min(b.left,r.left);b.right=std::max(b.right,r.right);b.top=std::min(b.top,r.top);b.bottom=std::max(b.bottom,r.bottom);}return b;
 }
 QRectF CanvasItem::selectionRect() const{
     Bounds b;if(state_==State::Marquee||state_==State::CreatingText)b={std::min(dragStart_.x,lastPan_.x),std::min(dragStart_.y,lastPan_.y),std::max(dragStart_.x,lastPan_.x),std::max(dragStart_.y,lastPan_.y)};else if(selectedCount())b=selectedBounds();else return {};
@@ -195,6 +194,7 @@ void CanvasItem::selectionUpdated(){
         for(const auto& object:selected)std::visit([&](const auto& item){using T=std::decay_t<decltype(item)>;
             if constexpr(std::is_same_v<T,StrokeObject>){for(const auto& sample:item.samples)include(sample.position);}
             else if constexpr(std::is_same_v<T,ShapeObject>){for(auto p:shapeOutline(item))include(p);}
+            else if constexpr(std::is_same_v<T,ImageObject>){for(auto p:visibleImageCorners(item))include(p);}
             else {for(auto p:item.corners)include(p);}
         },object);
         if(localBounds)selectionFrame_={rotatePoint({localBounds->left,localBounds->top},{},angle),localBounds->width(),localBounds->height(),angle};
@@ -216,6 +216,10 @@ void CanvasItem::beginSelection(Point p,Qt::KeyboardModifiers modifiers){
         else {marqueeAdditive_=bool(modifiers&Qt::ShiftModifier);if(!marqueeAdditive_)selection_.clear();state_=State::Marquee;lastPan_=p;selectionUpdated();return;}}
     selectionUpdated();editBefore_=selectedObjects();editPreview_=editBefore_;editBounds_=selectedBounds();editFrame_=selectionFrame_;textResizeVisual_.reset();
     affineSelectionPreview_=editBefore_.size()>1&&(state_==State::Moving||state_==State::Resizing||state_==State::Rotating);
+    // A masked image uses raster tiles. Translate their existing scene nodes
+    // throughout the gesture instead of rebuilding every tile on each event.
+    if(state_==State::Moving&&editBefore_.size()==1)if(const auto* image=std::get_if<ImageObject>(&editBefore_.front()))
+        affineSelectionPreview_=image->eraseMask.has_value()||!image->erasedRegions.empty();
     selectionPreviewTransform_.reset();previewTransformCenter_={};previewTranslation_={};previewScale_=1;previewRotation_=0;
     if(editBefore_.size()==1)if(const auto* text=std::get_if<TextObject>(&editBefore_[0]))editTextSize_=textNaturalSize(*text);
     selectionUpdated();updateCursor();
@@ -316,61 +320,73 @@ void CanvasItem::deleteSelection(){
     if(selectedGuide_=="ruler"){setRulerVisible(false);setTool("select");selectedGuide_.clear();emit geometryToolsChanged();return;}
     if(!controller_)return;std::vector<ObjectChange> changes;for(auto o:selectedObjects())changes.push_back({o,{}});selection_.clear();controller_->changeObjects(std::move(changes),CommandKind::DeleteObject);selectionUpdated();
 }
-void CanvasItem::copySelection(){
-    if(!controller_||!controller_->page())return;
-    const auto selected=fragmentSelected()?std::vector<CanvasObject>{*fragmentImage_}:selectedObjects();if(selected.empty())return;
-    Page page;page.id=newId();page.size=controller_->page()->size;
-    for(const auto& object:selected)std::visit([&](const auto& item){
+bool CanvasItem::copySelection(){
+    if(!controller_||!controller_->page())return false;
+    auto selected=fragmentSelected()?std::vector<CanvasObject>{*fragmentImage_}:selectedObjects();if(selected.empty())return false;
+    Page page;page.id=newId();page.size=controller_->page()->size;page.background=controller_->page()->background;
+    for(auto& object:selected)std::visit([&](auto& item){
         using T=std::decay_t<decltype(item)>;
-        if constexpr(std::is_same_v<T,StrokeObject>)page.strokes.push_back(item);
-        else if constexpr(std::is_same_v<T,ShapeObject>)page.shapes.push_back(item);
-        else if constexpr(std::is_same_v<T,ImageObject>)page.images.push_back(item);
-        else page.texts.push_back(item);
+        if constexpr(std::is_same_v<T,StrokeObject>)page.strokes.push_back(std::move(item));
+        else if constexpr(std::is_same_v<T,ShapeObject>)page.shapes.push_back(std::move(item));
+        else if constexpr(std::is_same_v<T,ImageObject>)page.images.push_back(std::move(item));
+        else page.texts.push_back(std::move(item));
     },object);
     Project project;project.id=newId();project.name="Clipboard";project.pages.push_back(std::move(page));
-    QImage bitmap=fragmentSelected()?fragmentBitmap_:QImage{};
-    if(bitmap.isNull()){
-        auto preview=project.pages.front();preview.size.infinite=true;preview.background=controller_->page()->background;
-        const auto area=pageRenderBounds(preview,.5);
-        const double scale=std::min({8.,4096/std::max(area.width(),area.height()),std::sqrt(8000000/std::max(.001,area.width()*area.height()))});
-        bitmap=QImage(std::max(1,int(std::ceil(area.width()*scale))),std::max(1,int(std::ceil(area.height()*scale))),QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::transparent);
-        QPainter painter(&bitmap);painter.scale(scale,scale);painter.translate(-area.left,-area.top);
-        const auto error=paintPage(painter,preview,scale,false);painter.end();if(!error.isEmpty())return;
-    }
-    // Keep straight alpha for native bitmap consumers and advertise PNG first
-    // so other applications can read the original colors and transparency.
-    bitmap=bitmap.convertToFormat(QImage::Format_ARGB32);
-    QByteArray png;QBuffer buffer(&png);if(!buffer.open(QIODevice::WriteOnly)||!bitmap.save(&buffer,"PNG"))return;
-    auto* mime=new QMimeData;
-    mime->setData("image/png",png);
-#ifdef Q_OS_WIN
-    mime->setData("application/x-qt-windows-mime;value=\"PNG\"",png);
-#endif
-    mime->setImageData(bitmap);
-    mime->setData("application/x-scalar-selection",ProjectStore::serialize(project));
-    QGuiApplication::clipboard()->setMimeData(mime);
+    const bool copied=setSelectionClipboard(std::move(project),fragmentSelected()?fragmentBitmap_:QImage{});
+    if(!copied)controller_->reportClipboardStatus(tr("Não foi possível copiar. Tente novamente."));
+    return copied;
 }
 void CanvasItem::pasteSelection(bool atContext){
-    if(!controller_||!controller_->page()||controller_->documentBusy())return;
+    if(!controller_||!controller_->page())return;
     auto center=pastePosition();
     if(atContext&&contextPointerPosition_){const auto p=world(*contextPointerPosition_);center={p.x,p.y};}
-    const auto* mime=QGuiApplication::clipboard()->mimeData();
-    if(!mime||!mime->hasFormat("application/x-scalar-selection")){controller_->pasteImage(center);return;}
-    const auto loaded=ProjectStore::deserialize(mime->data("application/x-scalar-selection"));
-    if(!loaded||loaded.project.pages.empty())return;
-    auto copied=objects(loaded.project.pages.front());if(copied.empty())return;
+    auto snapshot=selectionClipboardProject();
+    if(!snapshot){
+        const auto* mime=QGuiApplication::clipboard()->mimeData();
+        if(!mime||!mime->hasFormat("application/x-scalar-selection")){
+            if(controller_->documentBusy())controller_->reportClipboardStatus(tr("Aguarde o carregamento do quadro para colar a imagem."));
+            else controller_->pasteImage(center);
+            return;
+        }
+        auto loaded=ProjectStore::deserialize(mime->data("application/x-scalar-selection"));
+        if(!loaded){controller_->reportClipboardStatus(tr("Não foi possível colar: %1").arg(loaded.error));return;}
+        snapshot=std::make_shared<const Project>(std::move(loaded.project));
+    }
+    if(snapshot->pages.empty())return;
+    disconnect(pendingPasteConnection_);pendingPasteConnection_={};
+    if(controller_->documentBusy()){
+        const auto pageId=controller_->page()->id;
+        // Retain the clipboard at the time of the shortcut. The receiver
+        // cancels this connection if the canvas is destroyed.
+        pendingPasteConnection_=connect(controller_,&AppController::changed,this,[this,snapshot,center,pageId]{
+            if(!controller_->page()||controller_->page()->id!=pageId){
+                disconnect(pendingPasteConnection_);pendingPasteConnection_={};return;
+            }
+            if(controller_->documentBusy())return;
+            disconnect(pendingPasteConnection_);pendingPasteConnection_={};
+            pasteObjects(objects(snapshot->pages.front()),center);
+            controller_->reportClipboardStatus(tr("Seleção colada."));
+        });
+        controller_->reportClipboardStatus(tr("Aguardando o carregamento para colar a seleção…"));
+        return;
+    }
+    pasteObjects(objects(snapshot->pages.front()),center);
+}
+void CanvasItem::pasteObjects(std::vector<CanvasObject> copied,QPointF center){
+    if(copied.empty())return;
     // Keep relative geometry and center the pasted group under the mouse.
     auto box=bounds(copied.front());
     for(const auto& object:copied){const auto b=bounds(object);box.left=std::min(box.left,b.left);box.top=std::min(box.top,b.top);box.right=std::max(box.right,b.right);box.bottom=std::max(box.bottom,b.bottom);}
     const Point offset{center.x()-(box.left+box.right)/2,center.y()-(box.top+box.bottom)/2};
     std::stable_sort(copied.begin(),copied.end(),[](const auto& a,const auto& b){return properties(a).zIndex<properties(b).zIndex;});
     selection_.clear();std::vector<ObjectChange> changes;auto z=controller_->nextZIndex();
-    for(auto object:copied){object=transformed(object,{},offset);const auto id=newId();
+    changes.reserve(copied.size());
+    for(auto& source:copied){auto object=transformed(source,{},offset);const auto id=newId();
         if(const auto* image=std::get_if<ImageObject>(&object)){
             const auto& png=*image->png;controller_->cacheImage(id,QImage::fromData(png.data(),int(png.size()),"PNG"));
         }
         std::visit([&](auto& item){item.id=id;item.properties.zIndex=z++;},object);
-        changes.push_back({{},object});selection_.select(id,true);
+        changes.push_back({{},std::move(object)});selection_.select(id,true);
     }
     controller_->changeObjects(std::move(changes),CommandKind::AddObject);setTool("select");selectionUpdated();
 }

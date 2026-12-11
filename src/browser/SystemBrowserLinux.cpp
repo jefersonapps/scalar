@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QWindow>
@@ -75,6 +76,8 @@ SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std:
     connect(this,&QQuickItem::enabledChanged,this,&SystemBrowser::syncGeometry);
 }
 SystemBrowser::~SystemBrowser(){
+    if(previewMouseGrabbed_&&window())window()->setMouseGrabEnabled(false);
+    for(auto* child:children())disconnect(child,nullptr,this,nullptr);
     disconnect(this,nullptr,this,nullptr);disconnect(&native_->process,nullptr,this,nullptr);
     if(native_->window){native_->window->removeEventFilter(this);disconnect(native_->window,nullptr,this,nullptr);}
 }
@@ -103,6 +106,14 @@ void SystemBrowser::initialize(){
 }
 void SystemBrowser::syncGeometry(){
     if(!native_->child){if(isVisible()&&error_.isEmpty())initialize();return;}
+    if(resizing_){
+        if(!previewPresented_&&!suspended_)return;
+        if(native_->child->isVisible()){
+            native_->child->hide();native_->command({{"op","focus"},{"focused",false}});
+            if(window())window()->requestActivate();focused_=false;emit changed();
+        }
+        return;
+    }
     const auto origin=mapToScene(QPointF(0,0));
     const QRect bounds(qRound(origin.x()),qRound(origin.y()),qMax(1,qRound(width())),qMax(1,qRound(height())));
     if(native_->child->geometry()!=bounds)native_->child->setGeometry(bounds);
@@ -119,6 +130,11 @@ void SystemBrowser::syncGeometry(){
 void SystemBrowser::geometryChange(const QRectF& next,const QRectF& previous){QQuickItem::geometryChange(next,previous);syncGeometry();}
 void SystemBrowser::itemChange(ItemChange change,const ItemChangeData& data){QQuickItem::itemChange(change,data);if(change==ItemVisibleHasChanged||change==ItemEnabledHasChanged||change==ItemDevicePixelRatioHasChanged)syncGeometry();}
 void SystemBrowser::setSuspended(bool value){if(value==suspended_)return;suspended_=value;syncGeometry();emit suspendedChanged();}
+QImage SystemBrowser::captureResizeImage() const {
+    if(!native_->child||!native_->child->isVisible()||!native_->child->screen())return {};
+    return native_->child->screen()->grabWindow(native_->child->winId()).toImage()
+        .scaled(ResizePreviewExtent,ResizePreviewExtent,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+}
 void SystemBrowser::updateState(){emit changed();}
 void SystemBrowser::navigate(const QString& address){
     const auto target=addressUrl(address);if(target.isEmpty())return;url_=target;error_.clear();loading_=true;

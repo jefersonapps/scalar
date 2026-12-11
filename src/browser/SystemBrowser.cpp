@@ -79,6 +79,8 @@ SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std:
     connect(this,&QQuickItem::enabledChanged,this,&SystemBrowser::syncGeometry);
 }
 SystemBrowser::~SystemBrowser(){
+    if(previewMouseGrabbed_&&window())window()->setMouseGrabEnabled(false);
+    for(auto* child:children())disconnect(child,nullptr,this,nullptr);
     // QQuickItem can emit windowChanged while its base destructor detaches it.
     // Disconnect before Native is destroyed, so that slot cannot access freed state.
     disconnect(this,nullptr,this,nullptr);
@@ -217,7 +219,7 @@ void SystemBrowser::initialize(){
                         }return S_OK;
                     }).Get(),&token);
                     controller->add_GotFocus(Callback<ICoreWebView2FocusChangedEventHandler>([guard](ICoreWebView2Controller*,IUnknown*)->HRESULT{
-                        if(guard){
+                        if(guard&&!guard->resizing_&&!guard->suspended_){
                             // Keep the QML focus scope in sync with the native
                             // child, so the address field and board relinquish
                             // focus without immediately stealing it back.
@@ -238,14 +240,16 @@ void SystemBrowser::initialize(){
 }
 void SystemBrowser::syncGeometry(){
 #ifdef Q_OS_WIN
+    if(resizing_&&!previewPresented_&&!suspended_&&isVisible()&&isEnabled()&&window()&&window()->isVisible())return;
     if(native_->controller&&window()){
         const auto topLeft=mapToScene(QPointF(0,0));const auto dpr=window()->devicePixelRatio();
         const auto rect=QRectF(topLeft,QSizeF(width(),height()));
         const auto clipped=rect.intersected(QRectF(0,0,window()->width(),window()->height()));
         RECT bounds{LONG(std::lround(clipped.left()*dpr)),LONG(std::lround(clipped.top()*dpr)),LONG(std::lround(clipped.right()*dpr)),LONG(std::lround(clipped.bottom()*dpr))};
+        const bool shown=isVisible()&&isEnabled()&&!suspended_&&!resizing_&&window()->isVisible()&&!clipped.isEmpty();
+        if(!shown){if(native_->visible){native_->controller->put_IsVisible(FALSE);native_->visible=false;}return;}
         const QRect nextBounds(bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top);
         if(nextBounds!=native_->bounds){native_->controller->put_Bounds(bounds);native_->bounds=nextBounds;}
-        const bool shown=isVisible()&&isEnabled()&&!suspended_&&window()->isVisible()&&!clipped.isEmpty();
         if(shown!=native_->visible){native_->controller->put_IsVisible(shown);native_->visible=shown;}
     }else if(isVisible()&&error_.isEmpty())QTimer::singleShot(0,this,&SystemBrowser::initialize);
 #endif
@@ -253,6 +257,31 @@ void SystemBrowser::syncGeometry(){
 void SystemBrowser::geometryChange(const QRectF& next,const QRectF& previous){QQuickItem::geometryChange(next,previous);syncGeometry();}
 void SystemBrowser::itemChange(ItemChange change,const ItemChangeData& data){QQuickItem::itemChange(change,data);if(change==ItemVisibleHasChanged||change==ItemEnabledHasChanged||change==ItemDevicePixelRatioHasChanged)syncGeometry();}
 void SystemBrowser::setSuspended(bool value){if(value==suspended_)return;suspended_=value;syncGeometry();emit suspendedChanged();}
+QImage SystemBrowser::captureResizeImage() const {
+#ifdef Q_OS_WIN
+    if(!native_->visible||native_->bounds.isEmpty()||!window())return {};
+    const auto size=native_->bounds.size().scaled(ResizePreviewExtent,ResizePreviewExtent,Qt::KeepAspectRatio);
+    POINT origin{};if(!ClientToScreen(reinterpret_cast<HWND>(window()->winId()),&origin))return {};
+    const auto screen=GetDC(nullptr);if(!screen)return {};
+    const auto dc=CreateCompatibleDC(screen);if(!dc){ReleaseDC(nullptr,screen);return {};}
+    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=size.width();info.bmiHeader.biHeight=-size.height();
+    info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+    void* pixels=nullptr;const auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+    QImage result;
+    if(bitmap&&pixels){
+        const auto previous=SelectObject(dc,bitmap);SetStretchBltMode(dc,HALFTONE);SetBrushOrgEx(dc,0,0,nullptr);
+        // Sample the visible native child directly into the tiny DIB. Avoid a
+        // full-resolution screenshot, PNG capture or browser IPC on press.
+        if(StretchBlt(dc,0,0,size.width(),size.height(),screen,origin.x+native_->bounds.x(),origin.y+native_->bounds.y(),native_->bounds.width(),native_->bounds.height(),SRCCOPY|CAPTUREBLT))
+            result=QImage(static_cast<uchar*>(pixels),size.width(),size.height(),size.width()*4,QImage::Format_RGB32).copy();
+        SelectObject(dc,previous);DeleteObject(bitmap);
+    }
+    DeleteDC(dc);ReleaseDC(nullptr,screen);return result;
+#else
+    return {};
+#endif
+}
 void SystemBrowser::updateState(){
 #ifdef Q_OS_WIN
     if(!native_->view)return;

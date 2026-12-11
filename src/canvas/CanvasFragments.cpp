@@ -18,6 +18,34 @@ QRectF inkBounds(const CanvasObject& object){
 bool hasPixels(const QImage& image){
     for(int y=0;y<image.height();++y){const auto* row=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=0;x<image.width();++x)if(qAlpha(row[x]))return true;}return false;
 }
+// Measure the remaining pixels in the image's own coordinates. Keep the
+// original pixels and erasure history; only discard empty outer rows/columns.
+QRect remainingImageRect(const ImageObject& image,const QImage& bitmap){
+    if(bitmap.isNull()||image.corners.size()!=4)return bitmap.rect();
+    const auto origin=image.corners[0],a=(image.corners[1]-origin)*(1./bitmap.width()),b=(image.corners[3]-origin)*(1./bitmap.height());
+    bool invertible=false;const auto toPixels=QTransform(a.x,a.y,b.x,b.y,origin.x,origin.y).inverted(&invertible);
+    if(!invertible)return bitmap.rect();
+    auto visible=bitmap.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if(image.eraseMask){
+        QPainter painter(&visible);painter.setTransform(toPixels);painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+        paintEraseMask(painter,*image.eraseMask,decodeEraseMask(*image.eraseMask));
+    }
+    if(!image.erasedRegions.empty()){
+        QImage coverage(bitmap.size(),QImage::Format_ARGB32_Premultiplied);coverage.fill(Qt::white);
+        QPainter painter(&coverage);painter.setTransform(toPixels);painter.setRenderHint(QPainter::Antialiasing);painter.setCompositionMode(QPainter::CompositionMode_Source);
+        for(const auto& region:image.erasedRegions){
+            painter.setPen(QPen(region.restore?QColor(Qt::white):QColor(Qt::transparent),2*region.radius,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            if(region.from==region.to)painter.drawPoint(QPointF(region.from.x,region.from.y));
+            else painter.drawLine(QPointF(region.from.x,region.from.y),QPointF(region.to.x,region.to.y));
+        }
+        painter.end();QPainter apply(&visible);apply.setCompositionMode(QPainter::CompositionMode_DestinationIn);apply.drawImage(0,0,coverage);
+    }
+    int left=visible.width(),top=visible.height(),right=-1,bottom=-1;
+    // Resampling accumulated masks can leave alpha=1 in erased rows. Those
+    // rounding remnants must not extend selection to the old image edge.
+    for(int y=0;y<visible.height();++y){const auto* row=reinterpret_cast<const QRgb*>(visible.constScanLine(y));for(int x=0;x<visible.width();++x)if(qAlpha(row[x])>1||(qAlpha(row[x])&&qAlpha(bitmap.pixel(x,y))<=1)){left=std::min(left,x);right=std::max(right,x);top=std::min(top,y);bottom=y;}}
+    return right<left?QRect{}:QRect(QPoint(left,top),QPoint(right,bottom));
+}
 CanvasObject rectangularHole(CanvasObject object,QRectF cut){
     std::visit([&](auto& item){
         if constexpr(requires{item.eraseMask;}){
@@ -33,9 +61,28 @@ CanvasObject rectangularHole(CanvasObject object,QRectF cut){
     },object);return object;
 }
 }
+std::vector<Point> CanvasItem::visibleImageCorners(const ImageObject& image) const {
+    if(!controller_||image.corners.size()!=4||imageCropping_)return image.corners;
+    const auto bitmap=controller_->image(image.id);if(bitmap.isNull())return image.corners;
+    // Gesture transforms preserve normalized pixel extents. Scanning again on
+    // every resize or rotation would make selection itself stall the pointer.
+    const bool transforming=!editPreview_.empty()&&(state_==State::Moving||state_==State::Resizing||state_==State::Rotating);
+    auto it=imageVisibleExtents_.find(image.id);
+    if(it==imageVisibleExtents_.end()||it->second.bitmapKey!=bitmap.cacheKey()||(!transforming&&it->second.revision!=image.properties.revision)){
+        if(imageVisibleExtents_.size()>32)imageVisibleExtents_.clear();
+        it=imageVisibleExtents_.insert_or_assign(image.id,ImageVisibleExtent{image.properties.revision,bitmap.cacheKey(),remainingImageRect(image,bitmap)}).first;
+    }
+    const auto rect=it->second.pixels;if(rect.isEmpty())return {};
+    const auto origin=image.corners[0],horizontal=image.corners[1]-origin,vertical=image.corners[3]-origin;
+    const auto point=[&](double x,double y){return origin+horizontal*(x/bitmap.width())+vertical*(y/bitmap.height());};
+    return {point(rect.x(),rect.y()),point(rect.x()+rect.width(),rect.y()),point(rect.x()+rect.width(),rect.y()+rect.height()),point(rect.x(),rect.y()+rect.height())};
+}
 QPointF CanvasItem::pastePosition() const {
     QPointF local=pointerPosition_.value_or(QPointF(width()/2,height()/2));
     if(window())local=mapFromScene(window()->mapFromGlobal(QCursor::pos()));
+    // Header actions can leave the cursor outside the drawing area. Keep a
+    // subsequent paste visible instead of placing it underneath the controls.
+    if(!QRectF(0,0,width(),height()).contains(local))local={width()/2,height()/2};
     const auto p=world(local);return {p.x,p.y};
 }
 QRectF CanvasItem::fragmentSelectionRect() const {
@@ -115,7 +162,26 @@ void CanvasItem::prepareFragmentHoles(){
 void CanvasItem::commitFragment(bool removeOnly){
     if(!fragmentSelected()||!controller_||controller_->documentBusy())return;
     prepareFragmentHoles();std::vector<ObjectChange> changes;
-    for(std::size_t i=0;i<fragmentOriginals_.size();++i)changes.push_back({fragmentOriginals_[i],fragmentHoles_[i]});
+    for(std::size_t i=0;i<fragmentOriginals_.size();++i){
+        auto remaining=fragmentHoles_[i];
+        if(auto* source=std::get_if<ImageObject>(&remaining)){
+            const auto bitmap=controller_->image(source->id);const auto rect=remainingImageRect(*source,bitmap);
+            if(!bitmap.isNull()&&rect.isEmpty()){changes.push_back({fragmentOriginals_[i],{}});continue;}
+            if(!bitmap.isNull()&&rect!=bitmap.rect()){
+                const auto cropped=bitmap.copy(rect);const auto png=pngBytes(cropped);
+                if(png){
+                    const auto origin=source->corners[0],horizontal=source->corners[1]-origin,vertical=source->corners[3]-origin;
+                    const auto point=[&](double x,double y){return origin+horizontal*(x/bitmap.width())+vertical*(y/bitmap.height());};
+                    source->corners={point(rect.x(),rect.y()),point(rect.x()+rect.width(),rect.y()),point(rect.x()+rect.width(),rect.y()+rect.height()),point(rect.x(),rect.y()+rect.height())};
+                    if(source->cropSource){auto& crop=*source->cropSource;crop.left+=crop.width*rect.x()/bitmap.width();crop.top+=crop.height*rect.y()/bitmap.height();crop.width*=double(rect.width())/bitmap.width();crop.height*=double(rect.height())/bitmap.height();}
+                    source->id=newId();source->png=png;source->pixelWidth=rect.width();source->pixelHeight=rect.height();
+                    controller_->cacheImage(source->id,cropped);
+                    changes.push_back({fragmentOriginals_[i],{}});changes.push_back({{},remaining});continue;
+                }
+            }
+        }
+        changes.push_back({fragmentOriginals_[i],remaining});
+    }
     const auto image=*fragmentImage_;const auto bitmap=fragmentBitmap_;
     if(!removeOnly)changes.push_back({{},CanvasObject(image)});
     clearFragment();selection_.clear();if(!removeOnly)controller_->cacheImage(image.id,bitmap);controller_->changeObjects(std::move(changes),CommandKind::TransformObject);
@@ -123,6 +189,7 @@ void CanvasItem::commitFragment(bool removeOnly){
     selectionUpdated();
 }
 void CanvasItem::cutSelection(){
-    if(fragmentSelected()){copySelection();commitFragment(true);}else {copySelection();deleteSelection();}
+    if(!copySelection())return;
+    if(fragmentSelected())commitFragment(true);else deleteSelection();
 }
 }
