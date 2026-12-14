@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QTimer>
 #include <QFutureWatcher>
+#include <QThreadPool>
 #include <QColor>
 #include <QUrl>
 #include <memory>
@@ -58,6 +59,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool documentBusy READ documentBusy NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool pageImagesLoading READ pageImagesLoading NOTIFY changed)
+    Q_PROPERTY(bool pageLoading READ pageLoading NOTIFY changed)
     Q_PROPERTY(bool leaving READ leaving NOTIFY changed)
     Q_PROPERTY(QString leaveError READ leaveError NOTIFY changed)
     Q_PROPERTY(bool systemDark READ systemDark NOTIFY preferencesChanged)
@@ -111,6 +113,7 @@ public:
     Q_INVOKABLE void colorTextSelection(QObject* document,int start,int end,const QColor& color);
     Q_INVOKABLE QVariantList textFormats(QObject* document,bool defaultBold,bool defaultItalic) const;
     Q_INVOKABLE void setTextLineSpacing(QObject* document,double value);
+    Q_INVOKABLE void formatTextMetric(QObject* document,int start,int end,const QString& key,double value);
     Q_INVOKABLE void restoreTextFormats(QObject* document,const QVariantList& formats);
     Q_INVOKABLE void alignTextSelection(QObject* document,int start,int end,int alignment);
     Q_INVOKABLE int textAlignment(QObject* document,int position) const;
@@ -137,13 +140,15 @@ public:
     bool canRedo() const {if(constructionPlayback())return false;const auto i=histories_.find(page()?page()->id:"");return i!=histories_.end()&&i->second.canRedo();}
     bool dirty() const { return dirty_; }
     bool loading() const { return loading_; }
-    bool pageImagesLoading() const { return pageImagesPending_; }
+    bool pageImagesLoading() const { return pageImagesPending_||pageOpening_; }
+    bool pageLoading() const { return pageOpening_||pageImagesPending_; }
     bool leaving() const { return leaveAction_!=LeaveAction::None; }
     QString leaveError() const { return leaveError_; }
     bool systemDark() const;
-    bool documentBusy() const { return leaving()||loading_||pageImagesPending_||imageImportPending_||textPending_||trashPending_||pdfPending_||renamePending_||duplicatePending_||fillPending_; }
+    bool documentBusy() const { return leaving()||loading_||pageLoading()||imageImportPending_||textPending_||trashPending_||pdfPending_||renamePending_||duplicatePending_||fillPending_; }
     bool busy() const { return documentBusy()||savePending_; }
     QString status() const { return status_; }
+    Q_INVOKABLE void setNumericDragCursor(QObject* field,bool active);
     void reportClipboardStatus(const QString& message) { status_=message;emit changed(); }
     QVariantList trashedProjects() const {return library_->trash();}
     Q_INVOKABLE bool projectFileMissing(const QString& id) const;
@@ -198,6 +203,9 @@ public:
     bool exporting() const {return exportPending_;}
     Q_INVOKABLE void exportPdf(const QUrl& url);
     Q_INVOKABLE QUrl suggestedPdfExportFile(const QUrl& folder) const;
+    Q_INVOKABLE QUrl suggestedSaveFile(const QUrl& folder,QString name,const QString& extension) const;
+    Q_PROPERTY(bool manualSaving READ manualSaving NOTIFY changed)
+    bool manualSaving() const { return manualSaving_; }
     void exportSelection(std::vector<CanvasObject> selected,const QUrl& url,bool svg);
     void refreshPdf(double scale){if(page())pdfCache_.request(page()->pdf,page()->size,scale);}
     QImage pdfImage() const {return pdfCache_.image();}
@@ -211,13 +219,14 @@ public:
     Q_INVOKABLE void importImages(const QVariantList& urls,QPointF center);
     Q_INVOKABLE void pasteImage(QPointF center);
     void importImageData(QImage image,QPointF center);
-    void cacheImage(const std::string& id,const QImage& image){images_.insert(QString::fromStdString(id),image);}
+    void cacheImage(const std::string& id,const QImage& image){preparedImages_.remove(QString::fromStdString(id));images_.insert(QString::fromStdString(id),image);}
     void aliasImage(const std::string& from,const std::string& to){images_.insert(QString::fromStdString(to),image(from));textMeshes_.insert(QString::fromStdString(to),textMeshes_.value(QString::fromStdString(from)));textMathColors_.insert(QString::fromStdString(to),textMathColors_.value(QString::fromStdString(from)));textSizes_.insert(QString::fromStdString(to),textSize(from));}
     std::span<const Point> mathGeometry(const std::string& id) const {const auto i=textMeshes_.constFind(QString::fromStdString(id));return i==textMeshes_.cend()?std::span<const Point>{}:std::span<const Point>{i.value()};}
     QSizeF textSize(const std::string& id) const {return textSizes_.value(QString::fromStdString(id));}
     std::span<const MathColorRun> mathColors(const std::string& id) const {const auto i=textMathColors_.constFind(QString::fromStdString(id));return i==textMathColors_.cend()?std::span<const MathColorRun>{}:std::span<const MathColorRun>{i.value()};}
     void cacheTextVisual(const std::string& id,const TextVisual& visual){const auto key=QString::fromStdString(id);images_.insert(key,visual.text);textMeshes_.insert(key,visual.math);textSizes_.insert(key,visual.naturalSize);textMathColors_.insert(key,visual.mathColors);}
     QImage image(const std::string& id) const {return images_.value(QString::fromStdString(id));}
+    QImage preparedImage(const ImageObject& image) const {const auto found=preparedImages_.constFind(QString::fromStdString(image.id));return found!=preparedImages_.cend()&&found->matches(image)?found->bitmap:QImage{};}
     void changeObjects(std::vector<ObjectChange> changes,CommandKind kind);
     void eraseObjects(std::vector<ObjectChange> changes,std::vector<StrokeObject> recoverable);
     void fillRegion(Point seed,QColor color,double opacity=.10);
@@ -240,8 +249,11 @@ public:
     Q_INVOKABLE void open(const QUrl& url);
     Q_INVOKABLE void openPath(const QString& path);
     Q_INVOKABLE bool canImportProject(const QUrl& url) const;
-    Q_INVOKABLE void requestImportProject(const QUrl& url,const QString& folderId={});
+    Q_INVOKABLE void requestImportProject(const QUrl& url,const QString& folderId={},bool openAfterImport=false);
     Q_INVOKABLE void home();
+    Q_INVOKABLE QString exportBackup(const QUrl& file);
+    Q_INVOKABLE QString importBackup(const QUrl& file);
+    Q_INVOKABLE QString factoryReset();
     Q_INVOKABLE void recover();
     Q_INVOKABLE void discardRecovery();
     Q_INVOKABLE bool shutdown();
@@ -269,6 +281,7 @@ signals:
 protected:
     bool eventFilter(QObject* watched,QEvent* event) override;
 private:
+    QString replaceFromBackup(const QString& archive);
     ConstructionRecorder recorder_;
     bool toolbarBlurSupportChecked_=false;
     bool toolbarBlurSupported_=false;
@@ -285,11 +298,13 @@ private:
     void beginSave();
     bool flush();
     void finishSave();
-    enum class LeaveAction { None, Home, Shutdown, ImportProject, NewProject };
+    enum class LeaveAction { None, Home, Shutdown, ImportProject, NewProject, OpenProject };
     LeaveAction leaveAction_=LeaveAction::None;
     QString leaveError_;
     QTimer leaveTimer_;
     bool savePending_=false;
+    bool manualSaving_=false;
+    QString queuedSaveAs_;
     bool coverDirty_=true;
     void beginLeaving(LeaveAction action);
     void continueLeaving();
@@ -333,6 +348,16 @@ private:
     bool renamePending_=false;
     void finishRename();
     QFutureWatcher<OpenProjectResult> loadWatcher_;
+    QFutureWatcher<OpenProjectResult> pageOpenWatcher_,prefetchWatcher_;
+    QThreadPool prefetchPool_;
+    QHash<QString,OpenProjectResult> preparedPages_;
+    quint64 projectGeneration_=0,pageOpenGeneration_=0,prefetchGeneration_=0;
+    int prefetchIndex_=1;
+    bool pageOpening_=false;
+    std::string pendingPageId_;
+    void prefetchNextPage();
+    void beginPageOpen(int index);
+    void finishPageOpen(OpenProjectResult result);
     QFutureWatcher<std::vector<ImportedImage>> imageWatcher_;
     QFutureWatcher<PageImages> pageImagesWatcher_;
     bool pageImagesPending_=false;
@@ -354,6 +379,7 @@ private:
     QString importProjectId_;
     QString importPageId_;
     QHash<QString,QImage> images_;
+    QHash<QString,PreparedImage> preparedImages_;
     QHash<QString,std::vector<Point>> textMeshes_;
     QHash<QString,std::vector<MathColorRun>> textMathColors_;
     QHash<QString,QSizeF> textSizes_;

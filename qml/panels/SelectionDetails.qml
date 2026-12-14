@@ -8,6 +8,7 @@ Item {
     id: root
     objectName: "selectionDetails"
     required property var canvas
+    readonly property bool popupOpen: alignmentReferenceField.popup.visible
     property string alignmentReference: canvas.selectedCount>1 ? "selection" : "page"
     signal exportRequested(bool svg)
     ScrollView {
@@ -30,6 +31,7 @@ Item {
                     Layout.fillWidth: true
                     Text { text: "Alinhar em"; color: Theme.secondary; font.pixelSize: Theme.caption }
                     C.SelectField {
+                        id: alignmentReferenceField
                         objectName: "detailsAlignmentReference"
                         Layout.fillWidth: true
                         model: root.canvas.selectedCount>1 ? ["Entre objetos",App.pageInfinite ? "Na área visível" : "Na página"] : [App.pageInfinite ? "Na área visível" : "Na página"]

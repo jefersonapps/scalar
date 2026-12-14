@@ -11,6 +11,11 @@ StrokeObject path(std::vector<Point> vertices,bool closed){
     for(std::size_t i=1;i<vertices.size();++i)for(int j=0;j<20;++j){auto p=vertices[i-1]+(vertices[i]-vertices[i-1])*(j/20.);s.samples.push_back({p});}s.samples.push_back({vertices.back()});return s;
 }
 int main(){try{
+    for(const double radius:{.3,2.,20.})for(const double turns:{1.,2.,5.}){
+        StrokeObject painted;painted.id=newId();for(int i=0;i<=int(turns*120);++i){const double angle=i*2*std::numbers::pi/120;painted.samples.push_back({{50+radius*std::cos(angle),50+radius*std::sin(angle)}});}
+        check(isRepetitiveInk(painted)==(turns>1),"painting classifier confused a single circle with repeated loops");
+        if(turns>1){check(!recognizeShape(painted).shape,"repeated painting became a shape");check(!recognizeShape(painted,Page{}).shape,"contextual recognition accepted repeated painting");check(!recognizeRightAngle(Page{},painted),"repeated painting became an angle");}
+    }
     const auto covers=[](const std::vector<Point>& mesh,Point p){
         const auto cross=[](Point a,Point b){return a.x*b.y-a.y*b.x;};
         for(std::size_t i=0;i+2<mesh.size();i+=3){const auto a=mesh[i],b=mesh[i+1],c=mesh[i+2];

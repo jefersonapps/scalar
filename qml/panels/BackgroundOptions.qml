@@ -9,8 +9,8 @@ Item {
     readonly property bool colorDialogOpen: customColor.visible
     property bool expanded: false
     readonly property bool opened: expanded
-    readonly property bool popupOpen: colorDialogOpen
-    readonly property var popupMenus: []
+    readonly property bool popupOpen: colorDialogOpen || popupMenus.some(menu => menu.visible)
+    readonly property var popupMenus: [pagePreset.popup,gridPreset.popup,gridType.popup]
     signal openRequested()
     signal closeRequested()
     function open() { initialize();openRequested() }
@@ -76,6 +76,7 @@ Item {
         Rectangle { Layout.fillWidth: true;height: Theme.hairline;color: Theme.border;Layout.topMargin: Theme.sm;Layout.bottomMargin: Theme.sm }
         Text { text: "Grade";color: Theme.secondary;font.pixelSize: Theme.caption }
         C.SelectField {
+            id: gridPreset
             objectName: "gridPresetSelector"
             Layout.fillWidth: true; model: App.gridPresets.map(p => p.name).concat(["Personalizado"])
             currentIndex: {
@@ -97,6 +98,7 @@ Item {
             C.IconButton { objectName: "customBackgroundColorButton"; iconName: "palette"; label: "Cor personalizada do fundo"; onClicked: { root.colorTarget = "color"; customColor.choose(root.draft.color) } }
         }
         C.SelectField {
+            id: gridType
             Layout.fillWidth: true; model: ["Sem grade", "Pautado", "Quadriculado", "Pontilhado", "Milimetrado", "Isométrico"]
             currentIndex: root.draft.gridType || 0; onActivated: index => root.change("gridType",index)
         }

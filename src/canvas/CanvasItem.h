@@ -7,6 +7,7 @@
 #include "tools/MagneticGeometry.h"
 #include "tools/EraserIndex.h"
 #include <QQuickItem>
+#include <QElapsedTimer>
 #include <QQuickWindow>
 #include <QPointer>
 #include <QTransform>
@@ -65,6 +66,7 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(QRectF toolbarExclusion MEMBER toolbarExclusion_)
     Q_PROPERTY(QRectF optionsExclusion MEMBER optionsExclusion_)
     Q_PROPERTY(QList<QQuickItem*> tabletInputExclusions MEMBER tabletInputExclusions_)
+    Q_PROPERTY(QQuickItem* textSelectionTarget READ textSelectionTarget WRITE setTextSelectionTarget)
     Q_PROPERTY(QList<QQuickItem*> wheelInputExclusions MEMBER wheelInputExclusions_)
     Q_PROPERTY(QVariantMap protractorGeometry READ protractorGeometry NOTIFY geometryToolsChanged)
     Q_PROPERTY(bool protractorVisible READ protractorVisible WRITE setProtractorVisible NOTIFY geometryToolsChanged)
@@ -169,6 +171,13 @@ public:
     Q_INVOKABLE void setSelectedPattern(int pattern);
     QString interactionHint() const;
     Q_INVOKABLE void editSelectedText();
+    QQuickItem* textSelectionTarget() const { return textSelectionTarget_; }
+    void setTextSelectionTarget(QQuickItem* item){
+        if(textSelectionTarget_==item)return;
+        textSelectionTarget_=item;
+        textPenStart_.reset();
+        textPenTapTimer_.invalidate();
+    }
     Q_INVOKABLE QString selectedTextId() const;
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
@@ -245,6 +254,9 @@ signals:
     void imageCropChanged();
     void selectionContextRequested(QPointF position);
     void textRequested(QPointF position,QString id);
+    void textPointerRequested(QPointF position,QString id);
+    void penTextSelection(QPointF start, QPointF end);
+    void penWordRequested();
     void textBoxRequested(QRectF box);
     void geometryToolsChanged();
 protected:
@@ -289,6 +301,8 @@ private:
     void append(PointerSample sample);
     void commit();
     void startPointer(PointerSample sample,Qt::KeyboardModifiers modifiers);
+    QString editableTextAt(Point position) const;
+    void finishTabletTextTap(QPointF local);
     void movePointer(PointerSample sample);
     void endPointer(PointerSample sample);
     void startFragment(Point point);
@@ -313,6 +327,7 @@ private:
     ShapeObject directShape(Point start,Point end) const;
     void updateRecognizedLine(Point end);
     bool tablet(QTabletEvent* event,QPointF local);
+    bool handleTextPen(QTabletEvent* event);
     void setTabletEraser(bool erasing);
     void setTemporaryHand(bool enabled);
     void updateCursor();
@@ -328,6 +343,10 @@ private:
     std::size_t liveCurveStableSamples_=1;
     std::size_t liveCurveReleasePrefix_=1,liveCurveReleaseSegment_=0;
     bool smoothFreehand_=false;
+    int smoothShortcutKey_=0;
+    bool smoothOnlyStroke_=false,holdSmoothApplied_=false;
+    std::vector<PointerSample> beforeHoldSmoothing_;
+    bool handleSmoothShortcut(QKeyEvent* event);
     StrokeObject current_;
     std::optional<ShapeObject> previewShape_;
     QTimer holdTimer_;
@@ -389,6 +408,10 @@ private:
     double touchDistance_=0;
     QPointF touchCenter_;
     bool space_=false,tabletActive_=false;
+    std::optional<QPointF> tabletTextPress_;
+    QElapsedTimer tabletTextPressTime_, tabletTextTapTime_;
+    QPointF tabletTextTapPosition_;
+    QString tabletTextTapId_;
     bool tabletInProximity_=false;
     QString tabletToolBefore_;
     Qt::MouseButtons tabletButtons_=Qt::NoButton;
@@ -398,6 +421,11 @@ private:
     QList<QQuickItem*> tabletInputExclusions_;
     QList<QQuickItem*> wheelInputExclusions_;
     bool tabletUiActive_=false;
+    QPointer<QQuickItem> textSelectionTarget_;
+    std::optional<QPointF> textPenStart_;
+    QElapsedTimer textPenTapTimer_;
+    QPointF textPenTapPosition_;
+    bool textPenDragging_=false;
     bool geometryMagnet_=false;
     MagneticGeometry magneticGeometry_;
     std::uint64_t magneticRevision_=~std::uint64_t(0);

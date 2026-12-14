@@ -1,16 +1,58 @@
 #include "Library.h"
 #include <QSqlQuery>
 #include <QSqlError>
+#include <QSqlRecord>
 #include <QUuid>
 #include <QUrl>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QLoggingCategory>
 #include <QJsonDocument>
 #include <algorithm>
 Q_LOGGING_CATEGORY(libraryLog,"scalar.persistence.sqlite")
 namespace scalar {
+namespace {
+const QStringList backupTableNames{"projects","settings","background_presets","folders","project_folders","trash","trash_folders","trashed_folders","trash_folder_members"};
+}
+QVariantMap Library::backupTables(QString& error) const {
+    QVariantMap tables;
+    for(const auto& name:backupTableNames){
+        QSqlQuery query(db_);
+        if(!query.exec("SELECT * FROM "+name)){error=query.lastError().text();return {};}
+        QVariantList rows;
+        while(query.next()){
+            QVariantMap row;
+            for(int i=0;i<query.record().count();++i)row.insert(query.record().fieldName(i),query.value(i));
+            rows.append(row);
+        }
+        if(query.lastError().isValid()){error=query.lastError().text();return {};}
+        tables.insert(name,rows);
+    }
+    return tables;
+}
+QString Library::loadBackupTables(const QVariantMap& tables){
+    if(!db_.transaction())return db_.lastError().text();
+    for(const auto& name:backupTableNames){
+        const auto schema=db_.record(name);
+        QStringList columns,parameters;
+        for(int i=0;i<schema.count();++i){columns<<schema.fieldName(i);parameters<<"?";}
+        if(tables.value(name).metaType().id()!=QMetaType::QVariantList){db_.rollback();return "Tabela ausente no backup: "+name;}
+        QSqlQuery insert(db_);
+        if(!insert.prepare("INSERT INTO "+name+" ("+columns.join(',')+") VALUES ("+parameters.join(',')+")")){db_.rollback();return insert.lastError().text();}
+        for(const auto& entry:tables.value(name).toList()){
+            const auto row=entry.toMap();
+            for(int i=0;i<columns.size();++i){
+                if(!row.contains(columns[i])){db_.rollback();return "Registro incompleto no backup.";}
+                insert.bindValue(i,row.value(columns[i]));
+            }
+            if(!insert.exec()){db_.rollback();return insert.lastError().text();}
+        }
+    }
+    return db_.commit()?QString():db_.lastError().text();
+}
 Library::Library(const QString& path):connection_(QUuid::createUuid().toString()) {
     db_=QSqlDatabase::addDatabase("QSQLITE",connection_); db_.setDatabaseName(path);
     if(!db_.open()){error_=db_.lastError().text();return;}
@@ -38,9 +80,21 @@ Library::Library(const QString& path):connection_(QUuid::createUuid().toString()
     }
 }
 Library::~Library(){db_.close();db_=QSqlDatabase();QSqlDatabase::removeDatabase(connection_);}
+QString Library::coverPath(const QString& id,const QString& projectPath) const {
+    const QDir projects(QFileInfo(db_.databaseName()).absolutePath()+"/projects");
+    const auto key=QCryptographicHash::hash(id.toUtf8(),QCryptographicHash::Sha256).toHex();
+    const auto privateCover=projects.filePath("covers/"+QString::fromLatin1(key)+".png");
+    if(QFileInfo(projectPath).absolutePath()==projects.absolutePath()
+       && (QFile::exists(projectPath+".png") || !QFile::exists(privateCover)))return projectPath+".png";
+    return privateCover;
+}
 QVariantList Library::recent() const {
     QVariantList result; QSqlQuery q(db_);
-    if(q.exec("SELECT p.id,p.name,p.path,p.updated,COALESCE(f.folder_id,'') FROM projects p LEFT JOIN project_folders f ON f.project_id=p.id WHERE p.id NOT IN (SELECT id FROM trash) ORDER BY p.updated DESC"))while(q.next())result.append(QVariantMap{{"id",q.value(0)},{"name",q.value(1)},{"path",q.value(2)},{"updated",q.value(3)},{"folderId",q.value(4)},{"thumbnail",QFile::exists(q.value(2).toString()+".png") ? QUrl::fromLocalFile(q.value(2).toString()+".png").toString() : QString{}}});
+    if(q.exec("SELECT p.id,p.name,p.path,p.updated,COALESCE(f.folder_id,'') FROM projects p LEFT JOIN project_folders f ON f.project_id=p.id WHERE p.id NOT IN (SELECT id FROM trash) ORDER BY p.updated DESC"))while(q.next()){
+        auto cover=coverPath(q.value(0).toString(),q.value(2).toString());
+        if(!QFile::exists(cover))cover=q.value(2).toString()+".png";
+        result.append(QVariantMap{{"id",q.value(0)},{"name",q.value(1)},{"path",q.value(2)},{"updated",q.value(3)},{"folderId",q.value(4)},{"fileAvailable",QFileInfo(q.value(2).toString()).isFile()},{"thumbnail",QFile::exists(cover)?QUrl::fromLocalFile(cover).toString():QString{}}});
+    }
     return result;
 }
 void Library::remember(const QString& id,const QString& name,const QString& path,const QString& updated) {

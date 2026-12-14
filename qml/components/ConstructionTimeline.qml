@@ -4,8 +4,10 @@ import QtQuick.Layouts
 import "../theme"
 GlassPanel {
     id: root
+    readonly property bool popupOpen: stepMenu.visible || exports.visible || encoderDialog.visible
     property var recorder
     signal exportRequested(string format)
+    signal stopRequested()
     objectName: "constructionTimeline"
     visible: recorder.recording || recorder.pending || recorder.count>0 || recorder.error!==""
     height: column.implicitHeight+Theme.sm*2
@@ -16,20 +18,32 @@ GlassPanel {
         spacing: Theme.xs
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.xs
-            Rectangle { Layout.leftMargin: Theme.sm; Layout.rightMargin: Theme.md; width: 8; height: 8; radius: 4; color: root.recorder.recording ? "#ef4444" : Theme.accent }
-            Text { visible: root.width>=600; text: root.recorder.recording ? "Gravando passos" : root.recorder.pending ? "Preparando passos…" : "Construção"; color: Theme.text; font.pixelSize: Theme.caption }
-            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "previousStep"; label: "Passo anterior"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.position>0; onClicked: root.recorder.seek(root.recorder.position-1) }
+            ActionButton {
+                objectName: "stopConstructionButton"
+                implicitHeight: 32
+                text: root.width>=600 ? "Parar" : ""
+                iconName: "stop"
+                destructive: root.recorder.recording
+                enabled: root.recorder.recording || root.recorder.playing || root.recorder.playhead>0
+                tooltip: root.recorder.recording ? "Parar gravação" : "Parar reprodução e voltar ao início"
+                Accessible.name: tooltip
+                onClicked: {
+                    if(root.recorder.recording) root.stopRequested()
+                    else root.recorder.seek(0)
+                }
+            }
+            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "previousStep"; label: "Passo anterior"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.playhead>0; onClicked: root.recorder.seek(Math.ceil(root.recorder.playhead)-1) }
             IconButton { objectName: "constructionPlayButton"; implicitWidth: 32; implicitHeight: 32; iconName: root.recorder.playing ? "pause" : "play"; label: root.recorder.playing ? "Pausar construção" : "Reproduzir construção"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>1; onClicked: root.recorder.togglePlayback() }
             IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "nextStep"; label: "Próximo passo"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.position<root.recorder.count-1; onClicked: root.recorder.seek(root.recorder.position+1) }
             Slider {
                 id: scrubber
                 objectName: "constructionTimelineSlider"
                 Layout.fillWidth: true; Layout.minimumWidth: 40; implicitHeight: 32
-                from: 0; to: Math.max(1,root.recorder.count-1); stepSize: 1
-                value: Math.max(0,root.recorder.position)
-                enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>0
+                from: 0; to: Math.max(1,root.recorder.count-1)
+                value: Math.max(0,root.recorder.playhead)
+                enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>1
                 Accessible.name: "Passo da construção"
-                onMoved: root.recorder.seek(Math.round(value))
+                onMoved: root.recorder.scrub(value)
                 background: Rectangle {
                     x: scrubber.leftPadding+6; y: scrubber.topPadding+(scrubber.availableHeight-height)/2
                     width: Math.max(0,scrubber.availableWidth-12); height: 3; radius: 1.5; color: Theme.border
@@ -49,7 +63,7 @@ GlassPanel {
                         anchors.fill: parent; anchors.margins: -5
                         acceptedButtons: Qt.RightButton
                         onPressed: mouse => {
-                            if(root.recorder.position<0)root.recorder.seek(Math.round(scrubber.value))
+                            root.recorder.seek(Math.ceil(scrubber.value))
                             const p=mapToItem(root,mouse.x,mouse.y);stepMenu.x=Math.max(0,Math.min(p.x,root.width-stepMenu.width));stepMenu.y=-stepMenu.implicitHeight-Theme.sm;stepMenu.open()
                         }
                     }
@@ -57,10 +71,58 @@ GlassPanel {
             }
             Text { text: root.recorder.position<0 ? Math.max(0,root.recorder.count-1)+" passos" : root.recorder.position+" / "+Math.max(0,root.recorder.count-1); color: Theme.secondary; font.pixelSize: Theme.caption }
 
-            ActionButton { implicitHeight: 32; text: root.width>=600 ? "Exportar" : ""; tooltip: "Exportar animação"; iconName: "export"; enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting && root.recorder.count>1; onClicked: exports.open() }
-            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: "Descartar gravação"; enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting; onClicked: root.recorder.clear() }
+            ActionButton {
+                id: exportButton
+                objectName: "constructionExportButton"
+                implicitHeight: 32
+                text: root.width>=600 ? "Exportar" : ""
+                tooltip: "Exportar animação"
+                iconName: "export"
+                readonly property bool busy: root.recorder.exporting
+                readonly property bool completed: root.recorder.exportStatus !== ""
+                readonly property bool success: confirmation.running
+                onCompletedChanged: {
+                    if(completed) confirmation.restart()
+                    else confirmation.stop()
+                }
+                Timer { id: confirmation; interval: 950 }
+                Accessible.name: busy ? "Exportando animação" : success ? "Animação exportada" : tooltip
+                enabled: !root.recorder.recording && !root.recorder.pending && !busy && !root.recorder.installingEncoder && root.recorder.count>1
+                onClicked: exports.open()
+                iconItem.opacity: busy || success ? 0 : 1
+                Behavior on iconItem.opacity { NumberAnimation { duration: Theme.fast } }
+                Icon {
+                    x: exportButton.contentItem.x + exportButton.iconItem.x
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "progressRing"
+                    color: Theme.dark ? "#59c8ef" : Theme.accent
+                    opacity: exportButton.busy ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+                    RotationAnimator on rotation {
+                        running: exportButton.busy
+                        from: 0; to: 360; duration: App.reducedEffects ? 1600 : 800
+                        loops: Animation.Infinite
+                    }
+                }
+                Icon {
+                    x: exportButton.contentItem.x + exportButton.iconItem.x
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "check"
+                    color: Theme.dark ? "#4ade94" : "#138450"
+                    opacity: exportButton.success ? 1 : 0
+                    scale: exportButton.success ? 1.1 : 0.65
+                    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: App.reducedEffects ? 0 : 240
+                            easing.type: Easing.OutBack
+                        }
+                    }
+                }
+            }
+            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: "Descartar gravação"; enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting && !root.recorder.installingEncoder; onClicked: root.recorder.clear() }
         }
-        Text { visible: root.recorder.error!=="" || root.recorder.exporting; text: root.recorder.error || "Exportando animação…"; color: root.recorder.error ? Theme.danger : Theme.secondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Text { visible: root.recorder.error!==""; text: root.recorder.error; color: Theme.danger; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
     }
     GlassPopover {
         id: stepMenu
@@ -80,7 +142,57 @@ GlassPanel {
             spacing: Theme.xs
             MenuAction { text: "Vídeo MP4"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("mp4")} }
             MenuAction { text: "Animação GIF"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("gif")} }
-            Text { visible: !root.recorder.encoderAvailable; text: "A exportação requer FFmpeg instalado."; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        }
+    }
+    Connections {
+        target: root.recorder
+        function onEncoderRequired() { encoderDialog.open() }
+        function onEncoderInstalled() { encoderDialog.close() }
+    }
+    ModernDialog {
+        id: encoderDialog
+        objectName: "constructionEncoderDialog"
+        closePolicy: Popup.NoAutoClose
+        contentItem: ColumnLayout {
+            spacing: Theme.groupGap
+            Text {
+                text: "Instalar FFmpeg"
+                color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            Text {
+                text: root.recorder.installingEncoder
+                    ? (root.recorder.encoderProgress < 91 ? "Baixando o FFmpeg" : "Verificando e preparando o FFmpeg")
+                    : "Para exportar GIFs e vídeos, o Scalar precisa do FFmpeg. Clique em Instalar para baixar e instalar o FFmpeg neste computador. A exportação continuará automaticamente."
+                color: Theme.secondary; font.pixelSize: Theme.body
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            ProgressBar {
+                visible: root.recorder.installingEncoder
+                Layout.fillWidth: true
+                from: 0; to: 100; value: root.recorder.encoderProgress
+                indeterminate: value === 0
+                Accessible.name: "Progresso da instalação do FFmpeg"
+            }
+            Text {
+                text: root.recorder.encoderError
+                visible: text !== ""; color: Theme.danger; font.pixelSize: Theme.body
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                ActionButton {
+                    text: "Cancelar"; Layout.fillWidth: true; Layout.preferredWidth: 1
+                    onClicked: {root.recorder.cancelEncoderInstall();encoderDialog.close()}
+                }
+                ActionButton {
+                    objectName: "installConstructionEncoderButton"
+                    text: "Instalar"; iconName: "import"; centerIconWithText: true; primary: true
+                    enabled: !root.recorder.installingEncoder
+                    Layout.fillWidth: true; Layout.preferredWidth: 1
+                    onClicked: root.recorder.installEncoder()
+                }
+            }
         }
     }
 }

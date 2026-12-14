@@ -7,6 +7,7 @@
 #include "persistence/ZipArchive.h"
 #include <stdexcept>
 #include <set>
+#include <numbers>
 using namespace scalar;
 void check(bool b,const char* message) { if(!b) throw std::runtime_error(message); }
 void near(double a,double b) { check(std::abs(a-b)<1e-9,"numeric mismatch"); }
@@ -49,6 +50,32 @@ int main(int argc,char** argv) {
         const auto line=smoothStrokeSamples({{{0,0},1},{{1,0},1},{{2,0},1}});
         for(const auto& sample:line)near(sample.position.y,0);
         check(smoothStrokeSamples({{{1,2},1}}).size()==1,"smoothing lost tap");
+        std::vector<PointerSample> graph;for(int i=0;i<=120;++i)graph.push_back({{i*.25,std::sin(i*.25/4)*5+(i%2?.35:-.35)},.2+.6*i/120});
+        const auto held=smoothHeldStrokeSamples(graph);check(held.front().position==graph.front().position&&held.back().position==graph.back().position,"hold smoothing moved graph endpoints");
+        double roughError=0,smoothError=0;for(const auto& sample:graph)roughError+=std::pow(sample.position.y-std::sin(sample.position.x/4)*5,2);for(const auto& sample:held){smoothError+=std::pow(sample.position.y-std::sin(sample.position.x/4)*5,2);check(sample.pressure>=.2&&sample.pressure<=.8+1e-9,"hold smoothing changed pressure range");}
+        check(smoothError/held.size()<roughError/graph.size()*.5,"hold smoothing did not remove graph jitter");
+        check(smoothHeldStrokeSamples({{{1,2},.5}}).size()==1,"hold smoothing lost dot");
+        // Graph-sized waves survive a tiny local averaging kernel. Hold
+        // smoothing should remove them at different scales and orientations.
+        for(const double scale:{.3,1.,3.,30.})for(const double rotation:{0.,.65}){
+            std::vector<PointerSample> parabola;std::vector<Point> ideal;
+            const auto move=[&](Point p){return rotatePoint(p*scale,{},rotation)+Point{80,30};};
+            for(int i=0;i<=240;++i){const double t=i/240.,x=-30+60*t;const Point p{x,.06*x*x};ideal.push_back(p);
+                const double wave=(.9*std::sin(t*14*std::numbers::pi)+.25*std::sin(t*38*std::numbers::pi))*std::sin(t*std::numbers::pi);
+                const Point normal{- .12*x,1};parabola.push_back({move(p+normal*(wave/length(normal))),.2+.6*t});}
+            const auto result=smoothHeldStrokeSamples(parabola);
+            const auto error=[&](const auto& samples){double sum=0;for(const auto& sample:samples){const auto p=rotatePoint((sample.position-Point{80,30})*(1/scale),{},-rotation);double distance=1e9;for(std::size_t i=1;i<ideal.size();++i)distance=std::min(distance,distanceToSegment(p,ideal[i-1],ideal[i]));sum+=distance*distance;}return sum/samples.size();};
+            const double originalError=error(parabola),smoothedError=error(result);
+            if(smoothedError>=originalError*.20)std::cerr<<"parabola scale="<<scale<<" rotation="<<rotation<<" original error="<<originalError<<" smoothed error="<<smoothedError<<'\n';
+            check(smoothedError<originalError*.20,"hold smoothing left broad waves in a parabola");
+            check(result.front().position==parabola.front().position&&result.back().position==parabola.back().position,"strong smoothing moved graph endpoints");
+            double bottom=1e9;for(const auto& sample:result){const auto p=rotatePoint((sample.position-Point{80,30})*(1/scale),{},-rotation);bottom=std::min(bottom,p.y);check(std::isfinite(p.x)&&std::isfinite(p.y),"strong smoothing produced invalid coordinates");}
+            check(std::abs(bottom)<1,"strong smoothing flattened the parabola vertex");
+            std::vector<Point> coarse{result.front().position};double accumulated=0;
+            for(std::size_t i=1;i<result.size();++i){accumulated+=length(result[i].position-result[i-1].position);if(accumulated>=2*scale){coarse.push_back(result[i].position);accumulated=0;}}
+            int reverseTurns=0;for(std::size_t i=2;i<coarse.size();++i){const auto a=coarse[i-1]-coarse[i-2],b=coarse[i]-coarse[i-1];if(std::atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)<-.015)++reverseTurns;}
+            check(reverseTurns<=1,"smoothed parabola still contains visible curvature reversals");
+        }
         const std::vector<PointerSample> sparse{{{0,0},.1},{{50,40},.9},{{100,0},.3},{{150,40},.7}};
         const auto adaptive=smoothStrokeSamples(sparse);check(adaptive.size()>200,"large curved strokes were left as coarse segments");
         for(const auto& sample:adaptive){check(std::isfinite(sample.position.x)&&std::isfinite(sample.position.y),"adaptive curve invalid");check(sample.pressure>=.1&&sample.pressure<=.9,"adaptive pressure overshoot");}

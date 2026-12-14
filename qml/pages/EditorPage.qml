@@ -10,6 +10,14 @@ import "../theme"
 import "../dialogs"
 Item {
     id: root
+    readonly property bool popupVisible: toolOptions.textPopupOpen || properties.popupOpen
+        || backgroundOptions.popupOpen || selectionDetails.popupOpen || constructionTimeline.popupOpen
+        || fileOptions.visible || importMenu.visible || shapePicker.visible || selectionMenu.visible
+    property bool popupBlocksBoard: false
+    onPopupVisibleChanged: {
+        if(popupVisible)popupBlocksBoard=true
+        else Qt.callLater(function(){ if(!root.popupVisible)root.popupBlocksBoard=false })
+    }
     readonly property var recorder: App.constructionRecorder
     property bool overlaysOpen: false
     property bool browserOpen: false
@@ -22,6 +30,7 @@ Item {
     readonly property real detailsWidth: detailsOpen ? Math.min(Math.max(300,detailsPreferredWidth),Math.max(300,width-320)) : 0
     readonly property real rightDockWidth: browserOpen ? browserWidth : detailsWidth
     function openDetails(mode) {
+        if(mode==="tool" && !toolOptions.hasDetails)return
         board.cancelStroke();browserOpen=false;detailsMode=mode;contextMode="tool"
         if(mode==="background")backgroundOptions.initialize()
         board.forceActiveFocus()
@@ -74,7 +83,7 @@ Item {
     property var pressedTogglePanel: null
     function rememberPanelTrigger(position) {
         pressedTogglePanel=null
-        const triggers=[[pagesPanel,pagesButton],[pagesPanel,navigator.overviewButton]]
+        const triggers=[[shapePicker,toolbar.shapesButton],[fileOptions,fileButton],[pagesPanel,navigator.overviewButton]]
         for(const pair of triggers){
             const button=pair[1],local=button.mapFromItem(null,position.x,position.y)
             if(pair[0].expanded && button.visible && button.enabled && button.contains(local)){pressedTogglePanel=pair[0];break}
@@ -144,13 +153,18 @@ Item {
         onWindowPointerPressed: position => root.rememberPanelTrigger(position)
         onWindowPointerReleased: Qt.callLater(function(){root.pressedTogglePanel=null})
         controller: App
-        wheelZoomEnabled: !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.formattingOpen && !App.loading
-        enabled: !App.constructionPlayback && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !pagesPanel.visible && !penOptions.colorDialogOpen && !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen
+        wheelZoomEnabled: !root.popupBlocksBoard && !root.overlaysOpen && !selectionExport.visible && !inlineText.formattingOpen && !App.loading
+        enabled: !App.constructionPlayback && !root.overlaysOpen && !root.popupBlocksBoard && !shapePicker.visible && !fileOptions.visible && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !pagesPanel.visible && !penOptions.colorDialogOpen && !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen
         toolbarExclusion: Qt.rect(toolbar.x, toolbar.y-y, toolbar.width, toolbar.height)
         optionsExclusion: Qt.rect(0,0,0,0)
-        tabletInputExclusions: [toolbar, navigator, constructionTimeline, detailsDock, dividerDrag]
+        tabletInputExclusions: [topbar, toolbar, navigator, constructionTimeline, detailsDock, dividerDrag, compassGuide.lockButton]
         wheelInputExclusions: [pagesPanel.background]
+        textSelectionTarget: !root.popupBlocksBoard && !root.overlaysOpen && !selectionExport.visible
+                             && !pagesPanel.visible && !App.loading ? inlineText.selectionTarget : null
+        onPenTextSelection: (start, end) => inlineText.selectWithPen(start, end)
+        onPenWordRequested: inlineText.selectionTarget.selectWord()
         onTextRequested: (position, id) => inlineText.begin(Qt.rect(position.x,position.y,60,18),id)
+        onTextPointerRequested: (position, id) => inlineText.beginAtPointer(position,id)
         onTextBoxRequested: box => inlineText.begin(box,"")
         onSelectionContextRequested: position => {
             const point = board.mapToItem(root, position.x, position.y)
@@ -165,7 +179,7 @@ Item {
         clip: true
         C.RulerGuide { canvas: board }
         C.ProtractorGuide { canvas: board }
-        C.CompassGuide { canvas: board }
+        C.CompassGuide { id: compassGuide; canvas: board }
         C.SelectionOutline {
             objectName: "fragmentSelectionFrame"
             x: board.fragmentSelectionRect.x; y: board.fragmentSelectionRect.y
@@ -257,7 +271,7 @@ Item {
             resizing: dividerDrag.pressed
             suspended: root.overlaysOpen || selectionExport.visible || penOptions.colorDialogOpen || properties.colorDialogOpen || backgroundOptions.colorDialogOpen
                 || root.popupOverlapsBrowser(selectionMenu) || root.popupOverlapsBrowser(pagesPanel)
-                || root.popupOverlapsBrowser(importMenu)
+                || root.popupOverlapsBrowser(shapePicker) || root.popupOverlapsBrowser(fileOptions) || root.popupOverlapsBrowser(importMenu)
                 || properties.popupMenus.some(p => root.popupOverlapsBrowser(p))
                 || backgroundOptions.popupMenus.some(p => root.popupOverlapsBrowser(p))
                 || toolOptions.popupMenus.some(p => root.popupOverlapsBrowser(p))
@@ -307,7 +321,7 @@ Item {
             id: detailsHeader
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: Theme.md; height: 40
-            Text { Layout.fillWidth: true; text: root.detailsMode==="selection" ? "Propriedades da seleção" : root.detailsMode==="background" ? "Fundo e grade" : "Opções da ferramenta"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.detailsMode==="selection" ? "Propriedades da seleção" : root.detailsMode==="background" ? "Fundo e grade" : "Opções da ferramenta"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideNone }
             C.IconButton { objectName: "closeDetailsButton"; implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTr("Fechar painel"); onClicked: root.closeDetails() }
         }
         SelectionDetails {
@@ -319,6 +333,7 @@ Item {
             onExportRequested: svg => root.exportSelection(svg)
         }
         ToolDetails {
+            id: toolDetails
             anchors.top: detailsHeader.bottom; anchors.topMargin: Theme.md
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Theme.md
             visible: root.detailsMode==="tool"
@@ -348,7 +363,7 @@ Item {
                 id: projectTitle
                 Layout.fillWidth: true; implicitHeight: Theme.controlHeight-Theme.md
                 property bool editing: false
-                Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !projectTitle.editing; text: App.projectName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+                Text { clip: true; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !projectTitle.editing; text: App.projectName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
                 MouseArea { objectName: "projectTitleArea"; anchors.fill: parent; visible: !projectTitle.editing; cursorShape: Qt.IBeamCursor; onClicked: { projectTitleInput.text=App.projectName; projectTitle.editing=true; projectTitleInput.forceActiveFocus(); projectTitleInput.selectAll() } }
                 C.Field {
                     id: projectTitleInput; objectName: "projectTitleInput"
@@ -358,7 +373,7 @@ Item {
                     Keys.onEscapePressed: { projectTitle.editing=false; board.forceActiveFocus() }
                 }
             }
-            Text { text: App.pageInfinite ? "Quadro infinito" : App.pageWidth.toFixed(1) + " × " + App.pageHeight.toFixed(1) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight; Layout.fillWidth: true }
+            Text { clip: true; Layout.minimumWidth: 0; text: App.pageInfinite ? "Quadro infinito" : App.pageWidth.toFixed(1) + " × " + App.pageHeight.toFixed(1) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone; Layout.fillWidth: true }
         }
         Rectangle {
             id: contextStrip
@@ -367,36 +382,38 @@ Item {
             color: "transparent"
             ToolOptionsBar {
                 id: toolOptions
-                x: Theme.sm; width: parent.width-Theme.sm*2; height: parent.height
+                x: Theme.sm; width: parent.width-Theme.sm; height: parent.height
                 visible: root.contextMode==="tool" && !root.selectionContext
                 enabled: !App.constructionPlayback
                 canvas: board; palette: penOptions; textEditor: inlineText
                 onCustomColorRequested: penOptions.chooseCustomColor()
                 detailsOpen: root.detailsMode==="tool"
+                hasDetails: toolDetails.hasOptions && !toolOptions.textContext
+                onHasDetailsChanged: Qt.callLater(function(){if(!toolOptions.hasDetails && root.detailsMode==="tool")root.detailsMode=""})
                 onMoreRequested: root.toggleDetails("tool")
             }
             SelectionOptionsBar {
                 id: properties
-                x: Theme.lg; y: Theme.sm; width: parent.width-Theme.lg*2; height: 32
+                x: Theme.lg; y: Theme.sm; width: parent.width-Theme.lg; height: 32
                 visible: root.contextMode==="tool" && root.selectionContext
                 enabled: !App.constructionPlayback
                 canvas: board; palette: penOptions; textEditor: inlineText
                 detailsOpen: root.detailsMode==="selection"
                 onMoreRequested: root.toggleDetails("selection")
             }
-            C.ContextRow {
+            C.GlassPopover {
                 id: fileOptions; objectName: "fileOptions"
-                x: Theme.lg; y: Theme.sm; width: parent.width-Theme.lg*2-40; height: 32
-                readonly property bool expanded: root.contextMode==="file"
-                readonly property bool opened: expanded
-                visible: expanded
+                parent: fileButton
+                x: Math.min(0,root.width-fileButton.mapToItem(root,0,0).x-width-Theme.sm)
+                y: fileButton.height+Theme.sm
+                width: Math.min(300,root.width-Theme.lg*2)
                 enabled: !App.constructionPlayback
-                function open() { root.contextMode="file" }
-                function close() { root.contextMode="tool" }
-                C.ActionButton { objectName: "newBoardInFolderButton"; text: qsTr("Novo quadro"); iconName: "plus"; implicitHeight: 32; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()})} }
-                C.ActionButton { objectName: "saveBoardAsButton"; text: qsTr("Salvar como"); iconName: "save"; implicitHeight: 32; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.saveAsRequested()} }
-                C.ActionButton {
-                    text: "Importar"; iconName: "folder"; implicitWidth: 128; implicitHeight: 32; enabled: !App.documentBusy
+                contentItem: ColumnLayout {
+                spacing: Theme.menuGap
+                C.MenuAction { objectName: "newBoardInFolderButton"; Layout.fillWidth: true; text: qsTr("Novo quadro"); iconName: "plus"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()})} }
+                C.MenuAction { objectName: "saveBoardAsButton"; Layout.fillWidth: true; text: qsTr("Salvar como"); iconName: "scalar"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.saveAsRequested()} }
+                C.MenuAction {
+                    Layout.fillWidth: true; text: "Importar"; iconName: "folder"; enabled: !App.documentBusy
                     C.Icon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; name: "chevron"; color: Theme.text }
                     onClicked: importMenu.open()
                     C.TitleBarMenu {
@@ -406,9 +423,10 @@ Item {
                         Action { objectName: "importPdfButton"; text: "Importar PDF"; onTriggered: {fileOptions.close();root.importPdfRequested()} }
                     }
                 }
-                C.ActionButton { objectName: "exportPdfButton"; text: "Exportar PDF"; iconName: "pdfExport"; implicitHeight: 32; enabled: !App.documentBusy && !App.exporting; onClicked: {fileOptions.close();root.exportPdfRequested()} }
-                C.ActionButton { visible: root.width<700; implicitHeight: 32; text: qsTr("Fundo e grade"); iconName: "background"; onClicked: root.toggleContext("background") }
-                C.ActionButton { visible: root.width<800; implicitHeight: 32; text: qsTr("Navegador"); iconName: "planet"; onClicked: {fileOptions.close();root.toggleBrowser()} }
+                C.MenuAction { objectName: "exportPdfButton"; Layout.fillWidth: true; text: "Exportar PDF"; iconName: "pdfExport"; enabled: !App.documentBusy && !App.exporting; onClicked: {fileOptions.close();root.exportPdfRequested()} }
+                C.MenuAction { visible: root.width<700; Layout.fillWidth: true; text: qsTr("Fundo e grade"); iconName: "background"; onClicked: {fileOptions.close();root.toggleContext("background")} }
+                C.MenuAction { visible: root.width<800; Layout.fillWidth: true; text: qsTr("Navegador"); iconName: "planet"; onClicked: {fileOptions.close();root.toggleBrowser()} }
+                }
             }
             C.IconButton {
                 objectName: "closeContextOptions"
@@ -419,14 +437,21 @@ Item {
             }
         }
 
+        Rectangle {
+            objectName: "headerContextSeparator"
+            Layout.alignment: Qt.AlignVCenter
+            Layout.minimumWidth: 1; Layout.preferredWidth: 1; Layout.maximumWidth: 1
+            Layout.preferredHeight: 24
+            color: Theme.selectionBorder
+            opacity: .65
+        }
         RowLayout {
             id: headerActions
             enabled: !App.constructionPlayback
             objectName: "headerActions"
             Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
             spacing: Theme.sm
-        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? "Arquivo" : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("file")}) }
-        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: pagesButton;objectName: "openPagesButton"; tooltip: "Páginas"; Accessible.name: "Páginas"; visible: root.width > Theme.zoomBreakpoint; iconName: "pages"; iconSize: 18; text: root.width>=1400 ? "Páginas" : ""; onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(pagesPanel)}) }
+        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? "Arquivo" : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(fileOptions)}) }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: "Diminuir zoom"; visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1/1.2) }
         Item {
             id: zoomControl;objectName: "zoomControl"
@@ -459,6 +484,26 @@ Item {
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? "Fechar navegador lateral" : "Abrir navegador lateral"; selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleBrowser()}) }
         }
     }
+    C.GlassPopover {
+        id: shapePicker; objectName: "shapePickerPopup"
+        parent: toolbar.shapesButton
+        width: 240
+        x: Math.min(0,board.width-toolbar.shapesButton.mapToItem(board,0,0).x-width-Theme.sm)
+        y: -height-Theme.sm
+        contentItem: ColumnLayout {
+            spacing: Theme.menuGap
+            Repeater {
+                model: [{tool:"line",label:"Linha"},{tool:"circle",label:"Círculo"},{tool:"ellipse",label:"Elipse"},{tool:"triangle",label:"Triângulo"},{tool:"rectangle",label:"Retângulo"}]
+                C.MenuAction {
+                    required property var modelData
+                    objectName: "pickShape_"+modelData.tool
+                    Layout.fillWidth: true
+                    text: modelData.label; iconName: modelData.tool
+                    onClicked: {shapePicker.close();board.tool=modelData.tool;root.showToolOptions()}
+                }
+            }
+        }
+    }
     FloatingToolbar {
         id: toolbar
         z: 1
@@ -484,7 +529,7 @@ Item {
         markerColor: board.markerColor
         onToolSelected: tool => root.finishTextThen(function(){ root.recorder.closePreview();board.tool=tool;root.showToolOptions() })
         onPenOptionsRequested: root.showToolOptions()
-        onShapeOptionsRequested: { if(!toolOptions.shapes)board.tool="rectangle";root.showToolOptions() }
+        onShapeOptionsRequested: root.finishTextThen(function(){board.cancelStroke();root.recorder.closePreview();root.togglePanel(shapePicker)})
         onEraserOptionsRequested: root.showToolOptions()
         onImageRequested: root.imageRequested()
         onGeometryOptionsRequested: root.showToolOptions()
@@ -497,6 +542,7 @@ Item {
         anchors.horizontalCenter: board.horizontalCenter
         anchors.bottom: toolbar.top; anchors.bottomMargin: Theme.sm
         width: Math.min(760,board.width-Theme.lg*2)
+        onStopRequested: root.finishTextThen(function(){board.cancelStroke();root.recorder.stop()})
         onExportRequested: format => {constructionExport.format=format;constructionExport.open()}
     }
     FileDialog {
@@ -512,6 +558,7 @@ Item {
         id: navigator
         z: 1
         objectName: "pageNavigator"
+        overviewOpen: pagesPanel.expanded
         enabled: !App.constructionPlayback
         x: Math.max(Theme.lg,board.width-width-Theme.lg)
         y: root.height-height-Theme.lg
@@ -525,13 +572,21 @@ Item {
         onFinished: { const action=root.afterTextEdit;root.afterTextEdit=null;if(action)action() }
     }
     C.ImageCropOverlay { canvas: board; anchors.fill: board; z: .5 }
-    PagesPanel { id: pagesPanel; x: Math.max(Theme.lg,root.width-width-Theme.lg); y: root.headerHeight; onClosed: board.forceActiveFocus() }
+    PagesPanel {
+        id: pagesPanel
+        x: Math.max(Theme.lg,Math.min(navigator.x+navigator.width-width,root.width-width-Theme.lg))
+        y: Math.max(root.headerHeight+Theme.sm,navigator.y-height-Theme.sm)
+        maximumPanelHeight: Math.max(0,navigator.y-root.headerHeight-Theme.sm*2)
+        onClosed: board.forceActiveFocus()
+    }
     PenOptions { id: penOptions; canvas: board }
-    Text {
+    Text { clip: true;
+        objectName: "editorStatusText"
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.lg
         width: Math.min(implicitWidth, board.width-Theme.xxl)
-        text: board.drawing || board.tool==="fragment" ? board.interactionHint : App.status
-        color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight
+        visible: board.tool!=="fragment"
+        text: board.drawing ? board.interactionHint : App.status
+        color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone
     }
     Shortcut { sequences: App.commands.bindings.eraser; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "eraser" }
     readonly property bool penColorShortcutsEnabled: {

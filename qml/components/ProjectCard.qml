@@ -8,6 +8,7 @@ AbstractButton {
     objectName: "projectCard_" + projectId
     property string projectName: ""
     property string projectId: ""
+    property string projectPath: ""
     property string updated: ""
     property url thumbnail: ""
     signal editRequested()
@@ -28,14 +29,14 @@ AbstractButton {
         Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
             color: Theme.thumbnailSurface; radius: Theme.radiusMedium; clip: true
-            Image { anchors.fill: parent; anchors.margins: Theme.sm; source: Thumbnails.url(root.thumbnail); fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false }
-            Icon { anchors.centerIn: parent; name: "page"; color: Theme.secondary; visible: root.thumbnail.toString().length === 0 }
+            Image { id: preview; anchors.fill: parent; anchors.margins: Theme.sm; source: Thumbnails.projectUrl(root.thumbnail, root.projectPath); fillMode: Image.PreserveAspectFit; asynchronous: true; cache: false }
+            Icon { anchors.centerIn: parent; name: "page"; color: Theme.secondary; visible: preview.status !== Image.Ready }
         }
         RowLayout {
             Layout.fillWidth: true
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.xs
-                Text { Layout.fillWidth: true; text: root.projectName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+                Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.projectName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
                 Text { text: Qt.formatDateTime(new Date(root.updated), "dd MMM · hh:mm"); color: Theme.secondary; font.pixelSize: Theme.caption }
             }
             IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "pen"; label: "Editar " + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
@@ -60,6 +61,6 @@ AbstractButton {
         x: root.mapToItem(parent,dragHandler.centroid.position).x-width/2
         y: root.mapToItem(parent,dragHandler.centroid.position).y-height/2
         Drag.source: root; Drag.keys: ["scalar-project"]; Drag.hotSpot.x: width/2; Drag.hotSpot.y: height/2
-        Text { anchors.fill: parent; anchors.margins: Theme.md; text: root.projectName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; verticalAlignment: Text.AlignVCenter }
+        Text { clip: true; anchors.fill: parent; anchors.margins: Theme.md; text: root.projectName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; verticalAlignment: Text.AlignVCenter }
     }
 }

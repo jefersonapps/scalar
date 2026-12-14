@@ -55,7 +55,7 @@ C.ModernDialog {
                     anchors.fill: parent; anchors.margins: Theme.controlGap; spacing: Theme.groupGap
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: Theme.xs
-                        Text { Layout.fillWidth: true; text: modelData.label; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body }
+                        Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: modelData.label; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body }
                         Text { text: modelData.category; color: Theme.secondary; font.pixelSize: Theme.caption }
                     }
                     C.ActionButton {

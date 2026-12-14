@@ -50,6 +50,8 @@ A borracha preserva os segmentos fora da região apagada; cada gesto completo po
 
 O botão de páginas abre miniaturas, adiciona uma página ou duplica a atual. Cada miniatura tem um botão neutro de excluir no canto superior direito; excluir a última página cria uma página em branco. Ctrl+PgUp/PgDown navega entre páginas. Importe PDF pela Home, pelo painel de páginas ou arrastando o arquivo; escolha todas as páginas ou um intervalo como `1, 3-5`. Cada página mantém seu tamanho físico, o PDF original é incorporado e as anotações ficam acima dele. Undo/redo é separado por página.
 
+Para desenhar gráficos e curvas livres, segure **S** enquanto desenha com a caneta e mantenha a ponta parada no final: o traço recebe uma suavização adicional, preservando as extremidades e a pressão, sem virar uma forma geométrica. O modo vale até levantar a caneta, mesmo se soltar S antes. O atalho pode ser alterado na paleta de comandos em **Suavizar curva sem reconhecer forma enquanto segura**. Movimentos circulares repetidos para pintar um ponto ou preencher uma região permanecem como tinta, mesmo ao pausar.
+
 Retângulos e quadrados reconhecidos ficam alinhados à horizontal ou à vertical quando a inclinação em relação ao eixo mais próximo é de até 30°. Acima desse limite, o reconhecimento preserva a inclinação desenhada.
 
 Para navegar rapidamente ou adicionar páginas, use os controles no canto inferior direito; o botão Páginas no topo abre as miniaturas. Arquivo → Exportar PDF salva **todas as páginas em PDF**, em sua ordem e tamanho físico, incluindo fundos, grades e conteúdo. Traços, formas, texto e matemática são vetoriais; imagens e a base PDF importada permanecem raster. Veja [exportação PDF](docs/PDF_EXPORT.md).

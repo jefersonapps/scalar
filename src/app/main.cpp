@@ -30,6 +30,7 @@ int main(int argc,char** argv){
     app.setWindowIcon(scalar::applicationIcon());
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;parser.addHelpOption();parser.addVersionOption();
+    parser.addPositionalArgument("quadro","Importar e abrir uma cópia do arquivo .scalar.","[quadro.scalar]");
     parser.addOption({"smoke-test","Exit after a short UI startup check."});
     parser.addOption({"screenshot","Save a startup screenshot to a PNG path.","path"});
     parser.addOption({"editor","Start with a new default project."});parser.process(app);
@@ -48,7 +49,13 @@ int main(int argc,char** argv){
     bool qmlWarnings=false;
     QObject::connect(&engine,&QQmlEngine::warnings,&app,[&](const QList<QQmlError>&){qmlWarnings=true;});engine.rootContext()->setContextProperty("App",&controller);
     engine.load(QUrl("qrc:/qml/Main.qml"));if(engine.rootObjects().isEmpty())return 1;
-    if(parser.isSet("editor"))controller.newDefault();
+    const auto files=parser.positionalArguments();
+    if(!files.isEmpty()){
+        const auto file=QUrl::fromLocalFile(QFileInfo(files.first()).absoluteFilePath());
+        if(files.size()!=1||!controller.canImportProject(file)){
+            controller.reportClipboardStatus("Não foi possível localizar ou ler o arquivo selecionado.");
+        }else controller.requestImportProject(file,{},true);
+    }else if(parser.isSet("editor"))controller.newDefault();
     if(parser.isSet("screenshot"))QTimer::singleShot(1200,&app,[&]{auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());if(!window||!window->grabWindow().save(parser.value("screenshot")))app.exit(2);});
     if(parser.isSet("smoke-test"))QTimer::singleShot(1800,&app,[&]{if(controller.shutdown())app.exit(qmlWarnings?4:0);else app.exit(3);});
     return app.exec();

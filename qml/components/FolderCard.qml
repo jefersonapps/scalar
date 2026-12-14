@@ -28,7 +28,7 @@ AbstractButton {
         Icon { name: "folder"; color: root.folderColor }
         ColumnLayout {
             Layout.fillWidth: true; spacing: Theme.xs
-            Text { Layout.fillWidth: true; text: root.folderName; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.folderName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
             Text { text: root.projectCount + (root.projectCount===1 ? " quadro" : " quadros"); color: Theme.secondary; font.pixelSize: Theme.caption }
         }
         IconButton { objectName: "editFolder_"+root.folderId; visible: root.folderId!==""; compact: true; iconName: "pen"; label: "Nome e cor da pasta"; onClicked: root.editRequested() }

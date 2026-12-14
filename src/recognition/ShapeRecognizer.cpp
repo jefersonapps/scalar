@@ -431,8 +431,24 @@ static RecognitionResult recognizeConfidentShape(const StrokeObject& stroke,bool
     return polygonFallback;
 
 }
+bool isRepetitiveInk(const StrokeObject& stroke){
+    if(stroke.samples.size()<8)return false;
+    const auto box=bounds(CanvasObject(stroke));const double diagonal=std::hypot(box.width(),box.height());
+    if(diagonal<1e-8)return false;
+    const Point center{(box.left+box.right)*.5,(box.top+box.bottom)*.5};double distance=0,turns=0,returnDistance=-1;
+    for(std::size_t i=1;i<stroke.samples.size();++i){
+        const auto from=stroke.samples[i-1].position,to=stroke.samples[i].position;distance+=length(to-from);
+        const auto a=from-center,b=to-center;
+        if(length(a)>diagonal*.05&&length(b)>diagonal*.05)turns+=std::atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y);
+        if(returnDistance<0&&distance>diagonal*1.3&&length(to-stroke.samples.front().position)<diagonal*.12)returnDistance=distance;
+    }
+    // A single contour is about two diagonals long. Repeated loops and dense
+    // backtracking belong to painted ink, even when the user pauses at the end.
+    return distance>diagonal*6||(distance>diagonal*2.8&&std::abs(turns)>3*std::numbers::pi)
+        ||(returnDistance>=0&&distance-returnDistance>diagonal*.8);
+}
 RecognitionResult recognizeShape(const StrokeObject& stroke){
-    if(stroke.samples.empty())return {};
+    if(stroke.samples.empty()||isRepetitiveInk(stroke))return {};
     if(auto result=recognizeConfidentShape(stroke);result.shape)return result;
     // Hold is an explicit request to straighten the gesture, including hesitant
     // endings. PCA classifies the gesture; it must not move the pen endpoints.
@@ -497,7 +513,7 @@ std::optional<ClosedLines> closeConnectedLines(const Page& page,const std::strin
     search(newest->vertices[1]);return result;
 }
 std::optional<ShapeObject> recognizeRightAngle(const Page& page,const StrokeObject& stroke){
-    if(stroke.marker||stroke.samples.size()<4)return {};
+    if(stroke.marker||stroke.samples.size()<4||isRepetitiveInk(stroke))return {};
     const auto first=stroke.samples.front().position,last=stroke.samples.back().position;
     const double chord=length(last-first);if(chord<1||chord>40)return {};
     struct Edge{Point a,b;};std::vector<Edge> starts,ends;
@@ -615,6 +631,7 @@ ShapeObject alignCircularSector(const Page& page,ShapeObject sector,double toler
     return matchedCircularSector(page,sector,tolerance).value_or(sector);
 }
 RecognitionResult recognizeShape(const StrokeObject& stroke,const Page& page){
+    if(isRepetitiveInk(stroke))return {};
     auto result=recognizeShape(stroke);
     // A small hand-drawn angle can be uneven enough to fail an isolated circle
     // fit. Relax that fit only when both nearby sides validate the whole arc.

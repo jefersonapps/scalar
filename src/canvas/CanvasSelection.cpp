@@ -167,6 +167,7 @@ QColor CanvasItem::selectedBorderColor() const{
     },selected.front());return {};
 }
 QString CanvasItem::interactionHint() const{
+    if((state_==State::Drawing||state_==State::PossibleHold)&&smoothOnlyStroke_&&!guidedArc_&&!guidedEdge_)return !beforeHoldSmoothing_.empty()?"Curva suavizada · solte a caneta para concluir":"Mantenha a caneta parada para suavizar a curva sem reconhecer forma";
     if(tool_=="fragment")return fragmentSelected()?"Arraste dentro da seleção para mover · Ctrl+C: copiar · Ctrl+X: recortar · Esc: desfazer seleção":"Arraste para selecionar um trecho de imagens, formas ou traços";
     if(state_==State::DrawingCompass)return compassComplete_?"Circunferência completa · solte para confirmar":"Compasso · gire a ponta para desenhar um arco";
     if(drawing()&&guidedEdge_)return "Snap da régua · traço alinhado";
@@ -367,7 +368,7 @@ void CanvasItem::pasteSelection(bool atContext){
             pasteObjects(objects(snapshot->pages.front()),center);
             controller_->reportClipboardStatus(tr("Seleção colada."));
         });
-        controller_->reportClipboardStatus(tr("Aguardando o carregamento para colar a seleção…"));
+        controller_->reportClipboardStatus(tr("Aguardando o carregamento para colar a seleção"));
         return;
     }
     pasteObjects(objects(snapshot->pages.front()),center);

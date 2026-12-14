@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Scalar 1.0
 import "../theme"
 AbstractButton {
     id: root
@@ -19,12 +20,19 @@ AbstractButton {
     contentItem: Item {
         implicitHeight: Theme.icon
         opacity: root.enabled ? 1 : .4
-        Icon { id: icon; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; name: root.iconName; color: Theme.secondary }
-        Text {
+        Loader {
+            id: icon
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            width: Theme.icon; height: Theme.icon
+            sourceComponent: root.iconName === "scalar" ? boardIcon : standardIcon
+            Component { id: boardIcon; ApplicationLogo {} }
+            Component { id: standardIcon; Icon { name: root.iconName; color: Theme.secondary } }
+        }
+        Text { clip: true;
             anchors.left: icon.right; anchors.leftMargin: Theme.controlGap
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: root.text; color: Theme.text; font.pixelSize: Theme.body
-            elide: Text.ElideRight
+            elide: Text.ElideNone
         }
     }
 }

@@ -50,9 +50,10 @@ void CanvasCursor::refresh(){
     window_->setCursor(*appliedCursor_);
 #ifdef Q_OS_WIN
     if(QGuiApplication::platformName()=="windows"&&window_->isActive()
-       &&!QGuiApplication::overrideCursor()&&appliedCursor_->shape()==Qt::CrossCursor){
+       &&!QGuiApplication::overrideCursor()&&(appliedCursor_->shape()==Qt::CrossCursor||appliedCursor_->shape()==Qt::PointingHandCursor)){
         static const auto cross=LoadCursorW(nullptr,IDC_CROSS);
-        if(cross)SetCursor(cross);
+        static const auto pointer=LoadCursorW(nullptr,IDC_HAND);
+        const auto cursor=appliedCursor_->shape()==Qt::PointingHandCursor?pointer:cross;if(cursor)SetCursor(cursor);
     }
 #endif
 }
@@ -60,7 +61,7 @@ bool CanvasCursor::nativeEventFilter(const QByteArray&,void* message,qintptr* re
 #ifdef Q_OS_WIN
     if(!tabletOwnsPointer_||!window_||!window_->isActive()||!canvas_->isVisible()||!canvas_->isEnabled()
        ||QGuiApplication::platformName()!="windows"||QGuiApplication::overrideCursor()
-       ||canvas_->cursor().shape()!=Qt::CrossCursor)return false;
+       ||(canvas_->cursor().shape()!=Qt::CrossCursor&&canvas_->cursor().shape()!=Qt::PointingHandCursor))return false;
     const auto* event=static_cast<MSG*>(message);
     if(event->message!=WM_SETCURSOR||event->hwnd!=reinterpret_cast<HWND>(window_->winId())
        ||LOWORD(event->lParam)!=HTCLIENT)return false;

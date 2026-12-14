@@ -44,9 +44,14 @@ QFont documentFont(const QString& family,int pixelSize,bool bold,bool italic){
 }
 namespace {
 constexpr double baseScale=96./25.4;
-int alignmentAt(const TextObject& t,std::size_t paragraphStart){
+TextParagraph paragraphAt(const TextObject& t,std::size_t paragraphStart){
     const auto it=std::lower_bound(t.paragraphs.begin(),t.paragraphs.end(),paragraphStart,[](const TextParagraph& p,std::size_t start){return p.start<start;});
-    return it!=t.paragraphs.end()&&it->start==paragraphStart?it->alignment:t.alignment;
+    TextParagraph result{paragraphStart,t.alignment,t.lineSpacing};
+    if(it!=t.paragraphs.end() && it->start==paragraphStart){
+        result.alignment=it->alignment;
+        if(it->lineSpacing)result.lineSpacing=it->lineSpacing;
+    }
+    return result;
 }
 Qt::Alignment qtAlignment(int value){return value==1?Qt::AlignHCenter:value==2?Qt::AlignRight:value==3?Qt::AlignJustify:Qt::AlignLeft;}
 QColor textColor(const TextObject& t){const auto c=t.style.rgba;return QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);}
@@ -64,9 +69,14 @@ std::unique_ptr<QTextDocument> plainDocument(const TextObject& t,const QColor& b
     doc->setDefaultTextOption(option);
     doc->setPlainText(QString::fromStdString(t.source));
     QTextCursor cursor(doc.get());cursor.select(QTextCursor::Document);
-    QTextBlockFormat block;block.setLineHeight(t.lineSpacing*100,QTextBlockFormat::ProportionalHeight);cursor.mergeBlockFormat(block);
+
     for(auto paragraph=doc->begin();paragraph.isValid();paragraph=paragraph.next()){
-        QTextCursor c(paragraph);QTextBlockFormat format;format.setAlignment(qtAlignment(alignmentAt(t,paragraph.position())));c.mergeBlockFormat(format);
+        const auto style=paragraphAt(t,paragraph.position());
+        QTextCursor c(paragraph);
+        QTextBlockFormat format;
+        format.setAlignment(qtAlignment(style.alignment));
+        format.setLineHeight(style.lineSpacing*100,QTextBlockFormat::ProportionalHeight);
+        c.mergeBlockFormat(format);
     }
     QTextCharFormat base;base.setForeground(textColor(t));cursor.mergeCharFormat(base);
     const int limit=doc->characterCount()-1;
@@ -74,6 +84,7 @@ std::unique_ptr<QTextDocument> plainDocument(const TextObject& t,const QColor& b
         cursor.setPosition(int(std::min<std::size_t>(f.start,limit)));
         cursor.setPosition(int(std::min<std::size_t>(f.start+f.length,limit)),QTextCursor::KeepAnchor);
         QTextCharFormat format;format.setFontWeight(f.bold?QFont::Bold:QFont::Normal);format.setFontItalic(f.italic);
+        if(f.fontSizePt)format.setProperty(QTextFormat::FontPixelSize,qRound(f.fontSizePt*96./72));
         if(f.rgba){const auto c=*f.rgba;format.setForeground(QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255));}
         cursor.mergeCharFormat(format);
     }
@@ -116,15 +127,16 @@ QImage svgBitmap(const std::string& svg,QSize size,QColor color){
     for(std::size_t i=0;i+2<mesh.vertices.size();i+=3){const auto a=mesh.vertices[i],b=mesh.vertices[i+1],c=mesh.vertices[i+2];triangles.moveTo(a.x,a.y);triangles.lineTo(b.x,b.y);triangles.lineTo(c.x,c.y);triangles.closeSubpath();}
     painter.fillPath(triangles,color);return image;
 }
-QFont runFont(QFont base,bool bold,bool italic,bool monospace){
+QFont runFont(QFont base,bool bold,bool italic,bool monospace,int pixels){
+    base.setPixelSize(pixels);
     base.setBold(bold);base.setItalic(italic);
     if(monospace){base.setFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});base.setStyleHint(QFont::Monospace);base.setFixedPitch(true);base.setItalic(false);}
     return base;
 }
-struct Run {QString text;const MathFragment* math=nullptr;double x=0,y=0,width=0,height=0;bool bold=false,italic=false;std::uint32_t rgba=0;bool monospace=false;};
+struct Run {QString text;const MathFragment* math=nullptr;double x=0,y=0,width=0,height=0;bool bold=false,italic=false;std::uint32_t rgba=0;bool monospace=false;int pixels=0;};
 struct Layout {std::vector<Run> runs;double width=0,height=0;};
 Layout layout(const TextObject& t,const QColor& background={}){
-    const auto f=font(t,baseScale);const QFontMetricsF metrics(f);const double em=f.pixelSize(),lineHeight=metrics.height(),maxWidth=t.boxWidthMm>0?std::max(1.,t.boxWidthMm*baseScale-4):std::max(120.,80*baseScale);
+    const auto f=font(t,baseScale);const QFontMetricsF metrics(f);const double lineHeight=metrics.height(),maxWidth=t.boxWidthMm>0?std::max(1.,t.boxWidthMm*baseScale-4):std::max(120.,80*baseScale);
     Layout out;double x=0,y=0,h=lineHeight;std::size_t start=0;
     struct CodeInk {int start,length;std::uint32_t rgba;};
     std::vector<CodeInk> code;
@@ -133,18 +145,19 @@ Layout layout(const TextObject& t,const QColor& background={}){
         code.push_back({span.start,span.length,(std::uint32_t(color.red())<<24)|(std::uint32_t(color.green())<<16)|(std::uint32_t(color.blue())<<8)|255});
     }
     std::size_t lineStart=0;
-    int alignment=alignmentAt(t,0);
+    auto paragraph=paragraphAt(t,0);
+    int alignment=paragraph.alignment;
     std::vector<std::tuple<std::size_t,std::size_t,double,bool,int>> lines;
     auto finishLine=[&](bool wrapped=false){
-        double ascent=metrics.ascent(),descent=metrics.descent();
+        double ascent=0,descent=0;
         for(std::size_t i=lineStart;i<out.runs.size();++i){const auto& run=out.runs[i];
-            const auto rf=runFont(f,run.bold,run.italic,run.monospace);const QFontMetricsF rm(rf);
-            const auto a=run.math?mathAscent(*run.math,em):rm.ascent();
+            const auto rf=runFont(f,run.bold,run.italic,run.monospace,run.pixels);const QFontMetricsF rm(rf);
+            const auto a=run.math?mathAscent(*run.math,run.pixels):rm.ascent();
             ascent=std::max(ascent,a);descent=std::max(descent,run.math?run.height-a:rm.descent());
         }
         for(std::size_t i=lineStart;i<out.runs.size();++i){auto& run=out.runs[i];
-            const auto rf=runFont(f,run.bold,run.italic,run.monospace);
-            run.y+=ascent-(run.math?mathAscent(*run.math,em):QFontMetricsF(rf).ascent());
+            const auto rf=runFont(f,run.bold,run.italic,run.monospace,run.pixels);
+            run.y+=ascent-(run.math?mathAscent(*run.math,run.pixels):QFontMetricsF(rf).ascent());
         }
         if(alignment==3){
             auto end=out.runs.size();
@@ -152,33 +165,34 @@ Layout layout(const TextObject& t,const QColor& background={}){
             if(end>lineStart)x=out.runs[end-1].x+out.runs[end-1].width;
         }
         lines.emplace_back(lineStart,out.runs.size(),x,wrapped,alignment);
-        h=std::max(lineHeight,ascent+descent);lineStart=out.runs.size();
+        h=lineStart==out.runs.size()?lineHeight:ascent+descent;lineStart=out.runs.size();
     };
-    auto newline=[&](bool wrapped=false){finishLine(wrapped);out.width=std::max(out.width,x);x=0;y+=h*t.lineSpacing;h=lineHeight;};
-    auto add=[&](QString word,const MathFragment* math,bool bold,bool italic,std::uint32_t rgba,bool monospace=false){
-        const QFontMetricsF runMetrics(runFont(f,bold,italic,monospace));
+    auto newline=[&](bool wrapped=false){finishLine(wrapped);out.width=std::max(out.width,x);x=0;y+=h*paragraph.lineSpacing;h=lineHeight;};
+    auto add=[&](QString word,const MathFragment* math,bool bold,bool italic,std::uint32_t rgba,bool monospace,int pixels){
+        const double em=pixels;
+        const QFontMetricsF runMetrics(runFont(f,bold,italic,monospace,pixels));
         const double w=math?math->widthEm*em:runMetrics.horizontalAdvance(word),height=math?math->heightEm*em:runMetrics.height();
         if(math&&math->display&&x>0)newline();
         if(x>0&&x+w>maxWidth&&!(alignment==3&&!math&&word.trimmed().isEmpty()))newline(!(math&&math->display));
-        out.runs.push_back({word,math,x,y,w,height,bold,italic,rgba,monospace});x+=w;h=std::max(h,height);
+        out.runs.push_back({word,math,x,y,w,height,bold,italic,rgba,monospace,pixels});x+=w;h=std::max(h,height);
         if(math&&math->display)newline();
     };
-    auto wordRun=[&](const QString& word,bool bold,bool italic,std::uint32_t rgba,bool monospace){
-        const QFontMetricsF runMetrics(runFont(f,bold,italic,monospace));
-        if(t.boxWidthMm<=0||runMetrics.horizontalAdvance(word)<=maxWidth){add(word,nullptr,bold,italic,rgba,monospace);return;}
+    auto wordRun=[&](const QString& word,bool bold,bool italic,std::uint32_t rgba,bool monospace,int pixels){
+        const QFontMetricsF runMetrics(runFont(f,bold,italic,monospace,pixels));
+        if(t.boxWidthMm<=0||runMetrics.horizontalAdvance(word)<=maxWidth){add(word,nullptr,bold,italic,rgba,monospace,pixels);return;}
         // Wrap long words at grapheme boundaries, preserving accents and emoji.
         QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme,word);QString chunk;int start=0;
         for(int end=finder.toNextBoundary();end>=0;end=finder.toNextBoundary()){
             const auto grapheme=word.mid(start,end-start);start=end;
-            if(!chunk.isEmpty()&&runMetrics.horizontalAdvance(chunk+grapheme)>maxWidth){add(chunk,nullptr,bold,italic,rgba,monospace);chunk.clear();}
+            if(!chunk.isEmpty()&&runMetrics.horizontalAdvance(chunk+grapheme)>maxWidth){add(chunk,nullptr,bold,italic,rgba,monospace,pixels);chunk.clear();}
             chunk+=grapheme;
         }
-        if(!chunk.isEmpty())add(chunk,nullptr,bold,italic,rgba,monospace);
+        if(!chunk.isEmpty())add(chunk,nullptr,bold,italic,rgba,monospace,pixels);
     };
     auto styleAt=[&](std::size_t position){
-        auto style=std::tuple{t.bold,t.italic,t.style.rgba,false};
+        auto style=std::tuple{t.bold,t.italic,t.style.rgba,false,f.pixelSize()};
         const auto it=std::upper_bound(t.formats.begin(),t.formats.end(),position,[](std::size_t p,const TextFormat& f){return p<f.start;});
-        if(it!=t.formats.begin()){const auto& format=*std::prev(it);if(position<format.start+format.length)style={format.bold,format.italic,format.rgba.value_or(t.style.rgba),false};}
+        if(it!=t.formats.begin()){const auto& format=*std::prev(it);if(position<format.start+format.length)style={format.bold,format.italic,format.rgba.value_or(t.style.rgba),false,format.fontSizePt?qRound(format.fontSizePt*96./72):f.pixelSize()};}
         const auto ink=std::upper_bound(code.begin(),code.end(),position,[](std::size_t p,const CodeInk& span){return p<std::size_t(span.start);});
         if(ink!=code.begin()){const auto& span=*std::prev(ink);if(position<std::size_t(span.start+span.length)){std::get<2>(style)=span.rgba;std::get<3>(style)=true;}}
         return style;
@@ -186,13 +200,13 @@ Layout layout(const TextObject& t,const QColor& background={}){
     auto styledWord=[&](const QString& word,std::size_t position){
         for(qsizetype first=0;first<word.size();){auto last=first+1;const auto style=styleAt(position+first);
             while(last<word.size()&&styleAt(position+last)==style)++last;
-            wordRun(word.mid(first,last-first),std::get<0>(style),std::get<1>(style),std::get<2>(style),std::get<3>(style));first=last;
+            wordRun(word.mid(first,last-first),std::get<0>(style),std::get<1>(style),std::get<2>(style),std::get<3>(style),std::get<4>(style));first=last;
         }
     };
     const bool hasJustified=t.alignment==3||std::any_of(t.paragraphs.begin(),t.paragraphs.end(),[](const TextParagraph& p){return p.alignment==3;});
     auto plain=[&](std::string value,std::size_t byteStart){const auto text=QString::fromStdString(value);const auto pieces=text.split(QRegularExpression(hasJustified?"(?<=\\s)|(?=\\s)":"(?<=\\s)|(?=\\n)"));
         std::size_t position=QString::fromStdString(t.source.substr(0,byteStart)).size();
-        for(const auto& word:pieces){if(word.contains('\n')){auto parts=word.split('\n');for(int i=0;i<parts.size();++i){if(!parts[i].isEmpty())styledWord(parts[i],position);position+=parts[i].size();if(i+1<parts.size()){newline();++position;alignment=alignmentAt(t,position);}}}else if(!word.isEmpty()){styledWord(word,position);position+=word.size();}}
+        for(const auto& word:pieces){if(word.contains('\n')){auto parts=word.split('\n');for(int i=0;i<parts.size();++i){if(!parts[i].isEmpty())styledWord(parts[i],position);position+=parts[i].size();if(i+1<parts.size()){newline();++position;paragraph=paragraphAt(t,position);alignment=paragraph.alignment;}}}else if(!word.isEmpty()){styledWord(word,position);position+=word.size();}}
     };
     const auto source=QString::fromStdString(t.source);
     std::vector<std::pair<std::size_t,std::size_t>> fences;
@@ -205,7 +219,7 @@ Layout layout(const TextObject& t,const QColor& background={}){
         }
         if(first<end)plain(t.source.substr(first,end-first),first);
     };
-    for(const auto& m:t.math){visiblePlain(start,m.start);const auto style=styleAt(QString::fromStdString(t.source.substr(0,m.start+(m.display?2:1))).size());add({},&m,t.bold,t.italic,std::get<2>(style));start=m.start+m.length;}visiblePlain(start,t.source.size());
+    for(const auto& m:t.math){visiblePlain(start,m.start);const auto style=styleAt(QString::fromStdString(t.source.substr(0,m.start+(m.display?2:1))).size());add({},&m,t.bold,t.italic,std::get<2>(style),false,std::get<4>(style));start=m.start+m.length;}visiblePlain(start,t.source.size());
     finishLine();
     out.width=std::max(1.,std::max(out.width,x));out.height=std::max(lineHeight,y+h);
     if(t.boxWidthMm>0)out.width=std::max(out.width,t.boxWidthMm*baseScale-4);
@@ -237,11 +251,12 @@ QString paintVectorText(QPainter& painter,const TextObject& t,const QColor& back
     if(t.math.empty()){
         auto doc=plainDocument(t,background);painter.save();painter.scale(1/baseScale,1/baseScale);doc->drawContents(&painter);painter.restore();return {};
     }
-    const auto l=layout(t,background);const double em=font(t,baseScale).pixelSize();
+    const auto l=layout(t,background);
     painter.save();painter.scale(1/baseScale,1/baseScale);painter.translate(2,2);painter.setFont(font(t,baseScale));painter.setPen(textColor(t));
     for(const auto& run:l.runs){
         const auto c=run.rgba;const QColor color((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);painter.setPen(color);
-        if(!run.math){const auto rf=runFont(font(t,baseScale),run.bold,run.italic,run.monospace);painter.setFont(rf);painter.drawText(QPointF(run.x,run.y+QFontMetricsF(rf).ascent()),run.text);continue;}
+        if(!run.math){const auto rf=runFont(font(t,baseScale),run.bold,run.italic,run.monospace,run.pixels);painter.setFont(rf);painter.drawText(QPointF(run.x,run.y+QFontMetricsF(rf).ascent()),run.text);continue;}
+        const double em=run.pixels;
         const auto mesh=svgMathMesh(run.math->svg);if(!mesh.error.isEmpty()){painter.restore();return mesh.error;}
         QPainterPath path;path.setFillRule(Qt::WindingFill);
         for(std::size_t i=0;i+2<mesh.vertices.size();i+=3){const auto a=mesh.vertices[i],b=mesh.vertices[i+1],c=mesh.vertices[i+2];path.moveTo(run.x+a.x*em,run.y+a.y*em);path.lineTo(run.x+b.x*em,run.y+b.y*em);path.lineTo(run.x+c.x*em,run.y+c.y*em);path.closeSubpath();}
@@ -259,14 +274,14 @@ static QImage renderBitmap(const TextObject& t,double scale,bool includeMath,con
     const auto l=layout(t,background);const double ratio=std::min(scale/baseScale,4096./std::max(l.width+4,l.height+4));
     QImage image(std::max(1,int(std::ceil((l.width+4)*ratio))),std::max(1,int(std::ceil((l.height+4)*ratio))),QImage::Format_ARGB32_Premultiplied);image.fill(Qt::transparent);
     QPainter p(&image);p.setRenderHint(QPainter::Antialiasing);p.setRenderHint(QPainter::TextAntialiasing);p.setRenderHint(QPainter::SmoothPixmapTransform);p.scale(ratio,ratio);p.translate(2,2);p.setFont(font(t,baseScale));p.setPen(textColor(t));
-    for(const auto& run:l.runs){const auto c=run.rgba;const QColor color((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);p.setPen(color);if(run.math){if(!includeMath)continue;const auto bitmap=svgBitmap(run.math->svg,QSize(std::max(1,int(run.width*ratio)),std::max(1,int(run.height*ratio))),color);p.drawImage(QRectF(run.x,run.y,run.width,run.height),bitmap);}else {const auto rf=runFont(font(t,baseScale),run.bold,run.italic,run.monospace);p.setFont(rf);p.drawText(QPointF(run.x,run.y+QFontMetricsF(rf).ascent()),run.text);}}
+    for(const auto& run:l.runs){const auto c=run.rgba;const QColor color((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);p.setPen(color);if(run.math){if(!includeMath)continue;const auto bitmap=svgBitmap(run.math->svg,QSize(std::max(1,int(run.width*ratio)),std::max(1,int(run.height*ratio))),color);p.drawImage(QRectF(run.x,run.y,run.width,run.height),bitmap);}else {const auto rf=runFont(font(t,baseScale),run.bold,run.italic,run.monospace,run.pixels);p.setFont(rf);p.drawText(QPointF(run.x,run.y+QFontMetricsF(rf).ascent()),run.text);}}
     return image;
 }
 QImage textBitmap(const TextObject& t,double scale,const QColor& background){return renderBitmap(t,scale,true,background);}
 QSizeF textNaturalSize(const TextObject& t){if(t.math.empty()){auto doc=plainDocument(t);return plainSize(*doc,t)/baseScale;}const auto l=layout(t);return {(l.width+4)/baseScale,(l.height+4)/baseScale};}
 TextVisual textVisual(const TextObject& t,double scale,const QColor& background){
-    TextVisual visual;visual.text=renderBitmap(t,scale,false,background);visual.naturalSize=textNaturalSize(t);if(t.math.empty())return visual;const auto l=layout(t,background);const double em=font(t,baseScale).pixelSize();
-    for(const auto& run:l.runs)if(run.math){auto mesh=svgMathMesh(run.math->svg);if(!mesh.error.isEmpty()){visual.error=mesh.error;return visual;}
+    TextVisual visual;visual.text=renderBitmap(t,scale,false,background);visual.naturalSize=textNaturalSize(t);if(t.math.empty())return visual;const auto l=layout(t,background);
+    for(const auto& run:l.runs)if(run.math){const double em=run.pixels;auto mesh=svgMathMesh(run.math->svg);if(!mesh.error.isEmpty()){visual.error=mesh.error;return visual;}
         visual.mathColors.push_back({visual.math.size(),mesh.vertices.size(),run.rgba});
         for(auto p:mesh.vertices)visual.math.push_back({(run.x+2+p.x*em)/baseScale,(run.y+2+p.y*em)/baseScale});
     }return visual;

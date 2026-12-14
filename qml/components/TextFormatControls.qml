@@ -5,11 +5,15 @@ import "../theme"
 RowLayout {
     id: root
     property var editor
-    readonly property bool popupOpen: fonts.expanded || customColor.visible
+    readonly property bool popupOpen: fonts.expanded || fontSize.popup.visible || lineSpacing.popup.visible || customColor.visible
     property var canvas
     readonly property string selectedId: canvas.selectedCount===1 && canvas.selectionName==="Texto" ? canvas.selectedTextId() : ""
     readonly property var values: {
-        if(editor.active)return Object.assign({},editor.draft,{alignment:editor.currentAlignment})
+        if(editor.active)return Object.assign({},editor.draft,{
+            alignment:editor.currentAlignment,
+            fontSizePt:editor.selectionStyle.fontSizePt || editor.draft.fontSizePt,
+            lineSpacing:editor.selectionStyle.lineSpacing || editor.draft.lineSpacing
+        })
         const values=selectedId ? App.textValues(selectedId) : editor.defaults
         if(selectedId && values.paragraphs && values.paragraphs.length && values.paragraphs[0].start===0)
             return Object.assign({},values,{alignment:values.paragraphs[0].alignment})
@@ -46,15 +50,17 @@ RowLayout {
         editable: true
         model: [6,8,9,10,11,12,14,16,18,20,22,24,26,28,32,36,48,72,96,144]
         currentIndex: model.indexOf(Number(root.values.fontSizePt || 16))
-        editText: String(root.values.fontSizePt || 16)
+        Binding { target: fontSize; property: "editText"; value: String(root.values.fontSizePt || 16); when: !sizeInput.activeFocus; restoreMode: Binding.RestoreNone }
         Accessible.name: "Tamanho da fonte em pontos"
         validator: DoubleValidator { bottom: 6; top: 144; locale: "C" }
         contentItem: TextInput {
+            id: sizeInput
             text: fontSize.editText; color: Theme.text; font.pixelSize: Theme.body
             verticalAlignment: TextInput.AlignVCenter
             selectByMouse: true; validator: fontSize.validator
             onTextEdited: fontSize.editText=text
-            onEditingFinished: if(acceptableInput)root.change("fontSizePt",Number(text))
+            onEditingFinished: if(acceptableInput && Number(text)!==root.values.fontSizePt)root.change("fontSizePt",Number(text))
+            NumericScrubber { input: sizeInput; minimum: 6; maximum: 144; step: 1; onEdited: {fontSize.editText=sizeInput.text;root.change("fontSizePt",Number(sizeInput.text))} }
         }
         onActivated: root.change("fontSizePt",Number(currentText))
         onAccepted: if(acceptableInput)root.change("fontSizePt",Number(editText))
@@ -89,16 +95,36 @@ RowLayout {
         onPicked: value => root.change("alignment",value)
     }
     SelectField {
+        id: lineSpacing
         objectName: "toolbarTextLineSpacing"
         implicitWidth: 82; implicitHeight: 32; Layout.maximumHeight: 32
+        editable: true
         model: ["1","1,15","1,5","2","2,5","3"]
         property var factors: [1,1.15,1.5,2,2.5,3]
         currentIndex: factors.indexOf(Number(root.values.lineSpacing || 1))
+        validator: RegularExpressionValidator { regularExpression: /^(?:0[.,][5-9][0-9]*|[12](?:[.,][0-9]*)?|3(?:[.,]0*)?)$/ }
+        function commit(value) {
+            const factor=Number(String(value).replace(",","."))
+            if(isFinite(factor) && factor>=.5 && factor<=3)root.change("lineSpacing",factor)
+            else editText=String(root.values.lineSpacing || 1).replace(".",",")
+        }
+        Binding { target: lineSpacing; property: "editText"; value: String(root.values.lineSpacing || 1).replace(".",","); when: !spacingInput.activeFocus; restoreMode: Binding.RestoreNone }
+        contentItem: TextInput {
+            id: spacingInput
+            objectName: "toolbarTextLineSpacingInput"
+            text: lineSpacing.editText; color: Theme.text; font.pixelSize: Theme.body
+            verticalAlignment: TextInput.AlignVCenter
+            selectByMouse: true; validator: lineSpacing.validator
+            onTextEdited: lineSpacing.editText=text
+            onEditingFinished: if(Number(text.replace(",","."))!==root.values.lineSpacing)lineSpacing.commit(text)
+            NumericScrubber { input: spacingInput; minimum: .5; maximum: 3; step: .05; onEdited: {lineSpacing.editText=spacingInput.text;lineSpacing.commit(spacingInput.text)} }
+        }
         Accessible.name: "Espaçamento entre linhas"
         ToolTip.visible: hovered
-        ToolTip.text: "Espaçamento entre linhas"
+        ToolTip.text: "Espaçamento entre linhas: escolha na lista ou digite um valor de 0,5 a 3."
         ToolTip.delay: Theme.tooltipDelay
         onActivated: index => root.change("lineSpacing",factors[index])
+        onAccepted: lineSpacing.commit(editText)
     }
     Repeater {
         model: [App.pageColor.hslLightness<0.5 ? Theme.inkNeutralOnDark : Theme.inkNeutralOnLight].concat(Theme.inkHues.map((h,i)=>Qt.hsla(h,Theme.inkSaturations[i],App.pageColor.hslLightness<0.5 ? Theme.inkLightnessOnDark[i] : Theme.inkLightnessOnLight[i],1)))

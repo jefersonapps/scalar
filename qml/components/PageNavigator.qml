@@ -4,6 +4,7 @@ import "../theme"
 GlassPanel {
     id: root
     property alias overviewButton: counterButton
+    property bool overviewOpen: false
     signal previousRequested()
     signal nextRequested()
     signal addRequested()
@@ -16,8 +17,8 @@ GlassPanel {
         anchors.centerIn: parent
         spacing: Theme.xs
         IconButton { objectName: "previousPageButton"; iconName: "back"; label: "Página anterior ("+App.commands.labels.previousPage+")"; enabled: !App.documentBusy && App.currentPage > 0; onClicked: root.previousRequested() }
-        ActionButton { cornerRadius: Theme.radiusMedium; id: counterButton;objectName: "pageCounterButton"; text: (App.currentPage+1) + " / " + App.pageCount; Accessible.name: "Página atual. Abrir todas as páginas"; onClicked: root.overviewRequested() }
-        IconButton { objectName: "newPageButton"; iconName: "pageAdd"; label: "Nova página"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: root.addRequested() }
+        ActionButton { cornerRadius: Theme.radiusMedium; id: counterButton;objectName: "pageCounterButton"; text: (App.currentPage+1) + " / " + App.pageCount; tooltip: "Abrir páginas"; checked: root.overviewOpen; neutralChecked: true; Accessible.name: "Página atual. Abrir todas as páginas"; onClicked: root.overviewRequested() }
         IconButton { objectName: "nextPageButton"; iconName: "arrow"; label: "Próxima página ("+App.commands.labels.nextPage+")"; enabled: !App.documentBusy && App.currentPage+1 < App.pageCount; onClicked: root.nextRequested() }
+        IconButton { objectName: "newPageButton"; iconName: "pageAdd"; label: "Nova página"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: root.addRequested() }
     }
 }

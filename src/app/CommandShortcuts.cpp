@@ -25,6 +25,7 @@ CommandShortcuts::CommandShortcuts(QObject* parent):QObject(parent){
     add("marker","Marcador","Ferramentas",{"M"});
     add("eraser","Borracha","Ferramentas",{"E"});
     add("hand","Mover quadro enquanto segura","Ferramentas",{"H"});
+    add("smoothCurve","Suavizar curva sem reconhecer forma enquanto segura","Ferramentas",{"S"});
     add("text","Texto e equações","Ferramentas",{"T"});
     add("eraserIncrease","Aumentar borracha","Ferramentas",{"+","]"});
     add("eraserDecrease","Diminuir borracha","Ferramentas",{"-","["});
@@ -79,6 +80,7 @@ void CommandShortcuts::resetDefaults(){
 void CommandShortcuts::persist(){if(library_)library_->setSetting("commandShortcuts",QString::fromUtf8(QJsonDocument::fromVariant(bindings_).toJson(QJsonDocument::Compact)));}
 void CommandShortcuts::load(Library* library){
     library_=library;
+    for(const auto& entry:definitions_)bindings_[entry.id]=entry.keys;
     const auto defaults=bindings_;
     const auto saved=QJsonDocument::fromJson(library_->setting("commandShortcuts").toString().toUtf8()).toVariant().toMap();
     for(const auto& entry:definitions_)if(saved.contains(entry.id)){

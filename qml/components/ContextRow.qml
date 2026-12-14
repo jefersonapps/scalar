@@ -24,8 +24,9 @@ Item {
         onContentWidthChanged: contentX=Math.min(contentX,Math.max(0,contentWidth-width))
         onWidthChanged: contentX=Math.min(contentX,Math.max(0,contentWidth-width))
         RowLayout { id: row; height: scroll.height; spacing: Theme.sm }
-        MouseArea {
-            anchors.fill: parent; acceptedButtons: Qt.NoButton
+        WheelHandler {
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: wheel => {
                 if(!root.overflowing){wheel.accepted=false;return}
                 const delta=wheel.pixelDelta.x || wheel.pixelDelta.y || (wheel.angleDelta.x || wheel.angleDelta.y)/120*48

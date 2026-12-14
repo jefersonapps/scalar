@@ -46,6 +46,7 @@ struct SceneRoot : QSGTransformNode {
     QSGNode* live=nullptr;
     struct LivePen {
         std::string id;
+        std::uint64_t revision=0;
         std::size_t sealed=0;
         double distanceMm=0;
         QSGNode* tail=nullptr;
@@ -272,7 +273,14 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
             if(!props.visible||QString::fromStdString(id)==editingTextId_)continue;
             const bool affineEditing=affineSelectionPreview_&&selection_.contains(id);
             const bool editing=!affineSelectionPreview_&&!editPreview_.empty()&&selection_.contains(id);
-            const bool raster=window()&&std::visit([](const auto* s){if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,StrokeObject>)return s->marker||(!s->erasedRegions.empty()||s->eraseMask.has_value());else if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,ShapeObject>||std::is_same_v<std::decay_t<decltype(*s)>,ImageObject>)return (!s->erasedRegions.empty()||s->eraseMask.has_value());else return false;},object);
+            const auto* imageObject=std::get_if<const ImageObject*>(&object);
+            auto preparedBitmap=imageObject?controller_->preparedImage(**imageObject):QImage{};
+            if(!preparedBitmap.isNull()&&(*imageObject)->corners.size()==4){
+                const auto& corners=(*imageObject)->corners;
+                const double density=std::min(preparedBitmap.width()/std::max(1e-6,length(corners[1]-corners[0])),preparedBitmap.height()/std::max(1e-6,length(corners[3]-corners[0])));
+                if(physicalScale>density)preparedBitmap={};
+            }
+            const bool raster=window()&&preparedBitmap.isNull()&&std::visit([](const auto* s){if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,StrokeObject>)return s->marker||(!s->erasedRegions.empty()||s->eraseMask.has_value());else if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,ShapeObject>||std::is_same_v<std::decay_t<decltype(*s)>,ImageObject>)return (!s->erasedRegions.empty()||s->eraseMask.has_value());else return false;},object);
             const auto* stroke=std::get_if<const StrokeObject*>(&object);
             const bool marker=raster&&stroke&&(*stroke)->marker;
             if(raster)rasterPresent.insert(QString::fromStdString(id));
@@ -312,10 +320,10 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
                     rasterScale=it->second.rasterScale;rasterBounds=it->second.rasterBounds;refinementPending=true;
                 }
             }
-            bool reuseImage=false,imageTextureChanged=false;
+            bool reuseImage=false,imageTextureChanged=imageObject&&it!=root->strokes.end()&&(raster==(dynamic_cast<ImageNode*>(it->second.node)!=nullptr));
             if(!raster&&it!=root->strokes.end()&&it->second.kind==object.index())if(const auto* image=std::get_if<const ImageObject*>(&object)){
                 auto* node=dynamic_cast<ImageNode*>(it->second.node);
-                imageTextureChanged=node&&node->bitmapKey!=controller_->image(id).cacheKey();
+                imageTextureChanged=imageTextureChanged||(node&&node->bitmapKey!=(preparedBitmap.isNull()?controller_->image(id):preparedBitmap).cacheKey());
                 if(node&&node->firstChild()&&!imageTextureChanged){
                     // Moving, resizing and rotating preserve the bitmap. Keep its
                     // texture resident instead of uploading it on every event.
@@ -338,7 +346,7 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
                         else for(const auto& run:colors)if(run.start<=vertices.size()&&run.count<=vertices.size()-run.start)transform->appendChildNode(meshNode(vertices.subspan(run.start,run.count),fromRgba(run.rgba)));
                         node->appendChildNode(transform);
                     }return node;
-                }else if constexpr(std::is_same_v<T,ImageObject>){if(raster)return rasterShapeNode(*s,window(),root->rasterShapes[s->id],rasterScale,rasterBounds,controller_->image(s->id));return imageNode(*s,window(),controller_->image(s->id));}else if constexpr(std::is_same_v<T,StrokeObject>){if(raster){auto& cache=root->rasterShapes[s->id];if(acceptMarker){cache.raster=cache.pending.takeResult();cache.textures.clear();cache.hasPending=false;cache.prepared=true;--markerJobs;}return rasterShapeNode(*s,window(),cache,rasterScale,rasterBounds);}return objectNode(*s,window());}else {
+                }else if constexpr(std::is_same_v<T,ImageObject>){if(raster)return rasterShapeNode(*s,window(),root->rasterShapes[s->id],rasterScale,rasterBounds,controller_->image(s->id));return imageNode(*s,window(),preparedBitmap.isNull()?controller_->image(s->id):preparedBitmap);}else if constexpr(std::is_same_v<T,StrokeObject>){if(raster){auto& cache=root->rasterShapes[s->id];if(acceptMarker){cache.raster=cache.pending.takeResult();cache.textures.clear();cache.hasPending=false;cache.prepared=true;--markerJobs;}return rasterShapeNode(*s,window(),cache,rasterScale,rasterBounds);}return objectNode(*s,window());}else {
                     if(raster)return rasterShapeNode(*s,window(),root->rasterShapes[s->id],rasterScale,rasterBounds);
                     return objectNode(*s);
                 }
@@ -384,10 +392,10 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
         appendLiveMarker(*root,current_,window(),std::clamp(physicalScale,1.,12.));
     }else if(livePen){
         auto& cache=root->livePen;
-        if(cache.id!=current_.id){
+        if(cache.id!=current_.id||cache.revision!=current_.properties.revision){
             if(root->live){root->clip->removeChildNode(root->live);delete root->live;}
             root->live=new QSGNode;root->clip->appendChildNode(root->live);
-            root->liveMarker={};cache={current_.id};
+            root->liveMarker={};cache={current_.id,current_.properties.revision};
         }
         if(cache.tail){root->live->removeChildNode(cache.tail);delete cache.tail;cache.tail=nullptr;}
         // Only seal samples whose smoothing window can no longer change.

@@ -11,7 +11,7 @@ C.ModernDialog {
     contentItem: ColumnLayout {
         spacing: Theme.groupGap
         Text { text: "Mover pasta para a lixeira?"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Text { text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+        Text { clip: true; Layout.minimumWidth: 0; text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideNone }
         Text { text: "A pasta, seus quadros e suas subpastas ficarão na lixeira por 30 dias. Você poderá restaurar tudo junto durante esse período."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
             Layout.fillWidth: true

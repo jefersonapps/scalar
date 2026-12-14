@@ -39,6 +39,8 @@ if(SCALAR_BUILD_DESKTOP)
     target_sources(scalar_desktop PRIVATE src/browser/BrowserResizePreview.cpp)
     target_sources(scalar_desktop PRIVATE src/clipboard/SelectionClipboard.cpp)
     target_sources(scalar_desktop PRIVATE src/input/CanvasCursor.cpp)
+    target_sources(scalar_desktop PRIVATE src/app/AppBackup.cpp)
+    target_sources(scalar_desktop PRIVATE src/input/NumericFieldCursor.cpp)
     target_link_libraries(scalar_desktop PUBLIC scalar_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(PkgConfig REQUIRED)
@@ -85,7 +87,7 @@ if(SCALAR_BUILD_DESKTOP)
     target_compile_definitions(scalar_desktop PRIVATE SCALAR_MATH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/third_party/mathjax")
     target_link_libraries(scalar_desktop PUBLIC Qt6::Pdf)
     target_sources(scalar_desktop PRIVATE src/export/PdfExporter.cpp src/rendering/PageRenderer.cpp)
-    target_sources(scalar_desktop PRIVATE src/canvas/CanvasGeometryTools.cpp src/recording/ConstructionRecorder.cpp src/recording/ConstructionRecorder.h)
+    target_sources(scalar_desktop PRIVATE src/canvas/CanvasGeometryTools.cpp src/recording/ConstructionRecorder.cpp src/recording/ConstructionRecorder.h src/recording/EncoderInstaller.cpp)
     target_sources(scalar_desktop PRIVATE src/canvas/CanvasImageEditing.cpp)
     target_sources(scalar_desktop PRIVATE src/canvas/CanvasFragments.cpp)
     target_sources(scalar_desktop PRIVATE src/tools/RegionFill.cpp)
@@ -238,10 +240,23 @@ Function ScalarCreateDesktopShortcut
 FunctionEnd
 ]=])
         set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [=[
+  WriteRegStr SHCTX "Software\Classes\Scalar.Board" "" "Quadro do Scalar"
+  WriteRegStr SHCTX "Software\Classes\Scalar.Board\DefaultIcon" "" '"$INSTDIR\bin\scalar.exe",0'
+  WriteRegStr SHCTX "Software\Classes\Scalar.Board\shell\open\command" "" '"$INSTDIR\bin\scalar.exe" "%1"'
+  WriteRegStr SHCTX "Software\Classes\.scalar\OpenWithProgids" "Scalar.Board" ""
+  ReadRegStr $0 SHCTX "Software\Classes\.scalar" ""
+  StrCmp $0 "" 0 +2
+  WriteRegStr SHCTX "Software\Classes\.scalar" "" "Scalar.Board"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w "$INSTDIR\bin\scalar.exe", p 0)'
 ]=])
         set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS [=[
+  ReadRegStr $0 SHCTX "Software\Classes\.scalar" ""
+  StrCmp $0 "Scalar.Board" 0 +2
+  DeleteRegValue SHCTX "Software\Classes\.scalar" ""
+  DeleteRegValue SHCTX "Software\Classes\.scalar\OpenWithProgids" "Scalar.Board"
+  DeleteRegKey SHCTX "Software\Classes\Scalar.Board"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Delete "$DESKTOP\Scalar.lnk"
 ]=])
         include(cmake/LocalizeWindowsInstaller.cmake)

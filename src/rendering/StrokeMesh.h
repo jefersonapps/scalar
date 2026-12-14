@@ -8,5 +8,6 @@ std::vector<Point> strokeDisplayMesh(const StrokeObject& stroke,double distanceO
 std::vector<PointerSample> strokeDisplaySamples(const StrokeObject& stroke,double tolerance=.004);
 // Materialize curves so rendering, erasing, saving and PDF use the same path.
 std::vector<PointerSample> smoothStrokeSamples(const std::vector<PointerSample>& samples);
+std::vector<PointerSample> smoothHeldStrokeSamples(const std::vector<PointerSample>& samples);
 void appendSmoothStrokeSegment(const std::vector<PointerSample>& samples,std::size_t segment,std::vector<PointerSample>& output);
 }

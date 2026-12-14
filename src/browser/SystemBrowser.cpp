@@ -1,4 +1,5 @@
 #include "SystemBrowser.h"
+#include "BrowserContent.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QPointer>
@@ -109,7 +110,7 @@ void SystemBrowser::navigate(const QString& address){
     const auto target=addressUrl(address);if(target.isEmpty())return;
     url_=target;error_.clear();
 #ifdef Q_OS_WIN
-    if(native_->view){native_->beginNavigation(target);loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail("Não foi possível abrir esse endereço.");}
+    if(native_->view&&ready_){native_->beginNavigation(target);loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail("Não foi possível abrir esse endereço.");}
     else initialize();
 #else
     initialize();
@@ -228,7 +229,14 @@ void SystemBrowser::initialize(){
                         }return S_OK;
                     }).Get(),&token);
                     controller->add_LostFocus(Callback<ICoreWebView2FocusChangedEventHandler>([guard](ICoreWebView2Controller*,IUnknown*)->HRESULT{if(guard){guard->focused_=false;emit guard->changed();}return S_OK;}).Get(),&token);
-                    browser.ready_=true;browser.syncGeometry();browser.navigate(browser.url_.toString());return S_OK;
+                    const auto script=QString::fromUtf8(browserContentFilter).toStdWString();
+                    const auto registered=view->AddScriptToExecuteOnDocumentCreated(script.c_str(),
+                        Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>([guard,host,registeredView=browser.native_->view](HRESULT,LPCWSTR)->HRESULT{
+                            if(!guard||!guard->window()||reinterpret_cast<HWND>(guard->window()->winId())!=host||guard->native_->view.Get()!=registeredView.Get())return S_OK;
+                            guard->ready_=true;guard->syncGeometry();guard->navigate(guard->url_.toString());return S_OK;
+                        }).Get());
+                    if(FAILED(registered)){browser.ready_=true;browser.syncGeometry();browser.navigate(browser.url_.toString());}
+                    return S_OK;
                 }).Get());
             if(FAILED(status)){guard->native_->starting=false;guard->fail("Não foi possível criar o navegador do sistema.");}
             return S_OK;
@@ -284,7 +292,7 @@ QImage SystemBrowser::captureResizeImage() const {
 }
 void SystemBrowser::updateState(){
 #ifdef Q_OS_WIN
-    if(!native_->view)return;
+    if(!native_->view||!ready_)return;
     LPWSTR source=nullptr,title=nullptr;BOOL back=FALSE,forward=FALSE;
     native_->view->get_Source(&source);native_->view->get_DocumentTitle(&title);
     if(source)url_=QUrl(QString::fromWCharArray(source));if(title)title_=QString::fromWCharArray(title);

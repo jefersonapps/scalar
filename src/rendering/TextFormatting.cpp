@@ -76,6 +76,24 @@ QTextCursor range(QTextDocument* doc,int start,int end){
     cursor.setPosition(std::clamp(start,0,limit));cursor.setPosition(std::clamp(end,0,limit),QTextCursor::KeepAnchor);return cursor;
 }
 }
+static constexpr int sizeInPoints=QTextFormat::UserProperty+1;
+static void applySize(QTextCharFormat& format,double points){
+    format.setProperty(QTextFormat::FontPixelSize,qRound(points*96./72));
+    format.setProperty(sizeInPoints,points);
+}
+void formatTextMetric(QObject* wrapper,int start,int end,const QString& key,double value){
+    auto* doc=document(wrapper);
+    if(!doc || !std::isfinite(value))return;
+    if(key=="fontSizePt" && value>=6 && value<=144){
+        QTextCharFormat format;
+        applySize(format,value);
+        range(doc,start,end).mergeCharFormat(format);
+    }else if(key=="lineSpacing" && value>=.5 && value<=3){
+        QTextBlockFormat format;
+        format.setLineHeight(value*100,QTextBlockFormat::ProportionalHeight);
+        range(doc,start,std::max(start,end-1)).mergeBlockFormat(format);
+    }
+}
 QVariantMap textEmphasis(QObject* wrapper,int start,int end){
     auto* doc=document(wrapper);if(!doc)return {};
     const auto cursor=range(doc,start,end);bool bold=true,italic=true;
@@ -84,7 +102,10 @@ QVariantMap textEmphasis(QObject* wrapper,int start,int end){
         bold&=font.bold();italic&=font.italic();
     }
     const auto color=range(doc,cursor.selectionStart(),cursor.selectionStart()+1).charFormat().foreground();
-    return {{"bold",bold},{"italic",italic},{"color",color.style()==Qt::NoBrush?QString{}:color.color().name(QColor::HexArgb)}};
+    const auto first=range(doc,cursor.selectionStart(),cursor.selectionStart()+1);
+    return {{"bold",bold},{"italic",italic},{"color",color.style()==Qt::NoBrush?QString{}:color.color().name(QColor::HexArgb)},
+            {"fontSizePt",first.charFormat().doubleProperty(sizeInPoints)},
+            {"lineSpacing",range(doc,start,start).blockFormat().lineHeight()/100.}};
 }
 void formatTextSelection(QObject* wrapper,int start,int end,bool bold,bool enabled){
     auto* doc=document(wrapper);if(!doc||start==end)return;
@@ -102,12 +123,14 @@ QVariantList textFormats(QObject* wrapper,bool defaultBold,bool defaultItalic){
         const auto fragment=it.fragment();if(!fragment.isValid())continue;
         const auto font=fragment.charFormat().font().resolve(doc->defaultFont());
         const auto brush=fragment.charFormat().foreground();const bool colored=brush.style()!=Qt::NoBrush;
-        if(font.bold()==defaultBold&&font.italic()==defaultItalic&&!colored)continue;
+        const auto size=fragment.charFormat().doubleProperty(sizeInPoints);
+        if(font.bold()==defaultBold&&font.italic()==defaultItalic&&!colored&&!size)continue;
         QVariantMap span{{"start",fragment.position()},{"length",fragment.length()},{"bold",font.bold()},{"italic",font.italic()}};
         if(colored)span.insert("color",brush.color().name(QColor::HexArgb));
+        if(size)span.insert("fontSizePt",size);
         if(!result.isEmpty()){
             auto previous=result.back().toMap();
-            if(previous["start"].toInt()+previous["length"].toInt()==fragment.position()&&previous["bold"]==span["bold"]&&previous["italic"]==span["italic"]&&previous.value("color")==span.value("color")){
+            if(previous["start"].toInt()+previous["length"].toInt()==fragment.position()&&previous["bold"]==span["bold"]&&previous["italic"]==span["italic"]&&previous.value("color")==span.value("color")&&previous.value("fontSizePt")==span.value("fontSizePt")){
                 previous["length"]=previous["length"].toInt()+fragment.length();result.back()=previous;continue;
             }
         }
@@ -136,19 +159,27 @@ int textAlignment(QObject* wrapper,int position){
 }
 QVariantList textParagraphs(QObject* wrapper){
     QVariantList result;auto* doc=document(wrapper);if(!doc)return result;
-    for(auto block=doc->begin();block.isValid();block=block.next())result.append(QVariantMap{{"start",block.position()},{"alignment",textAlignment(wrapper,block.position())}});
+    for(auto block=doc->begin();block.isValid();block=block.next())
+        result.append(QVariantMap{{"start",block.position()},{"alignment",textAlignment(wrapper,block.position())},
+                                 {"lineSpacing",block.blockFormat().lineHeight()/100.}});
     return result;
 }
 void restoreTextParagraphs(QObject* wrapper,int alignment,const QVariantList& paragraphs){
     auto* doc=document(wrapper);if(!doc)return;
     auto cursor=range(doc,0,doc->characterCount()-1);QTextBlockFormat format;format.setAlignment(paragraphAlignment(alignment));cursor.mergeBlockFormat(format);
-    for(const auto& value:paragraphs){const auto p=value.toMap();alignTextSelection(wrapper,p["start"].toInt(),p["start"].toInt(),p["alignment"].toInt());}
+    for(const auto& value:paragraphs){
+        const auto p=value.toMap();
+        const auto start=p["start"].toInt();
+        alignTextSelection(wrapper,start,start,p["alignment"].toInt());
+        if(p["lineSpacing"].toDouble()>0)formatTextMetric(wrapper,start,start,"lineSpacing",p["lineSpacing"].toDouble());
+    }
 }
 void restoreTextFormats(QObject* wrapper,const QVariantList& formats){
     auto* doc=document(wrapper);if(!doc)return;
     auto all=range(doc,0,doc->characterCount()-1);all.setCharFormat(QTextCharFormat{});
     for(const auto& value:formats){const auto span=value.toMap();auto cursor=range(doc,span["start"].toInt(),span["start"].toInt()+span["length"].toInt());
         QTextCharFormat format;format.setFontWeight(span["bold"].toBool()?QFont::Bold:QFont::Normal);format.setFontItalic(span["italic"].toBool());
+        if(span.contains("fontSizePt"))applySize(format,span["fontSizePt"].toDouble());
         if(span.contains("color"))format.setForeground(QColor(span["color"].toString()));cursor.mergeCharFormat(format);
     }
     // Additional layout formats affect editing only, leaving saved source and

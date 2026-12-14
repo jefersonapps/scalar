@@ -1,6 +1,7 @@
 #include "tools/StrokeEraser.h"
 #include "commands/History.h"
 #include "tools/EraserIndex.h"
+#include "rendering/StrokeMesh.h"
 #include <random>
 #include <iostream>
 #include <stdexcept>
@@ -23,6 +24,30 @@ int main(){try{
     check(recoverable.size()==1&&recoverable[0].samples.front().position==split[0].samples.back().position&&recoverable[0].samples.back().position==split[1].samples.front().position,"recoverable ink does not match removed interval");
     check(inkInsideEraser(stroke,{50,100},{50,100},2).empty(),"restore invents distant ink");
     check(recoverable[0].samples.front().pressure==split[0].samples.back().pressure,"restoration loses pressure");
+    for(const auto pattern:{LinePattern::Dashed,LinePattern::Dotted}){
+        auto patterned=stroke;
+        patterned.style.pattern=pattern;
+        patterned.style.dashLengthMm=4;
+        patterned.style.gapLengthMm=2;
+        patterned.style.dotSpacingMm=6;
+        const auto originalMesh=strokeDisplayMesh(patterned);
+        const auto firstCut=cutStroke(patterned,{0,10},{13,10},1);
+        check(firstCut.visible.size()==1&&firstCut.removed.size()==1,"patterned prefix cut did not produce two pieces");
+        const auto nextCut=cutStroke(firstCut.visible.front(),{13,10},{33,10},1);
+        check(nextCut.visible.size()==1&&nextCut.removed.size()==1,"second patterned cut did not produce two pieces");
+        const auto& rest=nextCut.visible.front();
+        check(std::abs(rest.patternOffsetMm-rest.samples.front().position.x)<1e-8,"successive cuts shifted the phase");
+        check(std::abs(nextCut.removed.front().patternOffsetMm-firstCut.visible.front().patternOffsetMm)<1e-8,"recoverable ink lost the original phase");
+        const auto remainingMesh=strokeDisplayMesh(rest);
+        int checked=0;
+        for(const auto vertex:originalMesh){
+            if(vertex.x<50)continue;
+            check(std::any_of(remainingMesh.begin(),remainingMesh.end(),[&](Point candidate){return length(candidate-vertex)<1e-8;}),
+                  "eraser moved a distant dash or dot");
+            ++checked;
+        }
+        check(checked>0,"no distant pattern to compare");
+    }
     const std::array<Point,4> shield{{{40,0},{60,0},{60,20},{40,20}}};
     const std::vector<std::array<Point,4>> shields{shield};
     const auto protectedSplit=eraseStroke(stroke,{0,10},{100,10},2,shields);

@@ -50,6 +50,62 @@ std::vector<PointerSample> smoothStrokeSamples(const std::vector<PointerSample>&
     for(std::size_t i=0;i+1<samples.size();++i)appendSmoothStrokeSegment(samples,i,result);
     return result;
 }
+std::vector<PointerSample> smoothHeldStrokeSamples(const std::vector<PointerSample>& samples){
+    if(samples.size()<3)return samples;
+    double total=0;for(std::size_t i=1;i<samples.size();++i)total+=length(samples[i].position-samples[i-1].position);
+    if(total<1e-8)return samples;
+    // Fit in distance space so tablet sampling rate and drawing speed do not
+    // change the smoothing strength. Preserve pressure and both endpoints.
+    const auto count=std::clamp(std::size_t(std::ceil(total/.5)),std::size_t(2),std::size_t(1024));
+    std::vector<PointerSample> fitted{samples.front()};fitted.reserve(count+1);
+    std::size_t segment=1;double traversed=0;
+    for(std::size_t i=1;i<count;++i){const double target=total*i/count;
+        while(segment+1<samples.size()&&traversed+length(samples[segment].position-samples[segment-1].position)<target){traversed+=length(samples[segment].position-samples[segment-1].position);++segment;}
+        const auto& a=samples[segment-1];const auto& b=samples[segment];const double distance=length(b.position-a.position),t=distance>1e-12?std::clamp((target-traversed)/distance,0.,1.):0;
+        auto sample=a;sample.position=a.position+(b.position-a.position)*t;sample.pressure=a.pressure+(b.pressure-a.pressure)*t;fitted.push_back(sample);
+    }
+    fitted.push_back(samples.back());
+    // Fair the whole curve, rather than only averaging neighboring points.
+    // Penalizing changes in curvature removes longer hand-drawn ripples without
+    // imposing a parabola, line, or other recognized shape. The bandwidth is a
+    // fraction of stroke length, so large graphs receive enough smoothing too.
+    const auto size=fitted.size();if(size<4)return smoothStrokeSamples(fitted);
+    const double strength=std::pow(count*.035,6);
+    std::vector<double> diagonal(size,1),adjacent(size,0),second(size,0),third(size,0);
+    std::vector<Point> rhs;rhs.reserve(size);for(const auto& sample:fitted)rhs.push_back(sample.position);
+    constexpr std::array<double,4> coefficients{-1,3,-3,1};
+    for(std::size_t i=0;i+3<size;++i)for(std::size_t a=0;a<4;++a){
+        const auto row=i+a;diagonal[row]+=strength*coefficients[a]*coefficients[a];
+        for(std::size_t b=a+1;b<4;++b){const auto column=i+b;auto& entry=b-a==1?adjacent[column]:b-a==2?second[column]:third[column];entry+=strength*coefficients[a]*coefficients[b];}
+    }
+    // Eliminate the fixed endpoints before factoring the positive definite,
+    // seven-diagonal system. Both coordinate axes share the same factorization.
+    rhs[1]=rhs[1]-fitted.front().position*adjacent[1];
+    rhs[2]=rhs[2]-fitted.front().position*second[2];
+    rhs[3]=rhs[3]-fitted.front().position*third[3];
+    rhs[size-2]=rhs[size-2]-fitted.back().position*adjacent[size-1];
+    rhs[size-3]=rhs[size-3]-fitted.back().position*second[size-1];
+    rhs[size-4]=rhs[size-4]-fitted.back().position*third[size-1];
+    adjacent[1]=second[2]=third[3]=adjacent[size-1]=second[size-1]=third[size-1]=0;
+    diagonal.front()=diagonal.back()=1;rhs.front()=fitted.front().position;rhs.back()=fitted.back().position;
+    for(std::size_t i=0;i<size;++i){
+        if(i>=3)third[i]/=diagonal[i-3];
+        if(i>=2)second[i]=(second[i]-(i>=3?third[i]*adjacent[i-2]:0))/diagonal[i-2];
+        if(i)adjacent[i]=(adjacent[i]-(i>=2?second[i]*adjacent[i-1]:0)-(i>=3?third[i]*second[i-1]:0))/diagonal[i-1];
+        diagonal[i]=std::sqrt(diagonal[i]-adjacent[i]*adjacent[i]-second[i]*second[i]-third[i]*third[i]);
+        if(i)rhs[i]=rhs[i]-rhs[i-1]*adjacent[i];
+        if(i>=2)rhs[i]=rhs[i]-rhs[i-2]*second[i];
+        if(i>=3)rhs[i]=rhs[i]-rhs[i-3]*third[i];
+        rhs[i]=rhs[i]*(1/diagonal[i]);
+    }
+    for(std::size_t i=size;i-->0;){
+        auto point=rhs[i];if(i+1<size)point=point-fitted[i+1].position*adjacent[i+1];if(i+2<size)point=point-fitted[i+2].position*second[i+2];
+        if(i+3<size)point=point-fitted[i+3].position*third[i+3];
+        fitted[i].position=point*(1/diagonal[i]);
+    }
+    fitted.front().position=samples.front().position;fitted.back().position=samples.back().position;
+    return smoothStrokeSamples(fitted);
+}
 namespace {
 std::vector<Point> solidStrokeMesh(const StrokeObject& stroke) {
     std::vector<Point> vertices;
@@ -83,6 +139,7 @@ std::vector<Point> solidStrokeMesh(const StrokeObject& stroke) {
 namespace {
 std::vector<Point> patternedStrokeMesh(const StrokeObject& stroke,double distanceOffsetMm,bool compact) {
     if(stroke.style.pattern==LinePattern::Solid||stroke.samples.size()<2)return solidStrokeMesh(stroke);
+    distanceOffsetMm+=stroke.patternOffsetMm;
     std::vector<Point> vertices;
     StrokeObject run{stroke.id,stroke.style,{}};run.style.pattern=LinePattern::Solid;
     const auto flush=[&]{const auto mesh=compact?strokeDisplayMesh(run):solidStrokeMesh(run);vertices.insert(vertices.end(),mesh.begin(),mesh.end());run.samples.clear();};
@@ -92,7 +149,8 @@ std::vector<Point> patternedStrokeMesh(const StrokeObject& stroke,double distanc
     };
     if(stroke.style.pattern==LinePattern::Dotted){
         const double spacing=std::max(stroke.style.dotSpacingMm,stroke.style.maxWidthMm*2);
-        double next=std::ceil(distanceOffsetMm/spacing-1e-9)*spacing-distanceOffsetMm,distance=0;
+        const double phase=std::fmod(distanceOffsetMm,spacing);
+        double next=phase<1e-9?0:spacing-phase,distance=0;
         for(std::size_t i=1;i<stroke.samples.size();++i){
             const auto& a=stroke.samples[i-1];const auto& b=stroke.samples[i];const double len=length(b.position-a.position);
             if(len<1e-9)continue;

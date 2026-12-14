@@ -1,5 +1,6 @@
 #include "ProjectStore.h"
 #include "ZipArchive.h"
+#include "PagedArchive.h"
 #include "documents/Backgrounds.h"
 #include "math/SvgValidation.h"
 #include <QFile>
@@ -10,12 +11,12 @@
 #include <QSet>
 #include <QBuffer>
 #include <QImageReader>
+#include <QTemporaryFile>
 #include <limits>
 #include "geometry/Geometry.h"
 #include "rendering/EraseMask.h"
 namespace scalar {
 namespace {
-constexpr qsizetype maxBytes=128*1024*1024;
 QString text(const std::string& s) { return QString::fromStdString(s); }
 bool finite(const QJsonValue& v) { return v.isDouble()&&std::isfinite(v.toDouble()); }
 bool color(const QJsonValue& v) { return finite(v)&&v.toDouble()>=0&&v.toDouble()<=4294967295.0&&std::floor(v.toDouble())==v.toDouble(); }
@@ -49,6 +50,7 @@ QString ProjectStore::discardErasureHistory(Project& project){
     return {};
 }
 QByteArray ProjectStore::serialize(const Project& p) {
+    if(std::any_of(p.pages.begin(),p.pages.end(),[](const Page& page){return bool(page.deferred);})){const auto resolved=materialize(p);return resolved?serialize(resolved.project):QByteArray{};}
     bool hasMasks=false;
     const auto writeMask=[&](QJsonObject& record,const std::optional<EraseMask>& mask){if(!mask)return;hasMasks=true;QJsonArray corners;for(auto p:mask->corners)corners.append(QJsonArray{p.x,p.y});const auto png=QByteArray(reinterpret_cast<const char*>(mask->png->data()),qsizetype(mask->png->size()));record["eraseMask"]=QJsonObject{{"corners",corners},{"png",QString::fromLatin1(png.toBase64())}};};
     QJsonArray pages;QJsonObject pdfAssets;
@@ -59,6 +61,7 @@ QByteArray ProjectStore::serialize(const Project& p) {
             QJsonArray points;
             for(const auto& v:s.samples) points.append(QJsonArray{v.position.x,v.position.y,v.pressure,v.tiltX,v.tiltY,v.rotation,double(v.timestamp),double(v.buttons),int(v.device)});
             QJsonObject object{{"id",text(s.id)},{"type","stroke"},{"style",QJsonObject{{"rgba",double(s.style.rgba)},{"minWidthMm",s.style.minWidthMm},{"maxWidthMm",s.style.maxWidthMm},{"gamma",s.style.gamma},{"sensitivity",s.style.sensitivity},{"pattern",int(s.style.pattern)},{"dashLengthMm",s.style.dashLengthMm},{"gapLengthMm",s.style.gapLengthMm},{"dotSpacingMm",s.style.dotSpacingMm}}},{"samples",points},{"zIndex",double(s.properties.zIndex)},{"locked",s.properties.locked},{"visible",s.properties.visible}};
+            if(s.patternOffsetMm>0)object["patternOffsetMm"]=s.patternOffsetMm;
             if(!s.erasedRegions.empty()){QJsonArray regions;for(const auto& erased:s.erasedRegions){QJsonArray region{erased.from.x,erased.from.y,erased.to.x,erased.to.y,erased.radius};if(erased.restore)region.append(true);regions.append(region);}object["erasedRegions"]=regions;}
             writeMask(object,s.eraseMask);if(s.marker)object["marker"]=true;if(index>=page.strokes.size())object["type"]="erasedStroke";strokes.append(object);
         }
@@ -88,8 +91,19 @@ QByteArray ProjectStore::serialize(const Project& p) {
             if(!image.erasedRegions.empty()){QJsonArray regions;for(const auto& e:image.erasedRegions)regions.append(QJsonArray{e.from.x,e.from.y,e.to.x,e.to.y,e.radius,e.restore});object["erasedRegions"]=regions;}strokes.append(object);
         }
         for(const auto& t:page.texts){
-            QJsonArray paragraphs;for(const auto& p:t.paragraphs)paragraphs.append(QJsonObject{{"start",double(p.start)},{"alignment",p.alignment}});
-            QJsonArray formats;for(const auto& f:t.formats){QJsonObject span{{"start",double(f.start)},{"length",double(f.length)},{"bold",f.bold},{"italic",f.italic}};if(f.rgba)span.insert("rgba",double(*f.rgba));formats.append(span);}
+            QJsonArray paragraphs;
+            for(const auto& p:t.paragraphs){
+                QJsonObject paragraph{{"start",double(p.start)},{"alignment",p.alignment}};
+                if(p.lineSpacing)paragraph.insert("lineSpacing",p.lineSpacing);
+                paragraphs.append(paragraph);
+            }
+            QJsonArray formats;
+            for(const auto& f:t.formats){
+                QJsonObject span{{"start",double(f.start)},{"length",double(f.length)},{"bold",f.bold},{"italic",f.italic}};
+                if(f.rgba)span.insert("rgba",double(*f.rgba));
+                if(f.fontSizePt)span.insert("fontSizePt",f.fontSizePt);
+                formats.append(span);
+            }
             QJsonArray corners,math;for(auto point:t.corners)corners.append(QJsonArray{point.x,point.y});
             for(const auto& f:t.math)math.append(QJsonObject{{"latex",text(f.latex)},{"svg",text(f.svg)},{"display",f.display},{"start",double(f.start)},{"length",double(f.length)},{"widthEm",f.widthEm},{"heightEm",f.heightEm}});
             strokes.append(QJsonObject{{"id",text(t.id)},{"type","text"},{"latexEnabled",t.latexEnabled},{"source",text(t.source)},{"fontFamily",text(t.fontFamily)},{"fontSizePt",t.fontSizePt},{"lineSpacing",t.lineSpacing},{"boxWidthMm",t.boxWidthMm},{"boxHeightMm",t.boxHeightMm},{"bold",t.bold},{"italic",t.italic},{"alignment",t.alignment},{"paragraphs",paragraphs},{"rgba",double(t.style.rgba)},{"corners",corners},{"math",math},{"formats",formats},{"zIndex",double(t.properties.zIndex)},{"locked",t.properties.locked},{"visible",t.properties.visible}});
@@ -106,7 +120,6 @@ QByteArray ProjectStore::serialize(const Project& p) {
 }
 LoadResult ProjectStore::deserialize(const QByteArray& data) {
     auto fail=[](const QString& reason){return LoadResult{{},reason};};
-    if(data.size()>maxBytes) return fail("Projeto excede o limite de 128 MiB.");
     QJsonParseError error; const auto doc=QJsonDocument::fromJson(data,&error);
     if(error.error!=QJsonParseError::NoError||!doc.isObject()) return fail("JSON inválido.");
     const auto root=doc.object();
@@ -114,9 +127,9 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
     Project p; p.id=root["id"].toString().toStdString(); p.name=root["name"].toString().toStdString();
     p.createdAt=root["createdAt"].toString().toStdString(); p.updatedAt=root["updatedAt"].toString().toStdString();
     if(p.id.empty()||p.name.empty()||!root["pages"].isArray()) return fail("Metadados incompletos.");
-    const auto pages=root["pages"].toArray(); if(pages.isEmpty()||pages.size()>1000) return fail("Quantidade de páginas inválida.");
+    const auto pages=root["pages"].toArray(); if(pages.isEmpty()) return fail("Quantidade de páginas inválida.");
     p.pages.reserve(pages.size());
-    QSet<QString> ids; ids.insert(text(p.id)); qsizetype pointCount=0;
+    QSet<QString> ids; ids.insert(text(p.id));
     auto claim=[&](const QString& id){if(id.isEmpty()||ids.contains(id))return false; ids.insert(id); return true;};
     QHash<QString,PdfPageObject> assets;
     if(root["version"].toInt()>=4){
@@ -168,6 +181,10 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
                         const auto f=value.toObject();const auto start=f["start"].toDouble(),length=f["length"].toDouble();
                         if(!finite(f["start"])||!finite(f["length"])||start<previous||length<=0||start>count||length>count-start||std::floor(start)!=start||std::floor(length)!=length||!f["bold"].isBool()||!f["italic"].isBool())return fail("Formatação de texto inválida.");
                         TextFormat span{std::size_t(start),std::size_t(length),f["bold"].toBool(),f["italic"].toBool()};
+                        if(f.contains("fontSizePt")){
+                            span.fontSizePt=f["fontSizePt"].toDouble();
+                            if(!(span.fontSizePt>=6 && span.fontSizePt<=144))return fail("Tamanho de fonte inválido.");
+                        }
                         if(f.contains("rgba")){const auto color=f["rgba"].toDouble(-1);if(!finite(f["rgba"])||color<0||color>4294967295.||std::floor(color)!=color)return fail("Cor de texto inválida.");span.rgba=std::uint32_t(color);}
                         t.formats.push_back(span);previous=std::size_t(start+length);
                     }
@@ -178,7 +195,9 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
                     for(const auto& value:s["paragraphs"].toArray()){
                         const auto p=value.toObject();const double start=p["start"].toDouble(-1),alignment=p["alignment"].toDouble(-1);
                         if(!finite(p["start"])||!finite(p["alignment"])||start<=previous||start>source.size()||start!=std::floor(start)||alignment<0||alignment>3||alignment!=std::floor(alignment)||(start>0&&source[int(start)-1]!='\n'))return fail("Alinhamento de parágrafo inválido.");
-                        t.paragraphs.push_back({std::size_t(start),int(alignment)});previous=int(start);
+                        const auto spacing=p["lineSpacing"].toDouble();
+                        if(p.contains("lineSpacing") && !(spacing>=.5 && spacing<=3))return fail("Espaçamento inválido.");
+                        t.paragraphs.push_back({std::size_t(start),int(alignment),spacing});previous=int(start);
                     }
                 }
                 const auto corners=s["corners"].toArray();if(corners.size()!=4)return fail("Texto sem quatro cantos.");
@@ -231,6 +250,10 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
             const auto style=s["style"].toObject(); StrokeObject stroke;
             if((s["type"]!="stroke"&&s["type"]!="shape"&&s["type"]!="erasedStroke")||!claim(s["id"].toString())||!color(style["rgba"]))return fail("Objeto inválido.");
             stroke.id=s["id"].toString().toStdString();
+            if(s.contains("patternOffsetMm")){
+                if(!finite(s["patternOffsetMm"])||s["patternOffsetMm"].toDouble()<0)return fail("Posição do padrão de traço inválida.");
+                stroke.patternOffsetMm=s["patternOffsetMm"].toDouble();
+            }
             if(s.contains("marker")){if(!s["marker"].isBool())return fail("Marcador inválido.");stroke.marker=s["marker"].toBool();}
             for(const char* key:{"minWidthMm","maxWidthMm","gamma","sensitivity"}) if(!finite(style[key]))return fail("Estilo inválido.");
             stroke.style={std::uint32_t(style["rgba"].toDouble()),style["minWidthMm"].toDouble(),style["maxWidthMm"].toDouble(),style["gamma"].toDouble(),style["sensitivity"].toDouble()};
@@ -278,7 +301,6 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
             }
             if(!s["samples"].isArray())return fail("Traço inválido.");
             const auto samples=s["samples"].toArray(); if(samples.isEmpty()) return fail("Traço vazio.");
-            pointCount+=samples.size(); if(pointCount>2000000)return fail("Projeto excede 2 milhões de amostras.");
             stroke.samples.reserve(samples.size());
             for(const auto& sample:samples) {
                 if(!sample.isArray())return fail("Amostra inválida."); const auto a=sample.toArray();
@@ -306,19 +328,78 @@ QString ProjectStore::save(const QString& path,const Project& p) {
 }
 QString ProjectStore::saveCopies(const QStringList& paths,const Project& p) {
     if(paths.isEmpty())return "Nenhum destino de salvamento.";
-    auto compact=p;const auto error=discardErasureHistory(compact);if(!error.isEmpty())return error;
-    const auto json=serialize(compact); if(json.size()+122>maxBytes)return "Projeto excede o limite de armazenamento.";
-    {const auto validation=deserialize(json);if(!validation)return validation.error;}
-    const auto bytes=archive(json);
+    // Build a complete, validated archive before touching either destination.
+    // Page-sized buffers avoid multiplying the whole board's memory footprint.
+    QTemporaryFile staged;if(!staged.open())return staged.errorString();paged::Writer writer(staged);
+    Project metadata{p.id,p.name,p.createdAt,p.updatedAt,{}};QJsonArray refs;QJsonObject assets;QSet<QString> ids;ids.insert(text(p.id));
+    for(std::size_t index=0;index<p.pages.size();++index){
+        auto resolved=resolvePage(p.pages[index]);if(!resolved)return resolved.error;auto page=std::move(resolved.project.pages.front());
+        QJsonObject ref;
+        if(page.pdf){const auto& pdf=*page.pdf;const auto key=text(pdf.assetId);const auto entry="assets/"+QByteArray::number(assets.size())+".pdf";
+            if(!assets.contains(key)){
+                if(key.isEmpty()||ids.contains(key)||!pdf.data||pdf.data->empty())return "PDF incorporado inválido.";ids.insert(key);
+                auto bytes=QByteArray::fromRawData(reinterpret_cast<const char*>(pdf.data->data()),qsizetype(pdf.data->size()));
+                if(!bytes.first(std::min(qsizetype(1024),bytes.size())).contains("%PDF-")||pdf.sourcePageCount<1)return "PDF incorporado inválido.";
+                if(!writer.add(entry,bytes))return staged.errorString();assets.insert(key,QJsonObject{{"entry",QString::fromLatin1(entry)},{"pageCount",pdf.sourcePageCount}});
+            }
+            if(pdf.pageIndex<0||pdf.pageIndex>=pdf.sourcePageCount)return "Página PDF inválida.";
+            const auto size=pdf.size.valid()?pdf.size:page.size;
+            ref=QJsonObject{{"asset",key},{"pageIndex",pdf.pageIndex},{"widthMm",size.widthMm},{"heightMm",size.heightMm}};page.pdf.reset();
+        }
+        if(ids.contains(text(page.id)))return "Identificador de página duplicado.";ids.insert(text(page.id));
+        Project single{p.id,p.name,p.createdAt,p.updatedAt,{std::move(page)}};
+        auto error=discardErasureHistory(single);if(!error.isEmpty())return error;const auto json=serialize(single);
+        {const auto validation=deserialize(json);if(!validation)return validation.error;}
+        for(const auto& object:objects(single.pages.front())){const auto id=text(objectId(object));if(ids.contains(id))return "Identificador de objeto duplicado.";ids.insert(id);}
+        if(!writer.add("pages/"+QByteArray::number(qulonglong(index))+".json",json))return staged.errorString();
+        const auto& saved=single.pages.front();Page stub;stub.id=saved.id;stub.size=saved.size;stub.background=saved.background;stub.backgroundStyle=saved.backgroundStyle;metadata.pages.push_back(std::move(stub));refs.append(ref);
+    }
+    auto manifest=QJsonDocument::fromJson(serialize(metadata)).object();manifest["storage"]="scalar.paged";manifest["storageVersion"]=1;manifest["pagePdfs"]=refs;manifest["assets"]=assets;
+    if(!deserialize(QJsonDocument(manifest).toJson(QJsonDocument::Compact)))return "Metadados do quadro inválidos.";
+    if(!writer.add("manifest.json",QJsonDocument(manifest).toJson(QJsonDocument::Compact))||!writer.finish()||!staged.flush())return staged.errorString();
     for(const auto& path:paths){
         QSaveFile file(path);file.setDirectWriteFallback(false);
-        if(!file.open(QIODevice::WriteOnly))return file.errorString();
-        if(file.write(bytes)!=bytes.size())return file.errorString();
-        if(!file.commit())return file.errorString();
+        if(!file.open(QIODevice::WriteOnly))return "Não foi possível preparar o salvamento: "+file.errorString();
+        if(!staged.seek(0))return staged.errorString();
+        while(!staged.atEnd()){const auto bytes=staged.read(1024*1024);if(bytes.isEmpty())return staged.errorString();if(file.write(bytes)!=bytes.size())return file.errorString();}
+        if(!file.commit())return "Não foi possível substituir o quadro salvo: "+file.errorString();
     }
     return {};
 }
+LoadResult ProjectStore::resolvePage(const Page& page,bool decodeImages){
+    LoadResult result;
+    if(page.deferred){std::lock_guard lock(page.deferred->mutex);if(!page.deferred->cached)page.deferred->cached=page.deferred->read();result=*page.deferred->cached;}
+    else result.project.pages.push_back(page);
+    if(result&&decodeImages){const auto decoded=decodePageImages(result.project.pages.front());result.images=decoded.images;result.preparedImages=decoded.preparedImages;result.error=decoded.error;}
+    return result;
+}
+LoadResult ProjectStore::materialize(const Project& project){
+    LoadResult result;result.project=project;
+    for(auto& page:result.project.pages){auto resolved=resolvePage(page);if(!resolved)return resolved;page=std::move(resolved.project.pages.front());result.compacted|=resolved.compacted;}
+    return result;
+}
 namespace {
+std::vector<Point> normalizedMask(const ImageObject& image){
+    if(!image.eraseMask||image.corners.size()!=4||image.eraseMask->corners.size()!=4)return {};
+    QPolygonF world;for(auto point:image.corners)world.append(QPointF(point.x,point.y));
+    const QPolygonF unit{{0,0},{1,0},{1,1},{0,1}};QTransform transform;
+    if(!QTransform::quadToQuad(world,unit,transform))return {};
+    std::vector<Point> result;for(auto point:image.eraseMask->corners){const auto p=transform.map(QPointF(point.x,point.y));result.push_back({p.x(),p.y()});}return result;
+}
+PreparedImage prepareImage(const ImageObject& image,const QImage& bitmap){
+    PreparedImage result;if(!image.eraseMask||!image.erasedRegions.empty()||bitmap.isNull())return result;
+    result.maskInImage=normalizedMask(image);if(result.maskInImage.size()!=4)return {};
+    const auto& savedMask=*image.eraseMask;
+    const double width=length(result.maskInImage[1]-result.maskInImage[0]),height=length(result.maskInImage[3]-result.maskInImage[0]);
+    const double desired=std::max({1.,savedMask.pixelWidth/std::max(1.,width*bitmap.width()),savedMask.pixelHeight/std::max(1.,height*bitmap.height())});
+    const double capacity=std::max(1.,std::min(4096./std::max(bitmap.width(),bitmap.height()),std::sqrt(16777216./(double(bitmap.width())*bitmap.height()))));
+    const double gain=std::min(desired,capacity);const QSize size(std::max(bitmap.width(),int(std::ceil(bitmap.width()*gain))),std::max(bitmap.height(),int(std::ceil(bitmap.height()*gain))));
+    result.bitmap=(size==bitmap.size()?bitmap:bitmap.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)).convertToFormat(QImage::Format_ARGB32_Premultiplied);QPainter painter(&result.bitmap);
+    painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+    auto mask=*image.eraseMask;for(std::size_t index=0;index<4;++index){const auto p=result.maskInImage[index];mask.corners[index]={p.x*size.width(),p.y*size.height()};}
+    const auto maskBitmap=mask.alpha&&mask.alpha->size()==std::size_t(mask.pixelWidth)*mask.pixelHeight?QImage(mask.alpha->data(),mask.pixelWidth,mask.pixelHeight,mask.pixelWidth,QImage::Format_Alpha8):decodeEraseMask(mask);
+    paintEraseMask(painter,mask,maskBitmap);painter.end();result.source=image.png;result.mask=image.eraseMask->png;return result;
+}
 QString readImage(const ImageObject& image,QImage* output){
     if(!image.png||image.png->empty())return "PNG inválido.";
     auto bytes=QByteArray::fromRawData(reinterpret_cast<const char*>(image.png->data()),qsizetype(image.png->size()));QBuffer buffer(&bytes);buffer.open(QIODevice::ReadOnly);QImageReader reader(&buffer,"PNG");
@@ -327,23 +408,73 @@ QString readImage(const ImageObject& image,QImage* output){
     return {};
 }
 }
+bool PreparedImage::matches(const ImageObject& image) const {
+    if(bitmap.isNull()||source!=image.png||!image.eraseMask||mask!=image.eraseMask->png||!image.erasedRegions.empty())return false;
+    const auto current=normalizedMask(image);if(current.size()!=maskInImage.size())return false;
+    for(std::size_t index=0;index<current.size();++index)if(length(current[index]-maskInImage[index])>1e-8)return false;return true;
+}
 PageImages ProjectStore::decodePageImages(const Page& page){
+    if(page.deferred){const auto resolved=resolvePage(page);if(!resolved)return {{},resolved.error};return decodePageImages(resolved.project.pages.front());}
     PageImages result;
-    for(const auto& image:page.images){QImage decoded;result.error=readImage(image,&decoded);if(!result.error.isEmpty())return result;result.images.insert(QString::fromStdString(image.id),decoded);}
+    for(const auto& image:page.images){QImage decoded;result.error=readImage(image,&decoded);if(!result.error.isEmpty())return result;const auto id=QString::fromStdString(image.id);result.images.insert(id,decoded);auto prepared=prepareImage(image,decoded);if(!prepared.bitmap.isNull())result.preparedImages.insert(id,std::move(prepared));}
     return result;
 }
 LoadResult ProjectStore::load(const QString& path,ImageLoading imageLoading) {
     QFile file(path); if(!file.open(QIODevice::ReadOnly))return {{},file.errorString()};
-    if(file.size()>maxBytes)return {{},"Arquivo excede 128 MiB."};
-    const auto zip=file.readAll();const auto payload=inspectBoard(std::span(reinterpret_cast<const std::uint8_t*>(zip.constData()),std::size_t(zip.size())));
+    const auto header=file.peek(64);
+    if(header.mid(30,12)!="project.json"){
+        auto reader=std::make_shared<paged::Reader>(path);auto error=reader->open();if(!error.isEmpty())return {{},error};
+        const auto bytes=reader->read("manifest.json",error);if(!error.isEmpty())return {{},error};
+        QJsonParseError parse;const auto document=QJsonDocument::fromJson(bytes,&parse);const auto manifest=document.object();
+        if(parse.error!=QJsonParseError::NoError||manifest["storage"]!="scalar.paged"||manifest["storageVersion"]!=1||!manifest["pagePdfs"].isArray()||!manifest["assets"].isObject())return {{},"Índice do quadro inválido."};
+        auto result=deserialize(bytes);if(!result)return result;const auto refs=manifest["pagePdfs"].toArray();if(refs.size()!=qsizetype(result.project.pages.size()))return {{},"Referências de páginas inválidas."};
+        struct PdfSource {std::mutex mutex;std::shared_ptr<const std::vector<std::uint8_t>> bytes;QString error;QByteArray entry;int count=0;};
+        struct Registry {std::mutex mutex;QSet<QString> ids;};auto registry=std::make_shared<Registry>();registry->ids.insert(text(result.project.id));
+        for(const auto& page:result.project.pages)registry->ids.insert(text(page.id));
+        QHash<QString,std::shared_ptr<PdfSource>> sources;const auto assets=manifest["assets"].toObject();
+        for(auto it=assets.begin();it!=assets.end();++it){const auto asset=it.value().toObject();const auto count=asset["pageCount"].toInt(-1);const auto entry=asset["entry"].toString().toLatin1();
+            if(it.key().isEmpty()||registry->ids.contains(it.key())||count<1||count!=asset["pageCount"].toDouble()||!entry.startsWith("assets/"))return {{},"Asset PDF inválido."};
+            registry->ids.insert(it.key());auto source=std::make_shared<PdfSource>();source->entry=entry;source->count=count;sources.insert(it.key(),source);
+        }
+        for(std::size_t index=0;index<result.project.pages.size();++index){auto& stub=result.project.pages[index];
+            const auto expected=manifest["pages"].toArray()[qsizetype(index)].toObject();if(!expected["objects"].toArray().isEmpty())return {{},"Índice contém objetos fora da página."};
+            std::optional<PdfPageObject> pdf;std::shared_ptr<PdfSource> source;
+            if(!refs[qsizetype(index)].isObject())return {{},"Referência PDF inválida."};const auto ref=refs[qsizetype(index)].toObject();
+            if(!ref.isEmpty()){const auto asset=ref["asset"].toString();const int pageIndex=ref["pageIndex"].toInt(-1);PageSize size{ref["widthMm"].toDouble(),ref["heightMm"].toDouble()};source=sources.value(asset);
+                if(!source||pageIndex<0||pageIndex>=source->count||pageIndex!=ref["pageIndex"].toDouble()||!size.valid())return {{},"Referência PDF inválida."};
+                pdf=PdfPageObject{asset.toStdString(),{},pageIndex,source->count,size};stub.pdf=pdf;
+            }
+            auto deferred=std::make_shared<DeferredPage>();
+            deferred->read=[reader,index,expected,pdf,source,registry]{
+                QString error;const auto json=reader->read("pages/"+QByteArray::number(qulonglong(index))+".json",error);if(!error.isEmpty())return LoadResult{{},error};
+                auto loaded=ProjectStore::deserialize(json);if(!loaded)return loaded;if(loaded.project.pages.size()!=1)return LoadResult{{},"Conteúdo da página inválido."};
+                auto record=QJsonDocument::fromJson(json).object()["pages"].toArray()[0].toObject();record["objects"]=QJsonArray{};
+                if(record!=expected)return LoadResult{{},"Página não corresponde ao índice."};
+                if(source){std::lock_guard lock(source->mutex);if(!source->bytes&&source->error.isEmpty()){
+                    const auto data=reader->read(source->entry,source->error);
+                    if(source->error.isEmpty()&&!data.first(std::min(qsizetype(1024),data.size())).contains("%PDF-"))source->error="PDF incorporado inválido.";
+                    if(source->error.isEmpty())source->bytes=std::make_shared<const std::vector<std::uint8_t>>(data.begin(),data.end());
+                }if(!source->error.isEmpty())return LoadResult{{},source->error};loaded.project.pages.front().pdf=pdf;loaded.project.pages.front().pdf->data=source->bytes;}
+                {std::lock_guard lock(registry->mutex);for(const auto& object:objects(loaded.project.pages.front())){const auto id=text(objectId(object));if(registry->ids.contains(id))return LoadResult{{},"Identificador de objeto duplicado."};registry->ids.insert(id);}}
+                loaded.error=ProjectStore::discardErasureHistory(loaded.project);return loaded;
+            };
+            stub.deferred=std::move(deferred);
+        }
+        const auto count=imageLoading==ImageLoading::AllPages?result.project.pages.size():std::size_t(1);
+        for(std::size_t index=0;index<count;++index){auto loaded=resolvePage(result.project.pages[index],true);if(!loaded)return loaded;result.project.pages[index]=std::move(loaded.project.pages.front());result.images.insert(loaded.images);result.preparedImages.insert(loaded.preparedImages);}
+        return result;
+    }
+    const auto zip=file.readAll();if(file.error()!=QFile::NoError)return {{},file.errorString()};
+    const auto payload=inspectBoard(std::span(reinterpret_cast<const std::uint8_t*>(zip.constData()),std::size_t(zip.size())));
     if(!payload)return {{},QString::fromStdString(payload.error)};
     const auto json=QByteArray::fromRawData(reinterpret_cast<const char*>(payload.json.data()),qsizetype(payload.json.size()));auto result=deserialize(json);if(!result)return result;
+    result.legacyStorage=true;
     for(const auto& page:result.project.pages){result.compacted|=!page.erasedInk.empty();for(const auto& object:objectViews(page))std::visit([&](const auto* item){if constexpr(requires{item->erasedRegions;})result.compacted|=!item->erasedRegions.empty();},object);}
     if(result.compacted){result.error=discardErasureHistory(result.project);if(!result.error.isEmpty())return result;}
     for(std::size_t index=0;index<result.project.pages.size();++index)for(const auto& image:result.project.pages[index].images){
         const bool decode=imageLoading==ImageLoading::AllPages||index==0;QImage decoded;
         const auto imageError=readImage(image,decode?&decoded:nullptr);if(!imageError.isEmpty())return {{},imageError};
-        if(decode)result.images.insert(QString::fromStdString(image.id),decoded);
+        if(decode){const auto id=QString::fromStdString(image.id);result.images.insert(id,decoded);auto prepared=prepareImage(image,decoded);if(!prepared.bitmap.isNull())result.preparedImages.insert(id,std::move(prepared));}
     }return result;
 }
 }

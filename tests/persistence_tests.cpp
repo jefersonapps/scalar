@@ -8,10 +8,65 @@
 #include "persistence/ProjectStore.h"
 #include "persistence/Library.h"
 #include "documents/Backgrounds.h"
+#include "geometry/Geometry.h"
 using namespace scalar;
 class PersistenceTests : public QObject {
     Q_OBJECT
 private slots:
+    void cutImagesPrepareTransparencyWithoutChangingOriginal(){
+        Project project{newId(),"Cut image","now","now",{{newId(),PageSize::a4(),0xffffffff,{}}}};
+        QImage bitmap(1000,1000,QImage::Format_ARGB32_Premultiplied);bitmap.fill(Qt::red);QByteArray png;QBuffer buffer(&png);QVERIFY(buffer.open(QIODevice::WriteOnly));QVERIFY(bitmap.save(&buffer,"PNG"));
+        ImageObject image;image.id=newId();image.corners={{10,10},{110,10},{110,110},{10,110}};image.pixelWidth=1000;image.pixelHeight=1000;image.png=std::make_shared<const std::vector<std::uint8_t>>(png.begin(),png.end());
+        for(int index=0;index<400;++index){const double x=20+(index%20)*2,y=20+(index/20)*2;image.erasedRegions.push_back({{x,y},{x+.5,y},1});}project.pages.front().images.push_back(image);
+        QTemporaryDir dir;const auto path=dir.filePath("cut.scalar");QVERIFY(ProjectStore::save(path,project).isEmpty());
+        const auto loaded=ProjectStore::load(path,ImageLoading::FirstPage);QVERIFY2(loaded,qPrintable(loaded.error));const auto& saved=loaded.project.pages.front().images.front();const auto id=QString::fromStdString(saved.id);
+        QVERIFY(saved.eraseMask);QVERIFY(saved.erasedRegions.empty());QVERIFY(*saved.png==*image.png);QCOMPARE(loaded.images[id].convertToFormat(QImage::Format_ARGB32),bitmap.convertToFormat(QImage::Format_ARGB32));QVERIFY(loaded.preparedImages.contains(id));const auto& prepared=loaded.preparedImages[id];QVERIFY(prepared.matches(saved));
+        QCOMPARE(prepared.bitmap.pixelColor(prepared.bitmap.width()/10,prepared.bitmap.height()/10).alpha(),0);QCOMPARE(prepared.bitmap.pixelColor(prepared.bitmap.width()*8/10,prepared.bitmap.height()*8/10),QColor(Qt::red));
+        auto moved=std::get<ImageObject>(transformed(CanvasObject(saved),{60,60},{5,8},1.2,.8,.3));QVERIFY(prepared.matches(moved));
+        moved.erasedRegions.push_back({{90,90},{95,95},2});QVERIFY(!prepared.matches(moved));moved=saved;moved.eraseMask->corners.front().x+=1;QVERIFY(!prepared.matches(moved));
+    }
+    void boardsAbove128MiBSaveRecoveryAndReopen(){
+        QTemporaryDir dir;Project project{newId(),"Large board","now","now",{}};
+        // Binary assets alone exceed the old quota, without base64 overhead.
+        auto pdf=std::make_shared<std::vector<std::uint8_t>>(65*1024*1024,std::uint8_t(' '));
+        const QByteArray header("%PDF-1.7\n");std::copy(header.begin(),header.end(),pdf->begin());
+        for(int index=0;index<2;++index){Page page;page.id=newId();page.size=PageSize::a4();page.pdf=PdfPageObject{newId(),pdf,0,1,page.size};project.pages.push_back(std::move(page));}
+        const auto recovery=dir.filePath("session.board"),path=dir.filePath("large.scalar");
+        const auto error=ProjectStore::saveCopies({recovery,path},project);QVERIFY2(error.isEmpty(),qPrintable(error));
+        QVERIFY(QFileInfo(path).size()>128LL*1024*1024);QCOMPARE(QFileInfo(recovery).size(),QFileInfo(path).size());
+        for(const auto& savedPath:{recovery,path}){
+            const auto loaded=ProjectStore::load(savedPath,ImageLoading::FirstPage);QVERIFY2(loaded,qPrintable(loaded.error));
+            QCOMPARE(loaded.project.pages.size(),std::size_t(2));QCOMPARE(loaded.project.name,project.name);
+            for(const auto& page:loaded.project.pages){const auto resolved=ProjectStore::resolvePage(page);QVERIFY(resolved);QVERIFY(resolved.project.pages.front().pdf);QVERIFY(*resolved.project.pages.front().pdf->data==*pdf);}
+        }
+    }
+    void indexedPagesAreLazyAndSavingKeepsUnopenedContent(){
+        QTemporaryDir dir;Project project{newId(),"Progressive","now","now",{}};
+        for(int index=0;index<12;++index){Page page;page.id=newId();page.size=PageSize::a4();StrokeObject stroke;stroke.id=newId();stroke.samples={{{double(index),20},.5},{{30,40},1}};page.strokes.push_back(stroke);project.pages.push_back(std::move(page));}
+        const auto path=dir.filePath("progressive.scalar");QVERIFY(ProjectStore::save(path,project).isEmpty());
+        QElapsedTimer timer;timer.start();auto opened=ProjectStore::load(path,ImageLoading::FirstPage);const auto firstMs=timer.elapsed();QVERIFY2(opened,qPrintable(opened.error));
+        QVERIFY(!opened.project.pages.front().deferred);QVERIFY(opened.project.pages.back().deferred);QVERIFY(opened.project.pages.back().strokes.empty());
+        {std::lock_guard lock(opened.project.pages.back().deferred->mutex);QVERIFY(!opened.project.pages.back().deferred->cached);}
+        opened.project.pages.front().strokes.front().samples.front().position.x=99;
+        // Save over the source while most pages are still lazy. Every pending
+        // page must be resolved before the source is atomically replaced.
+        {const auto error=ProjectStore::save(path,opened.project);QVERIFY2(error.isEmpty(),qPrintable(error));}
+        const auto last=ProjectStore::resolvePage(opened.project.pages.back());QVERIFY(last);QCOMPARE(last.project.pages.front().strokes.front().samples.front().position.x,11.);
+        const auto complete=ProjectStore::load(path);QVERIFY(complete);QCOMPARE(complete.project.pages.front().strokes.front().samples.front().position.x,99.);QCOMPARE(complete.project.pages.back().strokes.front().samples.front().position.x,11.);
+        qInfo()<<"Indexed 12-page board: first page"<<firstMs<<"ms";
+        // Damaging the last page must not prevent displaying the first page;
+        // visiting, fully loading, or saving the damaged page must fail.
+        QFile file(path);QVERIFY(file.open(QIODevice::ReadWrite));auto bytes=file.readAll();const auto position=bytes.indexOf(QByteArray::fromStdString(project.pages.back().strokes.front().id));QVERIFY(position>0);bytes[position]='!';QVERIFY(file.seek(0));QCOMPARE(file.write(bytes),bytes.size());file.close();
+        const auto partial=ProjectStore::load(path,ImageLoading::FirstPage);QVERIFY(partial);QVERIFY(!ProjectStore::resolvePage(partial.project.pages.back()));QVERIFY(!ProjectStore::load(path));
+        const auto original=bytes;QVERIFY(!ProjectStore::save(path,partial.project).isEmpty());QVERIFY(file.open(QIODevice::ReadOnly));QCOMPARE(file.readAll(),original);
+    }
+    void noProjectQuotaForPageOrSampleCount(){
+        QTemporaryDir dir;Project project{newId(),"Beyond old counts","now","now",{}};
+        for(int index=0;index<1001;++index){Page page;page.id=newId();page.size=PageSize::a4();StrokeObject stroke;stroke.id=newId();stroke.samples.resize(2000);for(int sample=0;sample<2000;++sample)stroke.samples[sample].position={double(sample%200),double(sample/200)};page.strokes.push_back(std::move(stroke));project.pages.push_back(std::move(page));}
+        const auto path=dir.filePath("many.scalar");const auto error=ProjectStore::save(path,project);QVERIFY2(error.isEmpty(),qPrintable(error));
+        const auto opened=ProjectStore::load(path);QVERIFY2(opened,qPrintable(opened.error));QCOMPARE(opened.project.pages.size(),std::size_t(1001));
+        std::size_t samples=0;for(const auto& page:opened.project.pages)samples+=page.strokes.front().samples.size();QCOMPARE(samples,std::size_t(2002000));
+    }
     void imagesOnOtherPagesAreDecodedOnDemand(){
         QTemporaryDir dir;Project project{newId(),"Image pages","now","now",{}};
         QImage bitmap(1024,768,QImage::Format_ARGB32);bitmap.fill(Qt::blue);QByteArray png;QBuffer buffer(&png);QVERIFY(buffer.open(QIODevice::WriteOnly));QVERIFY(bitmap.save(&buffer,"PNG"));
@@ -25,11 +80,13 @@ private slots:
         // Damage compressed data while leaving a readable PNG header. A deferred
         // decode must report the error, and full validation must still reject it.
         auto corrupt=png;const auto idat=corrupt.indexOf("IDAT");QVERIFY(idat>=0);corrupt[idat+4]=char(uchar(corrupt[idat+4])^0xff);
-        project.pages.back().images[0].png=std::make_shared<const std::vector<std::uint8_t>>(corrupt.begin(),corrupt.end());QVERIFY(ProjectStore::save(path,project).isEmpty());
+        project.pages.back().images[0].png=std::make_shared<const std::vector<std::uint8_t>>(corrupt.begin(),corrupt.end());{const auto error=ProjectStore::save(path,project);QVERIFY2(error.isEmpty(),qPrintable(error));}
         const auto deferred=ProjectStore::load(path,ImageLoading::FirstPage);QVERIFY(deferred);QVERIFY(!ProjectStore::decodePageImages(deferred.project.pages.back()).error.isEmpty());QVERIFY(!ProjectStore::load(path));
         project.pages.back().images[0].png=bytes;
-        // Headers of deferred images are still checked before opening the board.
-        project.pages.back().images[0].pixelWidth=500;QVERIFY(ProjectStore::save(path,project).isEmpty());QVERIFY(!ProjectStore::load(path,ImageLoading::FirstPage));
+        // A later page's header is validated when that page is requested,
+        // without holding up the first page; full loading still rejects it.
+        project.pages.back().images[0].pixelWidth=500;QVERIFY(ProjectStore::save(path,project).isEmpty());
+        const auto headerDeferred=ProjectStore::load(path,ImageLoading::FirstPage);QVERIFY(headerDeferred);QVERIFY(!ProjectStore::decodePageImages(headerDeferred.project.pages.back()).error.isEmpty());QVERIFY(!ProjectStore::load(path));
     }
     void savingCopiesPreservesAtomicWritesAndValidation(){
         QTemporaryDir dir;Project project{newId(),"Copies","now","now",{{newId(),PageSize::a4(),0xffffffff,{}}}};
@@ -51,10 +108,12 @@ private slots:
         project.pages.back().strokes[0].samples[0].position.x+=1;
         QElapsedTimer timer;timer.start();const auto recovery=dir.filePath("recovery.board"),path=dir.filePath("many.board");
         QVERIFY(ProjectStore::saveCopies({recovery,path},project).isEmpty());
-        const auto saveMs=timer.elapsed();timer.restart();const auto loaded=ProjectStore::load(path);const auto loadMs=timer.elapsed();
+        const auto saveMs=timer.elapsed();timer.restart();const auto first=ProjectStore::load(path,ImageLoading::FirstPage);const auto firstMs=timer.elapsed();QVERIFY(first);QVERIFY(first.project.pages.back().deferred);
+        {std::lock_guard lock(first.project.pages.back().deferred->mutex);QVERIFY(!first.project.pages.back().deferred->cached);}
+        timer.restart();const auto loaded=ProjectStore::load(path);const auto loadMs=timer.elapsed();
         QVERIFY2(loaded,qPrintable(loaded.error));QCOMPARE(loaded.project.pages.size(),std::size_t(96));QCOMPARE(loaded.project.pages.back().strokes[0].samples[0].position.x,1.);
         QVERIFY(loaded.project.pages.front().pdf->data==loaded.project.pages.back().pdf->data);
-        qInfo()<<"96 pages / shared 3 MiB PDF / 73728 samples: save recovery + project"<<saveMs<<"ms; open"<<loadMs<<"ms; archive"<<QFileInfo(path).size()<<"bytes";
+        qInfo()<<"96 pages / shared 3 MiB PDF / 73728 samples: save recovery + project"<<saveMs<<"ms; first page"<<firstMs<<"ms; full open"<<loadMs<<"ms; archive"<<QFileInfo(path).size()<<"bytes";
     }
     void storedErasureContainsOnlyPermanentResult(){
         QTemporaryDir dir;Project project{newId(),"Erase session","now","now",{{newId(),PageSize::a4(),0xffffffff,{}}}};
@@ -92,12 +151,17 @@ private slots:
     }
     void shapesImagesAndLegacy(){
         QTemporaryDir dir;Project p{newId(),"Formas","now","now",{{newId(),PageSize::a4(),0xffffffff,{}}}};
+        StrokeObject cut{newId(),{},{{{12,10},1},{{40,10},1}}};
+        cut.style.pattern=LinePattern::Dashed;
+        cut.patternOffsetMm=12.375;
+        p.pages.front().strokes.push_back(cut);
         ShapeObject circle;circle.id=newId();circle.kind=ShapeKind::Circle;circle.center={40,60};circle.radiusX=circle.radiusY=12;circle.fillOpacity=0.15;circle.style.pattern=LinePattern::Dotted;circle.style.dotSpacingMm=3.5;circle.fillRgba=0xcc5364ff;p.pages[0].shapes.push_back(circle);
         ShapeObject polygon;polygon.id=newId();polygon.kind=ShapeKind::Polygon;polygon.vertices={{0,0},{40,0},{40,10},{10,10},{10,40},{0,40}};polygon.fillRgba=0x167b69ff;p.pages[0].shapes.push_back(polygon);
         QImage bitmap(32,24,QImage::Format_ARGB32);bitmap.fill(Qt::red);QByteArray png;QBuffer buffer(&png);QVERIFY(buffer.open(QIODevice::WriteOnly));QVERIFY(bitmap.save(&buffer,"PNG"));
         ImageObject image;image.id=newId();image.corners={{10,10},{30,10},{30,25},{10,25}};image.pixelWidth=32;image.pixelHeight=24;image.png=std::make_shared<const std::vector<std::uint8_t>>(png.begin(),png.end());p.pages[0].images.push_back(image);
         const auto path=dir.filePath("v2.board");QVERIFY(ProjectStore::save(path,p).isEmpty());const auto loaded=ProjectStore::load(path);QVERIFY2(bool(loaded),qPrintable(loaded.error));
         QCOMPARE(ProjectStore::serialize(p),ProjectStore::serialize(loaded.project));QCOMPARE(loaded.images.value(QString::fromStdString(image.id)).size(),QSize(32,24));
+        QCOMPARE(loaded.project.pages.front().strokes.front().patternOffsetMm,cut.patternOffsetMm);
         Project legacy{newId(),"Legacy","now","now",{{newId(),PageSize::a4(),0xffffffff,{{newId(),{},{{{1,2},0.5},{{3,4},1}}}}}}};
         auto root=QJsonDocument::fromJson(ProjectStore::serialize(legacy)).object();root["version"]=1;
         auto pages=root["pages"].toArray();auto page=pages[0].toObject();auto objects=page["objects"].toArray();auto stroke=objects[0].toObject();auto oldStyle=stroke["style"].toObject();for(const char* key:{"pattern","dashLengthMm","gapLengthMm","dotSpacingMm"})oldStyle.remove(key);stroke["style"]=oldStyle;stroke.remove("zIndex");stroke.remove("locked");stroke.remove("visible");objects[0]=stroke;page["objects"]=objects;pages[0]=page;root["pages"]=pages;

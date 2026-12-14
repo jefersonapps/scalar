@@ -8,7 +8,7 @@ Rectangle {
     property string activeFolder: ""
     property string viewMode: "folder"
     property var expanded: ({})
-    readonly property var sectionModes: ["folder","recent","all","settings","trash"]
+    readonly property var sectionModes: ["folder","recent","all","settings","backup","trash"]
     readonly property string selectionKey: viewMode==="folder" && activeFolder!=="" ? activeFolder : viewMode
     property string previousSelection: ""
     property bool ready: false
@@ -59,7 +59,7 @@ Rectangle {
         }
         Repeater {
             id: sections
-            model: [{label:"Início",icon:"home",mode:"folder"},{label:"Recentes",icon:"page",mode:"recent"},{label:"Todos os quadros",icon:"background",mode:"all"},{label:"Configurações",icon:"settings",mode:"settings"},{label:"Lixeira",icon:"trash",mode:"trash"}]
+            model: [{label:"Início",icon:"home",mode:"folder"},{label:"Recentes",icon:"page",mode:"recent"},{label:"Todos os quadros",icon:"background",mode:"all"},{label:"Configurações",icon:"settings",mode:"settings"},{label:"Backup",icon:"save",mode:"backup"},{label:"Lixeira",icon:"trash",mode:"trash"}]
             SidebarButton {
                 required property var modelData
                 objectName: "sidebarSection_"+modelData.mode

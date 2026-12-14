@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QXmlStreamWriter>
+#include "BrowserContent.h"
 #include <cstdio>
 #undef signals
 #include <gtk/gtk.h>
@@ -60,6 +61,9 @@ int main(int argc,char** argv){
     auto* manager=webkit_website_data_manager_new("base-data-directory",(base+"/data").constData(),"base-cache-directory",(base+"/cache").constData(),nullptr);
     auto* context=webkit_web_context_new_with_website_data_manager(manager);
     Host h{gtk_plug_new(0),WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context))};
+    auto* content=webkit_web_view_get_user_content_manager(h.view);
+    auto* filter=webkit_user_script_new(scalar::browserContentFilter,WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,nullptr,nullptr);
+    webkit_user_content_manager_add_script(content,filter);webkit_user_script_unref(filter);
     g_object_unref(context);g_object_unref(manager);
     gtk_container_add(GTK_CONTAINER(h.plug),GTK_WIDGET(h.view));
     g_signal_connect(h.view,"notify",G_CALLBACK(+[](GObject*,GParamSpec*,gpointer p){state(static_cast<Host*>(p));}),&h);

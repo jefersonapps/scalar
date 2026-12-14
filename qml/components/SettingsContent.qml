@@ -15,7 +15,7 @@ Flickable {
         ScrollBar.vertical: C.OverlayScrollBar { x: parent.width-width; y: 0; height: parent.height }
         ColumnLayout {
             id: form
-            width: parent.width
+            width: Math.min(parent.width - Theme.sm, 880)
             spacing: Theme.controlGap
             RowLayout {
                 visible: showHeading
@@ -28,7 +28,7 @@ Flickable {
                 Layout.fillWidth: true; spacing: Theme.sm
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: "Aparência"; color: Theme.text; font.pixelSize: Theme.body; Layout.fillWidth: true }
+                    Text { text: "Tema"; color: Theme.text; font.pixelSize: Theme.body; Layout.fillWidth: true }
                     C.SegmentedControl {
                         Layout.preferredWidth: Theme.settingsSegmentWidth
                         options: ["Claro", "Escuro", "Sistema"]
@@ -104,7 +104,7 @@ Flickable {
                 }
                 Text {
                     objectName: "recognitionShiftHint"
-                    text: "Desenhe e segure para reconhecer. Segure Shift durante o reconhecimento para uma linha ou contorno tracejado."
+                    text: "Desenhe e segure para reconhecer. Segure Shift para um contorno tracejado. Segure " + App.commands.describe("smoothCurve") + " enquanto desenha e mantenha a caneta parada para só suavizar a curva. Movimentos repetidos de pintura permanecem como traços."
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption
                 }
                 RowLayout {
@@ -112,7 +112,7 @@ Flickable {
                     Layout.fillWidth: true
                     Layout.minimumHeight: Theme.touch
                     spacing: Theme.controlGap
-                    Text { text: "Tempo"; color: Theme.secondary; font.pixelSize: Theme.caption }
+                    Text { text: "Tempo de espera"; color: Theme.secondary; font.pixelSize: Theme.caption }
                     C.ModernSlider { objectName: "recognitionDelaySlider"; Layout.fillWidth: true; Layout.minimumHeight: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.alignment: Qt.AlignVCenter; from: 250; to: 1500; stepSize: 50; value: App.holdDelay; onMoved: App.holdDelay = Math.round(value); enabled: App.recognitionEnabled }
                     Text { text: App.holdDelay + " ms"; color: Theme.text; font.pixelSize: Theme.caption; Layout.minimumWidth: Theme.touch }
                 }
@@ -133,7 +133,7 @@ Flickable {
                     }
                 }
                 Text {
-                    text: "Padrão salvo para novas caixas de texto. Alterações na caixa valem durante a sessão do quadro, em todas as páginas.\nPara interpretar equações LaTeX, use $...$ no texto ou $$...$$ em destaque. Exemplo: $x^2$ ou $$x^2$$."
+                    text: "Padrão salvo para novas caixas de texto. Alterações na caixa valem durante a sessão do quadro, em todas as páginas.\nPara interpretar equações LaTeX, use um cifrão de cada lado da fórmula no texto ($x^2$), ou dois de cada lado para exibi-la em destaque ($$x^2$$)."
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption
                 }
             }
@@ -143,10 +143,19 @@ Flickable {
                 Text { text: "Padrões de novos quadros"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold }
                 RowLayout {
                     Layout.fillWidth: true; spacing: Theme.sm
-                    C.SelectField { Layout.fillWidth: true; model: ["A4", "Carta"]; currentIndex: App.defaultSize === "Carta" ? 1 : 0; onActivated: App.defaultSize = currentText; Accessible.name: "Tamanho padrão" }
+                    Text { text: "Tamanho do papel"; Layout.fillWidth: true; color: Theme.text; font.pixelSize: Theme.body }
+                    C.SelectField { Layout.preferredWidth: Theme.settingsSegmentWidth; model: ["A4", "Carta"]; currentIndex: App.defaultSize === "Carta" ? 1 : 0; onActivated: App.defaultSize = currentText; Accessible.name: "Tamanho padrão" }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: "Orientação"; Layout.fillWidth: true; color: Theme.text; font.pixelSize: Theme.body }
                     C.SegmentedControl { Layout.preferredWidth: Theme.settingsSegmentWidth; options: ["Retrato", "Paisagem"]; currentIndex: App.defaultLandscape ? 1 : 0; onSelected: index => App.defaultLandscape = index === 1 }
                 }
-                C.SelectField { Layout.fillWidth: true; model: App.gridPresets.map(p => p.name); currentIndex: model.indexOf(App.defaultBackground); onActivated: App.defaultBackground = currentText; Accessible.name: "Grade padrão" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: "Fundo do quadro"; Layout.fillWidth: true; color: Theme.text; font.pixelSize: Theme.body }
+                    C.SelectField { Layout.preferredWidth: Theme.settingsSegmentWidth; model: App.gridPresets.map(p => p.name); currentIndex: model.indexOf(App.defaultBackground); onActivated: App.defaultBackground = currentText; Accessible.name: "Grade padrão" }
+                }
                 Text { text: "Novos quadros: branco no tema claro e preto no escuro. Quadros salvos preservam sua cor."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption }
             }
         }

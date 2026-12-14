@@ -62,6 +62,7 @@ struct StrokeObject {
     bool marker=false;
     std::vector<ErasedRegion> erasedRegions;
     std::optional<EraseMask> eraseMask;
+    double patternOffsetMm=0; // Distance from the original start before eraser cuts.
 };
 enum class ShapeKind { Line, Circle, Ellipse, Triangle, Rectangle, Square, Polygon, CircularArc, CircularSector, RightAngle };
 struct ShapeObject {
@@ -106,11 +107,13 @@ struct TextFormat {
     std::size_t start=0,length=0; // UTF-16 positions, matching the text editor
     bool bold=false,italic=false;
     std::optional<std::uint32_t> rgba;
+    double fontSizePt=0; // Zero inherits the text box size.
     bool operator==(const TextFormat&) const=default;
 };
 struct TextParagraph {
     std::size_t start=0; // UTF-16 paragraph start
     int alignment=0;
+    double lineSpacing=0; // Zero inherits the text box spacing.
     bool operator==(const TextParagraph&) const=default;
 };
 struct TextObject {
@@ -149,6 +152,7 @@ struct BackgroundStyle {
     }
     bool operator==(const BackgroundStyle&) const=default;
 };
+struct DeferredPage;
 struct Page {
     std::string id;
     PageSize size;
@@ -160,6 +164,7 @@ struct Page {
     std::vector<TextObject> texts{};
     std::optional<PdfPageObject> pdf{}; // original PDF, immutable page base
     std::vector<StrokeObject> erasedInk{}; // recoverable ink, excluded from rendering and selection
+    std::shared_ptr<DeferredPage> deferred; // immutable source; resolved outside the UI thread
 };
 struct Project {
     std::string id, name, createdAt, updatedAt;

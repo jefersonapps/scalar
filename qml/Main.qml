@@ -12,6 +12,11 @@ ApplicationWindow {
     property string homeFolder: ""
     property bool wasMaximized: false
     property bool shutdownApproved: false
+    readonly property int progressDialogDelay: 500
+    property bool slowManualSave: false
+    Timer { interval: window.progressDialogDelay; running: App.manualSaving; onTriggered: window.slowManualSave=true }
+    Connections { target: App; function onChanged() { if(!App.manualSaving)window.slowManualSave=false } }
+    readonly property bool operationBusy: App.loading || App.exporting || App.pageLoading || slowManualSave
     readonly property bool roundedFrame: windowFrame.cornerRadius > 0 && visibility === Window.Windowed
     function toggleFullScreen() {
         if(visibility===Window.FullScreen){if(wasMaximized)showMaximized();else showNormal()}
@@ -136,7 +141,7 @@ ApplicationWindow {
     Loader {
         id: pageLoader
         anchors.fill: parent
-        enabled: !App.leaving
+        enabled: !App.leaving && !window.operationBusy
         sourceComponent: App.active ? editor : home
     }
     Component {
@@ -158,7 +163,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 10000
         // A drop target above a modal popup makes Qt Quick block wheel delivery.
-        enabled: !App.leaving && !App.loading && !commandPalette.visible
+        enabled: !App.leaving && !window.operationBusy && !commandPalette.visible
         property Item targetFolder: null
         function clearTarget() {
             if(targetFolder)targetFolder.importDropActive=false
@@ -194,7 +199,7 @@ ApplicationWindow {
     }
     Component {
         id: editor
-        EditorPage { overlaysOpen: App.leaving || contribution.visible || commandPalette.visible || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.open(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
+        EditorPage { overlaysOpen: App.leaving || window.operationBusy || contribution.visible || commandPalette.visible || settings.visible || saveFile.visible || openFile.visible || imageFile.visible || pdfFile.visible || exportFile.visible || pdfImport.visible || newProject.visible || recovery.visible; onBackRequested: App.requestHome(); onSaveAsRequested: saveFile.openForProject(); onImportBoardRequested: openFile.open(); onImageRequested: imageFile.open(); onImportPdfRequested: pdfFile.open(); onExportPdfRequested: exportFile.openForProject(); onFullScreenRequested: window.toggleFullScreen() }
     }
     NewProjectDialog { id: newProject }
     SettingsDialog { id: settings }
@@ -203,7 +208,12 @@ ApplicationWindow {
     ImportPdfDialog { id: pdfImport }
     FileDialog { id: pdfFile; title: "Importar PDF"; nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
     FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: "Importar quadro"; nameFilters: ["Quadros Scalar (*.scalar *.board *.zip)"]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }
-    FileDialog { id: saveFile; objectName: "saveBoardFileDialog"; title: "Salvar quadro completo como"; fileMode: FileDialog.SaveFile; defaultSuffix: "scalar"; nameFilters: ["Quadro Scalar (*.scalar)"]; onAccepted: App.saveAs(selectedFile) }
+    FileDialog {
+        id: saveFile; objectName: "saveBoardFileDialog"; title: "Salvar quadro completo como"
+        fileMode: FileDialog.SaveFile; defaultSuffix: "scalar"; nameFilters: ["Quadro Scalar (*.scalar)"]
+        function openForProject() { selectedFile=App.suggestedSaveFile(currentFolder,App.projectName,"scalar");open() }
+        onAccepted: App.saveAs(selectedFile)
+    }
     FileDialog {
         id: exportFile; objectName: "exportPdfFileDialog"
         title: "Exportar todas as páginas como PDF"
@@ -213,14 +223,58 @@ ApplicationWindow {
     }
     FileDialog { id: imageFile; title: "Importar imagens"; fileMode: FileDialog.OpenFiles; nameFilters: ["Imagens (*.png *.jpg *.jpeg *.webp *.bmp *.svg)"]; onAccepted: { if(pageLoader.item) pageLoader.item.insertImages(selectedFiles) } }
     C.ModernDialog {
+        id: operationDialog
+        objectName: "projectOperationDialog"
+        property string operation: "opening"
+        property bool wasBusy: false
+        property bool openingDelayElapsed: false
+        readonly property bool openingPending: window.operationBusy && operation==="opening" && !App.leaving
+        onOpeningPendingChanged: if(!openingPending)openingDelayElapsed=false
+        Timer {
+            interval: window.progressDialogDelay
+            running: operationDialog.openingPending
+            repeat: false
+            onTriggered: operationDialog.openingDelayElapsed=true
+        }
+        function updateOperation() {
+            if(App.manualSaving) operation="saving"
+            else if(App.loading) operation="opening"
+            else if(App.pageLoading) {
+                if(!wasBusy || operation!=="opening") operation="page"
+            } else if(App.exporting) operation="export"
+            // Keep the completed operation's text during the closing animation.
+            wasBusy=window.operationBusy
+        }
+        Component.onCompleted: updateOperation()
+        Connections { target: App; function onChanged() { operationDialog.updateOperation() } }
+        visible: window.operationBusy && !App.leaving
+                 && (operation!=="opening" || openingDelayElapsed)
+                 && (operation!=="saving" || window.slowManualSave)
+        closePolicy: Popup.NoAutoClose
+        contentItem: ColumnLayout {
+            spacing: Theme.lg
+            BusyIndicator { objectName: "projectOperationSpinner"; Layout.alignment: Qt.AlignHCenter; running: operationDialog.visible && window.operationBusy && !App.leaving }
+            Text { objectName: "projectOperationTitle"; Layout.fillWidth: true; text: operationDialog.operation==="saving" ? "Salvando quadro" : operationDialog.operation==="opening" ? "Abrindo quadro" : operationDialog.operation==="page" ? "Carregando página" : "Exportando"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
+            Text { Layout.fillWidth: true; text: operationDialog.operation==="opening" ? "Aguarde enquanto a primeira página é preparada." : operationDialog.operation==="page" ? "Aguarde enquanto esta página é preparada." : "Aguarde enquanto o arquivo é gerado. Quadros com muitas páginas podem levar mais tempo."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+        }
+    }
+    C.ModernDialog {
         id: savingDialog
         objectName: "savingBeforeLeavingDialog"
-        visible: App.leaving
+        property bool saveDelayElapsed: false
+        readonly property bool waitingForSave: App.leaving && App.leaveError === ""
+        onWaitingForSaveChanged: if(!waitingForSave)saveDelayElapsed=false
+        Timer {
+            interval: window.progressDialogDelay
+            running: savingDialog.waitingForSave
+            onTriggered: savingDialog.saveDelayElapsed=true
+        }
+        visible: App.leaving && (saveDelayElapsed || App.leaveError !== "")
         closePolicy: Popup.NoAutoClose
         contentItem: ColumnLayout {
             spacing: Theme.lg
             BusyIndicator { objectName: "savingBeforeLeavingSpinner"; Layout.alignment: Qt.AlignHCenter; running: App.leaving && App.leaveError===""; visible: running }
-            Text { Layout.fillWidth: true; text: App.leaveError ? "Não foi possível salvar" : "Salvando…"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
+            Text { Layout.fillWidth: true; text: App.leaveError ? "Não foi possível salvar" : "Salvando"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
             Text { Layout.fillWidth: true; text: App.leaveError || "Aguarde enquanto suas alterações são salvas."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
             C.ActionButton { objectName: "retryLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: "Tentar novamente"; primary: true; onClicked: App.retryLeaving() }
             C.ActionButton { objectName: "cancelLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: "Continuar editando"; onClicked: App.cancelLeaving() }
@@ -241,8 +295,8 @@ ApplicationWindow {
         App.detectToolbarBlurSupport(window)
         if(App.recoveryAvailable) recovery.open()
     }
-    Shortcut { sequences: App.commands.bindings.open; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
-    Shortcut { sequences: App.commands.bindings.new; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
+    Shortcut { sequences: App.commands.bindings.open; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !window.operationBusy && !settings.visible && !newProject.visible && !recovery.visible; onActivated: openFile.open() }
+    Shortcut { sequences: App.commands.bindings.new; enabled: !contribution.visible && !commandPalette.visible && !(App.active && pageLoader.item && pageLoader.item.browserFocused) && !App.leaving && !window.operationBusy && !settings.visible && !newProject.visible && !recovery.visible; onActivated: newProject.open() }
     Shortcut { sequences: App.commands.bindings.fullscreen; enabled: !commandPalette.visible; onActivated: window.toggleFullScreen() }
-    Shortcut { sequences: App.commands.bindings.commands; enabled: !contribution.visible && !commandPalette.visible && !App.leaving && !recovery.visible; onActivated: commandPalette.open() }
+    Shortcut { sequences: App.commands.bindings.commands; enabled: !contribution.visible && !commandPalette.visible && !App.leaving && !window.operationBusy && !recovery.visible; onActivated: commandPalette.open() }
 }

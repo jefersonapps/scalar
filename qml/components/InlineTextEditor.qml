@@ -6,6 +6,11 @@ Item {
     id: root
     clip: true
     property var canvas
+    readonly property var selectionTarget: active && !committing && !formattingOpen ? editor : null
+    function selectWithPen(start, end) {
+        editor.forceActiveFocus()
+        editor.select(editor.positionAt(start.x, start.y), editor.positionAt(end.x, end.y))
+    }
     objectName: "inlineTextEditor"
     signal finished()
     property bool active: false
@@ -34,7 +39,9 @@ Item {
     readonly property real pixelsPerMm: canvas ? canvas.zoom*96/25.4 : 96/25.4
     readonly property point screenOrigin: { const revision=canvas ? canvas.zoom : 1; return canvas ? canvas.screenPoint(origin) : origin }
     visible: active
-    function begin(box,id) {
+    function begin(box,id) { beginEdit(box,id,undefined) }
+    function beginAtPointer(position,id) { beginEdit(null,id,position) }
+    function beginEdit(box,id,pointerPosition) {
         if(active)return
         canvas.tool="text"
         objectId=id
@@ -46,23 +53,46 @@ Item {
         editor.text=draft.source
         canvas.editingTextId=id
         active=true
-        Qt.callLater(function(){ App.restoreTextFormats(editor.textDocument,root.draft.formats || []);App.restoreTextParagraphs(editor.textDocument,root.draft.alignment || 0,root.draft.paragraphs || []);root.formatRevision++;App.setTextLineSpacing(editor.textDocument,root.draft.lineSpacing || 1);editor.forceActiveFocus();if(id)editor.selectAll() })
+        Qt.callLater(function(){
+            App.restoreTextFormats(editor.textDocument,root.draft.formats || [])
+            App.setTextLineSpacing(editor.textDocument,root.draft.lineSpacing || 1)
+            App.restoreTextParagraphs(editor.textDocument,root.draft.alignment || 0,root.draft.paragraphs || [])
+            root.formatRevision++
+            editor.forceActiveFocus()
+            if(pointerPosition !== undefined) {
+                const point = editor.mapFromItem(canvas, canvas.screenPoint(pointerPosition))
+                editor.cursorPosition = editor.positionAt(point.x, point.y)
+            } else if(id) editor.selectAll()
+        })
     }
     function focusText() { editor.forceActiveFocus() }
     function change(key,value) {
+        if(key==="fontSizePt" || key==="lineSpacing"){
+            const start=editor.selectionStart, end=editor.selectionEnd
+            if(start!==end && (start>0 || end<editor.length)){
+                App.formatTextMetric(editor.textDocument,start,end,key,value)
+                formatRevision++
+                editor.select(start,end)
+                return
+            }
+            if(key==="fontSizePt" && editor.length>0)
+                App.formatTextMetric(editor.textDocument,0,editor.length,key,value)
+            if(key==="lineSpacing")App.setTextLineSpacing(editor.textDocument,value)
+            formatRevision++
+        }
         if(key==="alignment"){
             const start=editor.selectionStart,end=editor.selectionEnd
             App.alignTextSelection(editor.textDocument,start,end,value)
             formatRevision++;editor.select(start,end)
         }
         const next=Object.assign({},draft);next[key]=value;draft=next
-        if(key==="lineSpacing")App.setTextLineSpacing(editor.textDocument,value)
         if(key==="latexEnabled")App.sessionLatexEnabled=value
     }
     function openFormatting() {
         formatStart=editor.selectionStart;formatEnd=editor.selectionEnd
         change("source",editor.text)
         const values=Object.assign({},draft,{alignment:currentAlignment})
+        values.fontSizePt=selectionStyle.fontSizePt || draft.fontSizePt
         if(formatStart!==formatEnd && selectionStyle.color)values.color=selectionStyle.color
         dialogColor=values.color || Theme.text
         formatting.begin(values)
@@ -128,7 +158,7 @@ Item {
             color: root.draft.color || Theme.text
             property bool latexEnabled: root.draft.latexEnabled !== false
             property color syntaxBackground: App.pageColor
-            placeholderText: "Escreva aqui…"
+            placeholderText: "Escreva aqui"
             placeholderTextColor: App.pageColor.hslLightness<0.5 ? "#a1a1aa" : "#66798b"
             font: App.textFont(root.draft.fontFamily || App.defaultTextFont,Math.max(1,Math.round(root.draft.fontSizePt*96/72)),root.draft.bold || false,root.draft.italic || false)
             horizontalAlignment: TextEdit.AlignLeft
@@ -159,7 +189,7 @@ Item {
                     id: busyLabel
                     objectName: "inlineTextBusyLabel"
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.draft.latexEnabled !== false ? "Compilando LaTeX…" : "Salvando texto…"
+                    text: root.draft.latexEnabled !== false ? "Compilando LaTeX" : "Salvando texto"
                     color: Theme.text; font.pixelSize: Theme.caption
                 }
             }
@@ -208,7 +238,13 @@ Item {
             root.formatRevision++
             const changedColor=!Qt.colorEqual(values.color || Theme.text,root.dialogColor)
             if(values.latexEnabled!==root.draft.latexEnabled)App.sessionLatexEnabled=values.latexEnabled!==false
-            root.draft=Object.assign({},values,{color:root.draft.color})
+            const oldSize=root.draft.fontSizePt
+            const selectedSize=root.selectionStyle.fontSizePt || oldSize
+            root.draft=Object.assign({},values,{color:root.draft.color,fontSizePt:oldSize})
+            if(values.fontSizePt!==selectedSize){
+                editor.select(root.formatStart,root.formatEnd)
+                root.change("fontSizePt",values.fontSizePt)
+            }
             if(changedColor)root.applyColor(values.color,root.formatStart,root.formatEnd)
             else { editor.forceActiveFocus();editor.select(root.formatStart,root.formatEnd) }
         }

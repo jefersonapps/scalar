@@ -9,7 +9,10 @@ public:
     Library(const Library&)=delete;
     Library& operator=(const Library&)=delete;
     QString error() const { return error_; }
+    QVariantMap backupTables(QString& error) const;
+    QString loadBackupTables(const QVariantMap& tables);
     QVariantList recent() const;
+    QString coverPath(const QString& id,const QString& projectPath) const;
     QVariantList folders() const;
     QString saveFolder(const QString& id,const QString& name,const QString& color,const QString& parentId={});
     bool deleteFolder(const QString& id,const QString& trashDirectory={});

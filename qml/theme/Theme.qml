@@ -40,6 +40,8 @@ QtObject {
     readonly property color inkNeutralOnLight: "#18181b"
     readonly property color inkNeutralOnDark: "#f4f4f5"
     readonly property color danger: dark ? "#ffb4ab" : "#b33b3b"
+    readonly property color dangerSurface: dark ? "#672d33" : "#a3323d"
+    readonly property color dangerText: "#ffffff"
     readonly property int xs: 4
     readonly property int sm: 8
     readonly property int md: 12

@@ -17,7 +17,7 @@ C.ModernDialog {
     contentItem: ColumnLayout {
         spacing: Theme.groupGap
         Text { text: root.missing ? "Remover da biblioteca?" : root.permanent ? "Excluir permanentemente?" : "Mover para a lixeira?"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Text { text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+        Text { clip: true; Layout.minimumWidth: 0; text: root.entry.name || ""; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideNone }
         Text {
             text: root.missing ? "O arquivo original não foi encontrado. Apenas o registro do quadro será removido da biblioteca."
                 : root.permanent ? (root.entry.isFolder ? "A pasta, seus quadros e suas subpastas serão removidos deste dispositivo. Esta ação não pode ser desfeita." : "O quadro e suas imagens serão removidos deste dispositivo. Esta ação não pode ser desfeita.")

@@ -1,4 +1,5 @@
 #include "Thumbnail.h"
+#include "ProjectStore.h"
 #include "rendering/PageRenderer.h"
 #include "geometry/Geometry.h"
 #include <QImage>
@@ -10,19 +11,40 @@
 #include <vector>
 namespace scalar {
 namespace {
+QString encodePath(const QUrl& path){
+    return QString::fromLatin1(path.toEncoded().toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals));
+}
+QString decodePath(const QString& encoded){
+    return QUrl::fromEncoded(QByteArray::fromBase64(encoded.toUtf8(),QByteArray::Base64UrlEncoding)).toLocalFile();
+}
 class ThumbnailSource : public QObject {
     Q_OBJECT
 public:
     Q_INVOKABLE QUrl url(const QUrl& source) const {
-        return source.isLocalFile()?QUrl("image://thumbnail/"+QString::fromLatin1(source.toEncoded().toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals))):source;
+        return source.isLocalFile()?QUrl("image://thumbnail/"+encodePath(source)):source;
+    }
+    Q_INVOKABLE QUrl projectUrl(const QUrl& preview,const QString& projectPath) const {
+        if(projectPath.isEmpty())return url(preview);
+        return QUrl("image://thumbnail/"+(preview.isLocalFile()?encodePath(preview):QString())
+                    +"/"+encodePath(QUrl::fromLocalFile(projectPath)));
     }
 };
 class ThumbnailProvider : public QQuickImageProvider {
 public:
     ThumbnailProvider():QQuickImageProvider(Image,ForceAsynchronousImageLoading){}
     QImage requestImage(const QString& id,QSize* size,const QSize& requested) override {
-        QImage image(QUrl::fromEncoded(QByteArray::fromBase64(id.toUtf8(),QByteArray::Base64UrlEncoding)).toLocalFile());
-        if(image.isNull())return {};
+        const auto separator=id.indexOf('/');
+        const auto preview=decodePath(separator<0?id:id.left(separator));
+        QImage image;
+        if(!preview.isEmpty())image.load(preview);
+        if(image.isNull()){
+            if(separator<0)return {};
+            const auto board=ProjectStore::load(decodePath(id.mid(separator+1)),ImageLoading::FirstPage);
+            if(!board||board.project.pages.empty())return {};
+            image=pageThumbnail(board.project.pages.front());
+            if(size)*size=image.size();
+            return requested.isValid()?image.scaled(requested,Qt::KeepAspectRatio,Qt::SmoothTransformation):image;
+        }
         image=image.convertToFormat(QImage::Format_ARGB32);
         // Older previews contain a baked-in light surround. Remove only the
         // matching pixels connected to the outside, preserving enclosed ink.
@@ -50,7 +72,8 @@ void registerThumbnailProvider(){
         return new ThumbnailSource;
     });
 }
-QImage pageThumbnail(const Page& page,QSize size){
+QImage pageThumbnail(const Page& source,QSize size){
+    const auto loaded=ProjectStore::resolvePage(source);if(!loaded)return {};const auto& page=loaded.project.pages.front();
     const int width=size.width(),height=size.height();
     QImage image(width,height,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::transparent);
     QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);

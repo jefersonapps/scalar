@@ -8,6 +8,7 @@ C.GlassPopover {
     objectName: "pagesPanel"
     width: Math.min(Theme.pagesPanelWidth,parent.width-Theme.xxl)
     property bool updatingPages: false
+    property real maximumPanelHeight: parent.height-Theme.topbarHeight-Theme.section*2
     ListModel { id: pagesModel; dynamicRoles: true }
     function refreshPages() {
         const pages=App.pages
@@ -34,6 +35,7 @@ C.GlassPopover {
     contentItem: ColumnLayout {
         spacing: Theme.controlGap
         RowLayout {
+            id: heading
             Text { text: "Páginas · " + App.pageCount; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
             C.IconButton { compact: true; iconName: "close"; label: "Fechar páginas"; onClicked: root.close() }
         }
@@ -42,7 +44,7 @@ C.GlassPopover {
             objectName: "pagesGrid"
             onContentYChanged: root.requestVisibleThumbnails()
             onHeightChanged: root.requestVisibleThumbnails()
-            Layout.fillWidth: true; Layout.preferredHeight: Math.min(Theme.pageTileHeight*2+Theme.lg,root.parent.height-Theme.topbarHeight-Theme.section*4)
+            Layout.fillWidth: true; Layout.preferredHeight: Math.max(0,Math.min(Theme.pageTileHeight*2+Theme.lg,root.maximumPanelHeight-root.padding*2-heading.implicitHeight-actions.implicitHeight-Theme.controlGap*2))
             clip: true; cellWidth: width/2; cellHeight: Theme.pageTileHeight+Theme.sm
             model: pagesModel
             delegate: C.PageThumbnail {
@@ -69,6 +71,7 @@ C.GlassPopover {
             ScrollBar.vertical: ScrollBar {}
         }
         RowLayout {
+            id: actions
             C.ActionButton { objectName: "addPageButton"; text: "Nova página"; iconName: "pageAdd"; Layout.fillWidth: true; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.addPage() }
             C.ActionButton { text: "Duplicar"; iconName: "duplicate"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.duplicatePage() }
         }

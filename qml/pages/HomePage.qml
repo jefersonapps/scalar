@@ -66,13 +66,14 @@ Item {
         width: 270
         function exportProject(pdf) {
             projectExport.projectId=entry.id;projectExport.pdf=pdf
+            projectExport.selectedFile=App.suggestedSaveFile(projectExport.currentFolder,entry.name,pdf ? "pdf" : "scalar")
             close();projectExport.open()
         }
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
             enabled: !App.busy && !App.exporting
             C.MenuAction { objectName: "contextExportProjectPdfButton"; text: "Exportar como PDF"; iconName: "pdfExport"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(true) }
-            C.MenuAction { objectName: "contextExportProjectScalarButton"; text: "Exportar quadro Scalar"; iconName: "folder"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(false) }
+            C.MenuAction { objectName: "contextExportProjectScalarButton"; text: "Exportar quadro Scalar"; iconName: "scalar"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(false) }
             C.MenuAction { objectName: "contextDuplicateProjectButton"; text: "Duplicar quadro"; iconName: "duplicate"; Layout.fillWidth: true; onClicked: { const id=projectMenu.entry.id;projectMenu.close();App.duplicateProject(id) } }
             C.MenuAction { objectName: "contextDeleteProjectButton"; text: "Excluir quadro"; iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=projectMenu.entry;projectMenu.close();deletion.ask(entry,false) } }
         }
@@ -108,14 +109,15 @@ Item {
     anchors.left: root.hasSidebar ? sidebar.right : parent.left
     Loader {
         anchors.fill: parent
-        active: root.viewMode === "settings" || root.viewMode === "trash"
-        sourceComponent: root.viewMode === "trash" ? trashScreen : settingsScreen
+        active: ["settings","trash","backup"].includes(root.viewMode)
+        sourceComponent: root.viewMode === "backup" ? backupScreen : root.viewMode === "trash" ? trashScreen : settingsScreen
     }
     Component { id: settingsScreen; SettingsPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder" } }
+    Component { id: backupScreen; BackupPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder" } }
     Component { id: trashScreen; TrashPage { showBackButton: !root.hasSidebar; onBackRequested: root.viewMode="folder"; onPermanentDeletionRequested: entry => deletion.ask(entry,true) } }
     C.PageLayout {
         objectName: "libraryPageLayout"
-        visible: root.viewMode !== "settings" && root.viewMode !== "trash"
+        visible: !["settings","trash","backup"].includes(root.viewMode)
         Item {
             objectName: "libraryPageHeader"
             Layout.fillWidth: true
@@ -141,36 +143,107 @@ Item {
                 C.ActionButton { visible: !root.hasSidebar; iconName: "trash"; text: "Lixeira"; onClicked: { root.activeFolder="";root.viewMode="trash" } }
                 C.IconButton { objectName: "homeFullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? "Sair da tela cheia" : "Tela cheia")+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
                 C.ActionButton { visible: !root.hasSidebar; text: "Configurações"; onClicked: { root.activeFolder=""; root.viewMode="settings" } }
+                C.IconButton { visible: !root.hasSidebar; label: "Backup"; iconName: "save"; onClicked: {root.activeFolder="";root.viewMode="backup"} }
             }
         }
         Rectangle {
             id: heroPanel
             readonly property real contentPadding: root.compactHome ? Theme.lg : Theme.xl
+            readonly property color accentInk: Theme.dark ? "#58b9d5" : Theme.accent
             visible: root.activeFolder==="" && root.viewMode==="folder" && searchField.text==="" && (App.folders.length===0 || root.height>=Theme.windowHeight+Theme.section*2)
             implicitHeight: Math.max(root.compactHome ? Theme.homeHeroCompactHeight : Theme.homeHeroMediumHeight, heroCopy.implicitHeight + contentPadding*2)
             Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; Layout.minimumHeight: implicitHeight
-            color: Theme.surface; radius: Theme.radiusFloating; border.color: Theme.border
+            radius: Theme.radiusLarge
+            border.color: Theme.border
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.surface }
+                GradientStop { position: 1; color: Theme.dark ? "#171f23" : "#eaf4f7" }
+            }
+            Shape {
+                id: heroWave
+                anchors.fill: parent
+                visible: heroIllustration.visible
+                ShapePath {
+                    strokeWidth: 0
+                    strokeColor: "transparent"
+                    fillGradient: LinearGradient {
+                        x1: heroWave.width * .4; y1: heroWave.height
+                        x2: heroWave.width * .88; y2: heroWave.height * .25
+                        GradientStop { position: 0; color: Theme.dark ? "#1d3038" : "#d7eaf0" }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                    startX: heroWave.width * .39; startY: heroWave.height - 1
+                    PathCubic {
+                        control1X: heroWave.width * .58; control1Y: heroWave.height * .83
+                        control2X: heroWave.width * .57; control2Y: heroWave.height * .15
+                        x: heroWave.width * .9; y: heroWave.height * .29
+                    }
+                    PathLine { x: heroWave.width * .96; y: heroWave.height - 1 }
+                    PathLine { x: heroWave.width * .39; y: heroWave.height - 1 }
+                }
+            }
             RowLayout {
                 anchors.fill: parent; anchors.margins: heroPanel.contentPadding; spacing: Theme.xxl
                 ColumnLayout {
                     id: heroCopy
                     Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; spacing: Theme.controlGap
-                    Text { visible: !root.compactHome&&root.height>=Theme.windowHeight+Theme.section*2; text: "ESCREVER · ENSINAR · EXPLORAR"; color: Theme.secondary; font.pixelSize: Theme.caption; font.letterSpacing: 1 }
-                    Text { Layout.fillWidth: true; text: "Dê espaço às\nsuas próximas ideias."; color: Theme.text; font.pixelSize: root.compactHome ? Theme.heading : root.height<Theme.windowHeight+Theme.section*2 ? Theme.heading+4 : Theme.title; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
-                    Text { visible: !root.compactHome; Layout.fillWidth: true; text: "Da primeira anotação à próxima aula. Tudo no seu quadro."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
-                    C.ActionButton { objectName: "newProjectButton"; text: "Criar novo quadro"; primary: true; onClicked: root.createRequested() }
+                    Text { visible: !root.compactHome; text: "ESCREVER · DESENHAR · EXPLORAR"; color: Theme.secondary; font.pixelSize: Theme.caption; font.letterSpacing: 1.5 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Dê espaço às<br>suas próximas <font color=\"" + heroPanel.accentInk + "\">ideias.</font>"
+                        textFormat: Text.StyledText
+                        color: Theme.text
+                        font.pixelSize: root.compactHome ? Theme.heading : root.height<Theme.windowHeight+Theme.section*2 ? Theme.heading+8 : Theme.title
+                        font.weight: Font.DemiBold
+                        wrapMode: Text.WordWrap
+                    }
+                    Text { Layout.fillWidth: true; text: "Um quadro para anotar, desenhar e organizar o que você imagina."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
+                    C.ActionButton { objectName: "newProjectButton"; text: "Criar novo quadro"; iconName: "pen"; centerIconWithText: true; primary: true; onClicked: root.createRequested() }
                 }
                 Item {
-                    Layout.preferredWidth: Theme.cardWidth; Layout.fillHeight: true; visible: contentArea.width > Theme.hintBreakpoint
+                    id: heroIllustration
+                    Layout.preferredWidth: Math.min(320, heroPanel.width * .34)
+                    Layout.preferredHeight: Math.min(168, heroPanel.height - 2 * heroPanel.contentPadding)
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: heroPanel.width >= 640
                     Rectangle {
-                        anchors.fill: parent; radius: Theme.radiusLarge; color: Theme.workspace; border.color: Theme.border; rotation: -3
+                        width: parent.width * .79; height: parent.height * .78
+                        anchors.right: parent.right; anchors.rightMargin: Theme.md
+                        anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.lg
+                        radius: Theme.radiusLarge; rotation: 7
+                        color: Theme.dark ? "#213139" : "#d5e7ec"
+                        border.color: Theme.dark ? "#30434a" : "#c1d7de"
+                    }
+                    Rectangle {
+                        width: parent.width * .82; height: parent.height * .88
+                        anchors.right: parent.right; anchors.rightMargin: Theme.xxl
+                        anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -Theme.xs
+                        radius: Theme.radiusLarge; rotation: -4
+                        border.color: Theme.dark ? "#435256" : "#abc3cb"
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: Theme.dark ? "#293236" : Theme.surface }
+                            GradientStop { position: 1; color: Theme.dark ? "#1c2529" : "#edf5f7" }
+                        }
                         Shape {
                             id: heroArt
                             anchors.fill: parent
-                            ShapePath { strokeColor: Theme.secondary; strokeWidth: Theme.focusBorder; fillColor: "transparent"; PathAngleArc { centerX: heroArt.width*.32; centerY: heroArt.height*.45; radiusX: heroArt.width*.17; radiusY: radiusX; startAngle: 0; sweepAngle: 360 } }
-                            ShapePath { strokeColor: Theme.accent; strokeWidth: Theme.focusBorder; fillColor: Theme.accentSoft; startX: heroArt.width*.62; startY: heroArt.height*.2; PathLine { x: heroArt.width*.85; y: heroArt.height*.67 } PathLine { x: heroArt.width*.52; y: heroArt.height*.67 } PathLine { x: heroArt.width*.62; y: heroArt.height*.2 } }
+                            ShapePath { strokeColor: Theme.secondary; strokeWidth: 1.5; fillColor: "transparent"; PathAngleArc { centerX: heroArt.width*.31; centerY: heroArt.height*.47; radiusX: Math.min(heroArt.width*.16, heroArt.height*.24); radiusY: radiusX; startAngle: 0; sweepAngle: 360 } }
+                            ShapePath { strokeColor: heroPanel.accentInk; strokeWidth: 1.5; fillColor: Theme.accentSoft; startX: heroArt.width*.69; startY: heroArt.height*.19; PathLine { x: heroArt.width*.87; y: heroArt.height*.72 } PathLine { x: heroArt.width*.51; y: heroArt.height*.72 } PathLine { x: heroArt.width*.69; y: heroArt.height*.19 } }
                         }
-                        Text { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: Theme.lg; text: "Ideias tomam forma."; color: Theme.secondary; font.pixelSize: Theme.caption }
+                    }
+                    Rectangle {
+                        anchors.left: parent.left; anchors.bottom: parent.bottom
+                        width: artLabel.implicitWidth + Theme.md * 2; height: 34
+                        radius: Theme.radiusMedium
+                        color: Theme.surface
+                        border.color: Theme.dark ? "#435256" : "#c1d7de"
+                        RowLayout {
+                            id: artLabel
+                            anchors.centerIn: parent; spacing: Theme.sm
+                            C.Icon { name: "shapes"; Layout.preferredWidth: 16; Layout.preferredHeight: 16; color: heroPanel.accentInk }
+                            Text { text: "Ideias tomam forma."; color: Theme.text; font.pixelSize: Theme.caption }
+                        }
                     }
                 }
             }
@@ -179,7 +252,7 @@ Item {
             Layout.fillWidth: true; spacing: Theme.controlGap
             visible: root.activeFolder==="" && root.viewMode==="folder" && searchField.text==="" && (!root.compactHome || App.folders.length===0)
             Repeater {
-                model: [{icon:"pen",iconColor:Theme.folderColors[0],title:"Começar agora",detail:"Um quadro com seu padrão",action:"quick"},{icon:"folder",iconColor:Theme.folderColors[1],title:"Importar quadro",detail:"Abra um arquivo .scalar, .board ou .zip",action:"open"},{icon:"page",iconColor:Theme.folderColors[3],title:"Importar PDF",detail:"Anote sobre suas páginas",action:"pdf"}]
+                model: [{icon:"pen",iconColor:Theme.folderColors[0],title:"Começar agora",detail:"Um quadro com seu padrão",action:"quick"},{icon:"folder",iconColor:Theme.folderColors[1],title:"Importar quadro",detail:"Abra um arquivo .scalar",action:"open"},{icon:"page",iconColor:Theme.folderColors[3],title:"Importar PDF",detail:"Anote sobre suas páginas",action:"pdf"}]
                 AbstractButton {
                     required property var modelData
                     implicitHeight: Math.max(root.height<Theme.windowHeight+Theme.section*2 ? Theme.touch+Theme.lg : Theme.homeActionHeight, implicitContentHeight + topPadding + bottomPadding)
@@ -229,7 +302,7 @@ Item {
                     }
                 }
             }
-            Text { Layout.fillWidth: true; text: searchField.text ? "Resultados da busca" : root.viewMode==="recent" ? "Quadros recentes" : root.viewMode==="all" ? "Todos os quadros" : root.folderTitle; elide: Text.ElideRight; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: searchField.text ? "Resultados da busca" : root.viewMode==="recent" ? "Quadros recentes" : root.viewMode==="all" ? "Todos os quadros" : root.folderTitle; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
@@ -284,6 +357,7 @@ Item {
                 height: grid.tileHeight
                 projectName: modelData.name
                 projectId: modelData.id
+                projectPath: modelData.fileAvailable ? modelData.path : ""
                 updated: modelData.updated
                 thumbnail: modelData.thumbnail
                 onClicked: root.projectRequested(modelData.path,modelData.folderId)
@@ -321,7 +395,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.controlGap
-            Text { Layout.fillWidth: true; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideRight }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone }
             Text { objectName: "libraryProjectCount"; text: root.displayedProjects.length + (root.displayedProjects.length===1 ? " quadro" : " quadros"); color: Theme.secondary; font.pixelSize: Theme.caption }
         }
     }

@@ -112,6 +112,8 @@ static std::vector<StrokeObject> splitStroke(const StrokeObject& stroke,Point fr
     const auto emptyRun=[&]{return StrokeObject{stroke.id,stroke.style,{},stroke.properties,stroke.marker,stroke.erasedRegions};};
     StrokeObject run=emptyRun(),removedRun=emptyRun();
     bool changed=false;
+    double distance=stroke.patternOffsetMm;
+    const bool trackPhase=stroke.style.pattern!=LinePattern::Solid || distance>0;
 
     const auto finish=[&]{if(!run.samples.empty()){run.id=newId();
             run.properties.revision++;
@@ -121,6 +123,7 @@ static std::vector<StrokeObject> splitStroke(const StrokeObject& stroke,Point fr
 
     for(std::size_t i=1;i<stroke.samples.size();++i){const auto& a=stroke.samples[i-1];
         const auto& b=stroke.samples[i];
+        const double segmentLength=trackPhase?length(b.position-a.position):0;
         // Most samples of a long stroke are outside the small swept footprint.
         // Reject them before square roots, interval allocation or image clipping.
         const bool nearby=std::max(a.position.x,b.position.x)>=std::min(from.x,to.x)-radius&&std::min(a.position.x,b.position.x)<=std::max(from.x,to.x)+radius
@@ -135,6 +138,7 @@ static std::vector<StrokeObject> splitStroke(const StrokeObject& stroke,Point fr
             for(const auto& [lo,hi]:cuts){
                 if(lo>1e-10)finishRemoved();
                 const auto first=lo==0?a:interpolate(a,b,lo),last=hi==1?b:interpolate(a,b,hi);
+                if(removedRun.samples.empty())removedRun.patternOffsetMm=distance+lo*segmentLength;
                 if(removedRun.samples.empty()||length(removedRun.samples.back().position-first.position)>1e-8)removedRun.samples.push_back(first);
                 removedRun.samples.push_back(last);if(hi<1-1e-10)finishRemoved();
             }
@@ -145,6 +149,7 @@ static std::vector<StrokeObject> splitStroke(const StrokeObject& stroke,Point fr
 
         const auto keep=[&](double lo,double hi){if(hi-lo<1e-10)return;
             const auto first=lo==0?a:interpolate(a,b,lo),last=hi==1?b:interpolate(a,b,hi);
+            if(run.samples.empty())run.patternOffsetMm=distance+lo*segmentLength;
             if(run.samples.empty()||length(run.samples.back().position-first.position)>1e-8)run.samples.push_back(first);
             run.samples.push_back(last);
             };
@@ -154,6 +159,7 @@ static std::vector<StrokeObject> splitStroke(const StrokeObject& stroke,Point fr
             finish();
             cursor=hi;
             }keep(cursor,1);
+        distance+=segmentLength;
 
     }
     finish();

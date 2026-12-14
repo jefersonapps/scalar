@@ -70,7 +70,7 @@ C.GlassPanel {
         C.InkToolButton {
             id: penButton;objectName: "penToolButton"; iconName: "pen"
             inkColor: root.penColor
-            label: "Caneta ("+App.commands.labels.pen+") · clique novamente para opções"
+            label: "Caneta ("+App.commands.labels.pen+") · ajustes na barra superior"
             selected: root.activeTool === "pen"
             onClicked: { if(root.activeTool === "pen") root.penOptionsRequested(); else root.toolSelected("pen") }
         }
@@ -79,10 +79,10 @@ C.GlassPanel {
         C.ToolButton { iconName: "hand"; label: "Mover quadro ("+App.commands.labels.hand+")"; selected: root.activeTool === "hand"; onClicked: root.toolSelected("hand") }
         C.ToolButton { iconName: "text"; label: "Texto e LaTeX ("+App.commands.labels.text+")"; selected: root.activeTool === "text"; onClicked: root.toolSelected("text") }
         C.IconButton { iconName: "image"; label: "Importar imagem"; onClicked: root.imageRequested() }
-        C.ToolButton { id: shapesButton;objectName: "shapesToolButton"; iconName: "shapes"; label: "Formas geométricas"; selected: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.activeTool) >= 0; onClicked: root.shapeOptionsRequested() }
-        C.ToolButton { id: rulerButton;objectName: "rulerToolButton"; iconName: "ruler"; label: "Régua · clique novamente para opções"; selected: root.activeTool === "ruler"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("ruler") } }
+        C.ToolButton { id: shapesButton;objectName: "shapesToolButton"; iconName: "shapes"; label: "Formas geométricas · escolher forma"; selected: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.activeTool) >= 0; onClicked: root.shapeOptionsRequested() }
+        C.ToolButton { id: rulerButton;objectName: "rulerToolButton"; iconName: "ruler"; label: "Régua · ajustes na barra superior"; selected: root.activeTool === "ruler"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("ruler") } }
         C.ToolButton { objectName: "protractorToolButton"; iconName: "protractor"; label: "Transferidor"; selected: root.activeTool === "protractor"; onClicked: root.toolSelected("protractor") }
-        C.ToolButton { id: compassButton;objectName: "compassToolButton"; iconName: "compass"; label: "Compasso · clique novamente para opções"; selected: root.activeTool === "compass"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("compass") } }
+        C.ToolButton { id: compassButton;objectName: "compassToolButton"; iconName: "compass"; label: "Compasso · ajustes na barra superior"; selected: root.activeTool === "compass"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("compass") } }
         C.ToolButton { objectName: "geometryMagnetButton"; iconName: "magnet"; label: "Ímã · encaixar instrumentos em extremidades e interseções"; selected: root.geometryMagnet; onClicked: root.magnetToggled() }
         C.IconButton { objectName: "recordConstructionButton"; implicitWidth: 36; implicitHeight: 36; iconName: root.recording ? "stop" : "video"; label: root.recording ? "Parar gravação dos passos" : root.hasRecording ? "Iniciar nova gravação e substituir os passos anteriores" : "Gravar os passos de uma construção"; selected: root.recording; enabled: root.recordingEnabled; onClicked: root.recordingRequested() }
         Rectangle { width: 1; height: Theme.xl; color: Theme.border }

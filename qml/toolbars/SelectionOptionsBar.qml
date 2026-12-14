@@ -20,8 +20,8 @@ C.ContextRow {
     readonly property bool contourEditable: !imageSelected && !textSelected
     readonly property bool fillEditable: ["Círculo","Elipse","Triângulo","Retângulo","Quadrado","Polígono","Setor circular","Ângulo reto"].indexOf(canvas.selectionName)>=0
     readonly property bool geometryEditable: ["Linha","Triângulo"].indexOf(canvas.selectionName)>=0
-    readonly property bool popupOpen: fillMenu.popupOpen || customColor.visible || (textControls.item && textControls.item.popupOpen)
-    readonly property var popupMenus: [fillMenu.popup]
+    readonly property bool popupOpen: lineStyle.popup.visible || fillMenu.popupOpen || customColor.visible || (textControls.item && textControls.item.popupOpen)
+    readonly property var popupMenus: [fillMenu.popup,lineStyle.popup]
     signal exportRequested(bool svg)
     function chooseColor(fill) {
         fillTarget=fill
@@ -68,13 +68,16 @@ C.ContextRow {
             onEditingFinished: if(acceptableInput)root.canvas.setSelectedWidth(Number(text))
         }
     }
-    C.SelectField { objectName: "selectedLineStyle"; leftPadding: Theme.sm; rightPadding: 32; indicator: C.Icon { width: 16; height: 16; name: "chevron"; color: Theme.text; x: parent.width-width-Theme.sm; y: (parent.height-height)/2 } visible: root.contourEditable; implicitHeight: 32; Layout.preferredWidth: 112; model: ["Contínuo","Tracejado","Pontilhado"]; currentIndex: root.canvas.selectedPattern; onActivated: index => root.canvas.setSelectedPattern(index) }
+    C.SelectField { id: lineStyle; objectName: "selectedLineStyle"; leftPadding: Theme.sm; rightPadding: 32; indicator: C.Icon { width: 16; height: 16; name: "chevron"; color: Theme.text; x: parent.width-width-Theme.sm; y: (parent.height-height)/2 } visible: root.contourEditable; implicitHeight: 32; Layout.preferredWidth: 112; model: ["Contínuo","Tracejado","Pontilhado"]; currentIndex: root.canvas.selectedPattern; onActivated: index => root.canvas.setSelectedPattern(index) }
     C.ColorMenu {
         id: fillMenu; objectName: "selectionFillColor"
         visible: root.fillEditable
         label: root.width>=800 ? "Preenchimento" : ""; tooltip: "Cor do preenchimento"; colors: root.palette.paletteColors; currentColor: root.canvas.selectedFillColor
         onPicked: value => root.canvas.setSelectedFillColor(value)
-        onCustomRequested: root.chooseColor(true)
+        opacityEditable: true
+        allowCustomColor: false
+        opacityValue: root.canvas.selectedFill
+        onOpacityPicked: value => root.canvas.setSelectedFill(value)
     }
     C.ActionButton { objectName: "cropImageButton"; implicitHeight: 32; visible: root.imageSelected; text: "Cortar imagem"; iconName: "crop"; onClicked: root.canvas.beginImageCrop() }
     C.ActionButton { implicitHeight: 32; visible: root.textSelected; text: "Editar texto / LaTeX"; onClicked: root.canvas.editSelectedText() }

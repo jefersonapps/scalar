@@ -1,6 +1,7 @@
 #include "PdfExporter.h"
 #include "rendering/PageRenderer.h"
 #include "geometry/Geometry.h"
+#include "persistence/ProjectStore.h"
 #include <QPdfWriter>
 #include <QPdfDocument>
 #include <QPainter>
@@ -36,7 +37,8 @@ QString exportSelectedObjects(const std::vector<CanvasObject>& selected,const QS
     return "Esta instalação não possui suporte à exportação SVG.";
 #endif
 }
-QString exportProjectPdf(const Project& project,const QString& path){
+QString exportProjectPdf(const Project& source,const QString& path){
+    const auto loaded=ProjectStore::materialize(source);if(!loaded)return loaded.error;const auto& project=loaded.project;
     if(project.pages.empty())return "O quadro não possui páginas.";
     std::vector<Bounds> areas;std::vector<PageSize> sizes;std::vector<double> factors;
     for(const auto& page:project.pages){

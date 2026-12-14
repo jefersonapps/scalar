@@ -23,6 +23,7 @@ RowLayout {
             C.Field {
                 objectName: (root.forSelection ? "selected" : "shape") + setting.modelData + "Field"
                 Layout.fillWidth: true
+                numericDrag: true; numericMinimum: .1; numericMaximum: 100; numericStep: .01
                 text: root.canvas ? root.canvas[setting.settingProperty].toFixed(2) : ""
                 // Avoid locale-dependent numeric fixup, which can strip the
                 // decimal separator before editingFinished is emitted.

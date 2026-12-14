@@ -40,7 +40,7 @@ Item {
                     C.Icon { name: modelData.isFolder ? "folder" : "page"; color: Theme.secondary }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: Theme.xs
-                        Text { text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { clip: true; Layout.minimumWidth: 0; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideNone }
                         Text { text: "Expira em " + Qt.formatDate(new Date(new Date(modelData.deletedAt).getTime()+30*24*60*60*1000),"dd MMM yyyy"); color: Theme.secondary; font.pixelSize: Theme.caption }
                     }
                     C.ActionButton { objectName: "restoreTrashedProject"; iconName: "undo"; text: root.width>=700 ? "Restaurar" : ""; tooltip: modelData.isFolder ? "Restaurar pasta e conteúdo" : "Restaurar quadro"; Accessible.name: tooltip; enabled: !App.busy; onClicked: App.restoreProject(modelData.id) }
@@ -57,6 +57,6 @@ Item {
                 Text { Layout.fillWidth: true; text: "Os quadros e pastas excluídos aparecerão aqui."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
             }
         }
-        Text { text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideRight }
+        Text { clip: true; Layout.minimumWidth: 0; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideNone }
     }
 }

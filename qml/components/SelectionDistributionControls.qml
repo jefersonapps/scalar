@@ -18,7 +18,7 @@ RowLayout {
             contentItem: RowLayout {
                 spacing: Theme.sm
                 Icon { name: modelData.icon; color: Theme.text; Layout.preferredWidth: 18; Layout.preferredHeight: 18; Layout.alignment: Qt.AlignHCenter }
-                Text { visible: root.showLabels; text: modelData.axis==="horizontal" ? "Horizontal" : "Vertical"; color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
+                Text { clip: true; Layout.minimumWidth: 0; visible: root.showLabels; text: modelData.axis==="horizontal" ? "Horizontal" : "Vertical"; color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideNone; verticalAlignment: Text.AlignVCenter }
             }
             onClicked: root.canvas.distributeSelection(modelData.axis)
         }

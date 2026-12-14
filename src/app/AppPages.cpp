@@ -28,7 +28,7 @@ void AppController::duplicateProject(const QString& id){
     const auto source=entry.value("originalPath").toString();
     const auto copyId=QString::fromStdString(newId());
     const auto path=dataDir_+"/projects/"+copyId+".board";
-    duplicatePending_=true;status_="Duplicando quadro…";emit changed();
+    duplicatePending_=true;status_="Duplicando quadro";emit changed();
     duplicateWatcher_.setFuture(QtConcurrent::run([source,path,copyId,id]{
         auto loaded=ProjectStore::load(source);
         SaveResult result;result.path=path;result.id=copyId;result.error=loaded.error;
@@ -51,7 +51,7 @@ void AppController::exportLibraryProject(const QString& id,const QUrl& url,bool 
     if(QFileInfo(source).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){
         status_="Escolha um destino diferente do quadro original.";emit changed();return;
     }
-    exportPending_=true;status_="Exportando quadro…";emit changed();
+    exportPending_=true;status_="Exportando quadro";emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([source,path,pdf,id]{
         const auto loaded=ProjectStore::load(source);if(!loaded)return loaded.error;
         if(QString::fromStdString(loaded.project.id)!=id)return QString("O arquivo não corresponde ao quadro.");
@@ -59,25 +59,29 @@ void AppController::exportLibraryProject(const QString& id,const QUrl& url,bool 
     }));
 }
 QUrl AppController::suggestedPdfExportFile(const QUrl& folder) const{
-    auto name=projectName().trimmed();
+    return suggestedSaveFile(folder,projectName(),"pdf");
+}
+QUrl AppController::suggestedSaveFile(const QUrl& folder,QString name,const QString& extension) const{
+    name=name.trimmed();
     name.replace(QRegularExpression("[<>:\"/\\\\|?*\\x00-\\x1f]"),"_");
     while(name.endsWith('.')||name.endsWith(' '))name.chop(1);
     if(name.isEmpty())name="Quadro";
     if(QRegularExpression("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\.|$)",QRegularExpression::CaseInsensitiveOption).match(name).hasMatch())name.prepend('_');
-    if(!name.endsWith(".pdf",Qt::CaseInsensitive))name+=".pdf";
+    const QString suffix="."+extension;
+    if(!name.endsWith(suffix,Qt::CaseInsensitive))name+=suffix;
     const auto directory=folder.isLocalFile()&&!folder.toLocalFile().isEmpty()?folder.toLocalFile():QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     return QUrl::fromLocalFile(QDir(directory).filePath(name));
 }
 void AppController::exportSelection(std::vector<CanvasObject> selected,const QUrl& url,bool svg){
     if(documentBusy()||exportPending_||selected.empty()||!url.isLocalFile())return;
     auto path=url.toLocalFile();const QString suffix=svg?".svg":".pdf";if(!path.endsWith(suffix,Qt::CaseInsensitive))path+=suffix;
-    exportPending_=true;status_="Exportando seleção…";emit changed();
+    exportPending_=true;status_="Exportando seleção";emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([selected=std::move(selected),path,svg]{return exportSelectedObjects(selected,path,svg);}));
 }
 void AppController::exportPdf(const QUrl& url){
     if(!active()||loading_||imageImportPending_||textPending_||pdfPending_||exportPending_||!url.isLocalFile())return;
     auto path=url.toLocalFile();if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
-    const auto snapshot=project_;exportPending_=true;status_="Exportando todas as páginas…";emit changed();
+    const auto snapshot=project_;exportPending_=true;status_="Exportando todas as páginas";emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([snapshot,path]{return exportProjectPdf(snapshot,path);}));
 }
 QVariantList AppController::gridPresets() const {
@@ -92,21 +96,28 @@ QVariantList AppController::pages() const {
 }
 void AppController::selectPage(int index){
     if(index<0||index>=pageCount()||index==currentPage_||loading_||imageImportPending_||textPending_||pdfPending_)return;
+    if(pageOpening_&&!pendingPageId_.empty()){pendingPageId_=project_.pages[index].id;return;}
+    pageOpening_=false;
+    const auto& target=project_.pages[index];
+    const bool missingImages=std::any_of(target.images.begin(),target.images.end(),[&](const ImageObject& image){return !images_.contains(QString::fromStdString(image.id));});
+    if(target.deferred||missingImages){beginPageOpen(index);return;}
     currentPage_=index;++revision_;textRasterRevision_=0;latestLineId_.clear();
-    refreshPageImages();refreshTextTextures(textRasterRequestedScale_);refreshPdf(textRasterScale_);scheduleThumbnails();emit pageChanged();emit documentChanged();emit changed();
+    refreshPageImages();refreshTextTextures(textRasterRequestedScale_);pageOpening_=bool(page()->pdf);refreshPdf(textRasterScale_);if(!pdfCache_.image().isNull())pageOpening_=false;scheduleThumbnails();emit pageChanged();emit documentChanged();emit changed();
 }
 void AppController::addPage(){
-    if(!page()||loading_||imageImportPending_||textPending_||pdfPending_||pageCount()>=1000)return;
+    if(!page()||documentBusy())return;
     Page blank;blank.id=newId();blank.size=page()->size;blank.background=page()->background;blank.backgroundStyle=page()->backgroundStyle;
     project_.pages.push_back(std::move(blank));selectPage(pageCount()-1);mutate();emit pagesChanged();
 }
 void AppController::deletePage(int index){
     if(index<0||index>=pageCount()||documentBusy())return;
     const auto removedId=project_.pages[index].id;const bool selected=index==currentPage_;
+    preparedPages_.remove(QString::fromStdString(removedId));
+    if(index<prefetchIndex_)--prefetchIndex_;
     if(index==0)coverDirty_=true;
     const auto size=project_.pages[index].size;const auto background=project_.pages[index].background;const auto style=project_.pages[index].backgroundStyle;
     histories_.erase(removedId);pageViews_.remove(QString::fromStdString(removedId));thumbnails_.remove(QString::fromStdString(removedId));dirtyThumbnails_.remove(QString::fromStdString(removedId));renderingThumbnails_.remove(QString::fromStdString(removedId));
-    for(const auto& object:objects(project_.pages[index])){const auto id=QString::fromStdString(objectId(object));images_.remove(id);textMeshes_.remove(id);textSizes_.remove(id);textMathColors_.remove(id);}
+    for(const auto& object:objects(project_.pages[index])){const auto id=QString::fromStdString(objectId(object));images_.remove(id);preparedImages_.remove(id);textMeshes_.remove(id);textSizes_.remove(id);textMathColors_.remove(id);}
     project_.pages.erase(project_.pages.begin()+index);
     if(project_.pages.empty()){Page blank;blank.id=newId();blank.size=size;blank.background=background;blank.backgroundStyle=style;project_.pages.push_back(std::move(blank));currentPage_=0;}
     else if(index<currentPage_)--currentPage_;else currentPage_=std::min(currentPage_,pageCount()-1);
@@ -125,7 +136,7 @@ bool AppController::setPageSize(const QString& preset,double width,double height
     history().resizePage(current(),size);mutate();emit pagesChanged();return true;
 }
 void AppController::duplicatePage(){
-    if(!page()||loading_||imageImportPending_||textPending_||pdfPending_||pageCount()>=1000)return;
+    if(!page()||documentBusy())return;
     auto copy=*page();copy.id=newId();
     for(auto& stroke:copy.erasedInk){stroke.id=newId();stroke.properties.revision=0;}
     for(const auto& before:objects(copy)){
@@ -137,13 +148,12 @@ void AppController::duplicatePage(){
 void AppController::inspectPdfFile(const QUrl& url){
     if(loading_||imageImportPending_||textPending_||pdfPending_||!url.isLocalFile())return;
     pdfInfo_={};pdfPending_=true;const auto path=url.toLocalFile();
-    pdfWatcher_.setFuture(QtConcurrent::run([path]{return inspectPdf(path);}));status_="Lendo PDF…";emit changed();emit pdfImportRequested();
+    pdfWatcher_.setFuture(QtConcurrent::run([path]{return inspectPdf(path);}));status_="Lendo PDF";emit changed();emit pdfImportRequested();
 }
 void AppController::cancelPdfImport(){if(pdfPending_)return;pdfInfo_={};emit changed();}
 void AppController::importPdfPages(const QString& range){
     if(pdfPending_||loading_||pdfInfo_.sizes.empty())return;QString error;const auto selected=pdfPageRange(range,pdfPageCount(),error);
     if(!error.isEmpty()){pdfInfo_.error=error;emit changed();return;}
-    if(pageCount()+int(selected.size())>1000){pdfInfo_.error="O projeto comporta até 1000 páginas.";emit changed();return;}
     std::vector<Page> imported;for(int index:selected){Page p;p.id=newId();p.size=pdfInfo_.sizes[index];p.pdf=PdfPageObject{pdfInfo_.assetId,pdfInfo_.data,index,pdfPageCount(),p.size};imported.push_back(std::move(p));}
     const bool fresh=!active();const int first=pageCount();
     if(fresh){Project p;p.id=newId();p.name=pdfInfo_.name.toStdString();if(p.name.empty())p.name="PDF importado";p.createdAt=p.updatedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();p.pages=std::move(imported);const auto path=dataDir_+"/projects/"+QString::fromStdString(p.id)+".board";install(std::move(p),path);}

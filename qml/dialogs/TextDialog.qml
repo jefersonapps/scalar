@@ -44,7 +44,7 @@ C.ModernDialog {
             tooltip: "Desative para escrever valores como R$ sem interpretar fórmulas"
             onClicked: root.change("latexEnabled",root.draft.latexEnabled === false)
         }
-        Text { text: (root.draft.latexEnabled !== false ? "LaTeX: $...$ no texto · $$...$$ em destaque." : "Texto comum: cifrões e valores em R$ são preservados.") + "\nClique fora da caixa para concluir. Atalho: "+App.commands.labels.textFinish;color: Theme.secondary;font.pixelSize: Theme.caption;Layout.fillWidth: true;wrapMode: Text.WordWrap }
+        Text { text: (root.draft.latexEnabled !== false ? "LaTeX: use $x^2$ no texto ou $$x^2$$ em destaque." : "Texto comum: cifrões e valores em R$ são preservados.") + "\nClique fora da caixa para concluir. Atalho: "+App.commands.labels.textFinish;color: Theme.secondary;font.pixelSize: Theme.caption;Layout.fillWidth: true;wrapMode: Text.WordWrap }
         RowLayout {
             C.ActionButton { text: "Cancelar";Layout.fillWidth: true;onClicked: root.close() }
             C.ActionButton { objectName: "applyTextFormatButton";text: "Aplicar";primary: true;Layout.fillWidth: true;onClicked: { root.applied(root.draft);root.close() } }

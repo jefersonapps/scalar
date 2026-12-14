@@ -4,6 +4,7 @@ import "../theme"
 Item {
     id: root
     property var canvas
+    property alias lockButton: lockTarget
     readonly property var geometry: canvas.compassGeometry
     readonly property real visualScale: geometry.visualScale
     readonly property real heading: Math.atan2(geometry.py-geometry.cy,geometry.px-geometry.cx)*180/Math.PI
@@ -77,6 +78,7 @@ Item {
                 color: root.canvas.compassLocked ? Theme.compassControlInk : Theme.compassGrip
             }
             Item {
+                id: lockTarget
                 objectName: "compassLockButton"
                 anchors.fill: parent
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

@@ -62,9 +62,9 @@ AbstractButton {
     contentItem: RowLayout {
         spacing: Theme.groupGap
         Icon { name: root.iconName; color: root.iconColor; width: Theme.heading; height: Theme.heading }
-        Text {
+        Text { clip: true; Layout.minimumWidth: 0;
             Layout.fillWidth: true
-            text: root.text; elide: Text.ElideRight
+            text: root.text; elide: Text.ElideNone
             color: Theme.text; font.pixelSize: Theme.body
             font.weight: root.selected ? Font.DemiBold : Font.Normal
         }

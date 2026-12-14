@@ -31,7 +31,7 @@ AbstractButton {
     }
     contentItem: RowLayout {
         spacing: Theme.controlGap
-        Text { Layout.fillWidth: true;Layout.fillHeight: true;text: root.familyLabel(root.fontFamily);color: Theme.text;font.pixelSize: Theme.body;elide: Text.ElideRight;verticalAlignment: Text.AlignVCenter }
+        Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true;Layout.fillHeight: true;text: root.familyLabel(root.fontFamily);color: Theme.text;font.pixelSize: Theme.body;elide: Text.ElideNone;verticalAlignment: Text.AlignVCenter }
         Icon { name: "chevron";color: Theme.text }
     }
     leftPadding: Theme.lg;rightPadding: Theme.lg
@@ -127,12 +127,12 @@ AbstractButton {
                                     width: parent.width;height: Theme.xl;clip: true
                                     text: option.modelData.label;color: Theme.text
                                     font: App.textFont(option.modelData.family,Theme.heading)
-                                    elide: Text.ElideRight;verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideNone;verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
                                     y: Theme.xl+Theme.xs;width: parent.width;height: Theme.lg;clip: true
                                     text: option.modelData.label;color: Theme.secondary;font.pixelSize: Theme.caption
-                                    elide: Text.ElideRight;verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideNone;verticalAlignment: Text.AlignVCenter
                                 }
                             }
                             Icon { anchors.right: parent.right;anchors.verticalCenter: parent.verticalCenter;name: "check";color: Theme.accent;visible: root.familyLabel(root.fontFamily)===option.modelData.label }
