@@ -23,8 +23,12 @@ $makeAppx = Get-ChildItem -LiteralPath $sdkRoot -Directory |
     Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } |
     Sort-Object { [version]$_.Name } -Descending |
     ForEach-Object { Join-Path $_.FullName 'x64\makeappx.exe' } |
-    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $makeAppx) { throw 'Install the Windows SDK with MakeAppx.exe before packaging.' }
+    Where-Object {
+        (Test-Path -LiteralPath $_) -and
+        (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $_) 'makepri.exe'))
+    } | Select-Object -First 1
+if (-not $makeAppx) { throw 'Install the Windows SDK with MakeAppx.exe and MakePri.exe before packaging.' }
+$makePri = Join-Path (Split-Path -Parent $makeAppx) 'makepri.exe'
 
 if (-not $PythonExecutable) {
     $PythonExecutable = @(
@@ -61,7 +65,7 @@ foreach ($file in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) { throw "Missing package dependency: $file" }
 }
 
-$manifest = (Get-Content -LiteralPath (Join-Path $rootDir 'packaging\msix\AppxManifest.xml.in') -Raw).Replace('@SCALAR_MSIX_VERSION@',$packageVersion)
+$manifest = (Get-Content -LiteralPath (Join-Path $rootDir 'packaging\msix\AppxManifest.xml.in') -Raw -Encoding UTF8).Replace('@SCALAR_MSIX_VERSION@',$packageVersion)
 [xml]$xml = $manifest
 if ($xml.Package.Identity.Name -cne 'jefersonapps.Scalar' -or
     $xml.Package.Identity.Publisher -cne 'CN=247A3B40-F609-4443-9791-6DB01749806F' -or
@@ -69,23 +73,94 @@ if ($xml.Package.Identity.Name -cne 'jefersonapps.Scalar' -or
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'),$manifest,[Text.UTF8Encoding]::new($false))
 
 Add-Type -AssemblyName System.Drawing
+function Write-IconAsset {
+    param([Drawing.Image]$Source, [string]$Path, [int]$Side, [double]$Padding)
+    $bitmap = [Drawing.Bitmap]::new($Side, $Side)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $sampling = [Drawing.Imaging.ImageAttributes]::new()
+    try {
+        $graphics.Clear([Drawing.Color]::Transparent)
+        $graphics.CompositingMode = [Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $sampling.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+        $inset = [int][Math]::Round($Side * $Padding)
+        $bounds = [Drawing.Rectangle]::new($inset, $inset, $Side - 2 * $inset, $Side - 2 * $inset)
+        $graphics.DrawImage($Source, $bounds, 0, 0, $Source.Width, $Source.Height, [Drawing.GraphicsUnit]::Pixel, $sampling)
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $sampling.Dispose()
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
 $assets = Join-Path $stage 'Assets'
 New-Item -ItemType Directory -Path $assets -Force | Out-Null
 $source = [Drawing.Image]::FromFile((Join-Path $rootDir 'icon.png'))
 try {
     foreach ($asset in @(@('StoreLogo',50),@('Square44x44Logo',44),@('Square150x150Logo',150))) {
-        $side = [int]$asset[1]
-        $bitmap = [Drawing.Bitmap]::new($side,$side)
-        $graphics = [Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $graphics.Clear([Drawing.Color]::Transparent)
-            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $inset = [int][Math]::Round($side * .08)
-            $graphics.DrawImage($source,$inset,$inset,$side-2*$inset,$side-2*$inset)
-            $bitmap.Save((Join-Path $assets ($asset[0]+'.png')),[Drawing.Imaging.ImageFormat]::Png)
-        } finally { $graphics.Dispose();$bitmap.Dispose() }
+        $name, $baseSize = $asset
+        Write-IconAsset $source (Join-Path $assets "$name.png") $baseSize .08
+        foreach ($scale in 100,125,150,200,250,300,400) {
+            $side = [int][Math]::Round($baseSize * $scale / 100, [MidpointRounding]::AwayFromZero)
+            Write-IconAsset $source (Join-Path $assets "$name.scale-$scale.png") $side .08
+        }
+    }
+    # The artwork is already transparent outside the logo. The taskbar and
+    # Start can use these exact sizes without adding a background plate.
+    foreach ($side in 16,20,24,30,32,36,40,44,48,60,64,72,80,96,256) {
+        foreach ($suffix in '', '_altform-unplated', '_altform-lightunplated') {
+            Write-IconAsset $source (Join-Path $assets "Square44x44Logo.targetsize-${side}$suffix.png") $side 0
+        }
     }
 } finally { $source.Dispose() }
+
+# Index from the package root. Starting at Assets strips that directory
+# from the resource keys, breaking the paths referenced by the manifest.
+$priRoot = "$stage.priroot"
+New-Item -ItemType Directory -Path $priRoot | Out-Null
+Copy-Item -LiteralPath $assets -Destination $priRoot -Recurse
+$priConfig = "$stage.priconfig.xml"
+Invoke-Checked $makePri @('createconfig','/cf',$priConfig,'/dq',[string]$xml.Package.Resources.Resource.Language)
+[xml]$priOptions = Get-Content -LiteralPath $priConfig -Raw
+$priOptions.resources.index.SetAttribute('startIndexAt','\')
+$priOptions.resources.RemoveChild($priOptions.resources.packaging) | Out-Null
+$priOptions.Save($priConfig)
+Invoke-Checked $makePri @('new','/pr',$priRoot,'/cf',$priConfig,'/mn',(Join-Path $stage 'AppxManifest.xml'),
+    '/of',(Join-Path $stage 'resources.pri'))
+
+# Verify shell lookup keys and the actual qualifier-to-file mappings.
+$dump = "$stage.pridump.xml"
+Invoke-Checked $makePri @('dump','/if',(Join-Path $stage 'resources.pri'),'/of',$dump)
+[xml]$index = Get-Content -LiteralPath $dump -Raw -Encoding UTF8
+$visual = $xml.Package.Applications.Application.VisualElements
+if ($visual.BackgroundColor -ne 'transparent') { throw 'Expected a transparent app background.' }
+foreach ($logo in $xml.Package.Properties.Logo,$visual.Square44x44Logo,$visual.Square150x150Logo) {
+    $uri = "ms-resource://$($xml.Package.Identity.Name)/Files/$($logo.Replace('\','/'))"
+    $resource = $index.SelectSingleNode("//NamedResource[@uri='$uri']")
+    if (!$resource) { throw "Missing manifest icon in PRI: $uri" }
+    $stem = $logo.Substring(0,$logo.Length - 4)
+    $variants = @{ '' = $logo }
+    foreach ($scale in 100,125,150,200,250,300,400) {
+        $variants["Scale-$scale"] = "$stem.scale-$scale.png"
+    }
+    if ($logo -eq $visual.Square44x44Logo) {
+        foreach ($size in 16,20,24,30,32,36,40,48,60,64,72,80,96,256) {
+            $variants["TargetSize-$size"] = "$stem.targetsize-$size.png"
+            foreach ($form in 'unplated','lightunplated') {
+                $variants["TargetSize-$size, AlternateForm-$form"] = "$stem.targetsize-$($size)_altform-$form.png"
+            }
+        }
+    }
+    foreach ($candidate in $resource.Candidate) {
+        $key = [string]$candidate.qualifiers
+        if ($variants[$key] -ceq $candidate.Value -and (Test-Path -LiteralPath (Join-Path $stage $candidate.Value))) {
+            $variants.Remove($key)
+        }
+    }
+    if ($variants.Count) { throw "Missing or misindexed icons: $($variants.Values -join ', ')" }
+}
 
 $package = Join-Path $outputDir "Scalar-$version-x64.msix"
 # Keep MakeAppx's manifest and content validation enabled; no /nv switch.

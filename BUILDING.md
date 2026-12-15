@@ -6,9 +6,10 @@ Execute os comandos abaixo na raiz do projeto (`scalar/`).
 
 No PowerShell, execute `powershell -ExecutionPolicy Bypass -File .\scripts\package-msix.ps1`.
 O script reutiliza a compilação Release de `build/`, prepara as dependências com
-`cmake --install` e usa o MakeAppx do Windows SDK para validar e criar
-`build-store/packages/Scalar-1.3.0-x64.msix`, junto de seu SHA-256.
-A versão acompanha o CMake; no manifesto, usa quatro partes (`1.3.0.0`).
+`cmake --install`, usa o MakePri do Windows SDK para indexar os ícones e
+gera o pacote validado com o MakeAppx em `build-store/packages/`, junto de
+seu SHA-256. O nome do arquivo segue o formato `Scalar-<versão>-x64.msix`.
+A versão acompanha o CMake. No manifesto, ela termina em `.0`.
 
 A identidade reservada é `jefersonapps.Scalar`, com publicador
 `CN=247A3B40-F609-4443-9791-6DB01749806F` e nome público `jefersonapps`.
