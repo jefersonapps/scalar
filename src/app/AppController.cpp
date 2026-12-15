@@ -251,7 +251,22 @@ bool AppController::eventFilter(QObject* watched,QEvent* event){
     if(watched==qGuiApp && event->type()==QEvent::ApplicationPaletteChange)emit preferencesChanged();
     return QObject::eventFilter(watched,event);
 }
-AppController::~AppController(){ if(!closed_)flush(); loadWatcher_.waitForFinished();pageOpenWatcher_.waitForFinished();prefetchWatcher_.waitForFinished();imageWatcher_.waitForFinished();pageImagesWatcher_.waitForFinished();textWatcher_.waitForFinished();textRasterWatcher_.waitForFinished();trashWatcher_.waitForFinished();closedLinesWatcher_.waitForFinished();pdfWatcher_.waitForFinished();thumbnailsWatcher_.waitForFinished();exportWatcher_.waitForFinished(); }
+AppController::~AppController(){
+    if(!closed_)flush();
+    loadWatcher_.waitForFinished();
+    // takeResult() invalidates the completed page futures on Qt 6.4.
+    if(pageOpenWatcher_.isRunning())pageOpenWatcher_.waitForFinished();
+    if(prefetchWatcher_.isRunning())prefetchWatcher_.waitForFinished();
+    imageWatcher_.waitForFinished();
+    pageImagesWatcher_.waitForFinished();
+    textWatcher_.waitForFinished();
+    textRasterWatcher_.waitForFinished();
+    trashWatcher_.waitForFinished();
+    closedLinesWatcher_.waitForFinished();
+    pdfWatcher_.waitForFinished();
+    thumbnailsWatcher_.waitForFinished();
+    exportWatcher_.waitForFinished();
+}
 QColor AppController::pageColor() const { const auto c=page()?page()->background:0xffffffff;return QColor(int((c>>24)&255),int((c>>16)&255),int((c>>8)&255),int(c&255)); }
 bool AppController::systemDark() const {
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)

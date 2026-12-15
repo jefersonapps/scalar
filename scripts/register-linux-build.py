@@ -24,6 +24,9 @@ def main():
         parser.error(f"Executavel nao encontrado: {binary}. Compile o aplicativo primeiro.")
     if not sys.platform.startswith("linux"):
         parser.error("Este comando e exclusivo para Linux.")
+    update_mime_database = shutil.which("update-mime-database")
+    if not update_mime_database:
+        parser.error("Instale shared-mime-info para registrar os arquivos .scalar.")
 
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share").resolve()
     artwork = (root / "icon.png").read_bytes()
@@ -31,6 +34,14 @@ def main():
     icon = data / "pixmaps" / f"scalar-{digest}.png"
     icon.parent.mkdir(parents=True, exist_ok=True)
     icon.write_bytes(artwork)
+    mime_icon = data / "icons/hicolor/scalable/mimetypes/application-x-scalar.png"
+    mime_icon.parent.mkdir(parents=True, exist_ok=True)
+    mime_icon.write_bytes(artwork)
+    mime = data / "mime"
+    packages = mime / "packages"
+    packages.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "packaging/scalar-mime.xml", packages / "scalar.xml")
+    subprocess.run([update_mime_database, str(mime)], check=True)
     # Exec has its own escaping rules in addition to desktop-string escaping.
     command = str(binary).replace("%", "%%")
     for character in ('\\', '"', '`', '$'):

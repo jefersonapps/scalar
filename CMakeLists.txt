@@ -156,6 +156,10 @@ if(SCALAR_BUILD_DESKTOP)
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/scalar.desktop" CONTENT "${_scalar_desktop_entry}" @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/scalar.desktop" DESTINATION share/applications)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/icon.png" DESTINATION share/pixmaps RENAME "${_scalar_icon_name}.png")
+    if(UNIX AND NOT APPLE)
+        install(FILES packaging/scalar-mime.xml DESTINATION share/mime/packages RENAME scalar.xml)
+        install(FILES icon.png DESTINATION share/icons/hicolor/scalable/mimetypes RENAME application-x-scalar.png)
+    endif()
     find_package(Python3 3.12 QUIET COMPONENTS Interpreter)
     if(Python3_FOUND)
         option(SCALAR_PREPARE_MATH "Automatically prepare offline math dependencies during development builds" ON)
@@ -270,6 +274,7 @@ FunctionEnd
         # QML imports and image codecs are loaded at runtime and are therefore
         # not visible to dpkg-shlibdeps; declare them explicitly for apt.
         set(CPACK_DEBIAN_PACKAGE_DEPENDS "libwebkit2gtk-4.1-0, xwayland, libqt6sql6-sqlite, qt6-image-formats-plugins, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-dialogs, qml6-module-qt-labs-folderlistmodel, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml, qml6-module-qtqml-workerscript")
+        string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS ", shared-mime-info, hicolor-icon-theme, desktop-file-utils")
         # Qt Quick Effects is optional and detected once at UI startup.
         # Do not require a package unavailable on Qt 6.4 distributions.
         set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)

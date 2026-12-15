@@ -130,10 +130,11 @@ void SystemBrowser::syncGeometry(){
 void SystemBrowser::geometryChange(const QRectF& next,const QRectF& previous){QQuickItem::geometryChange(next,previous);syncGeometry();}
 void SystemBrowser::itemChange(ItemChange change,const ItemChangeData& data){QQuickItem::itemChange(change,data);if(change==ItemVisibleHasChanged||change==ItemEnabledHasChanged||change==ItemDevicePixelRatioHasChanged)syncGeometry();}
 void SystemBrowser::setSuspended(bool value){if(value==suspended_)return;suspended_=value;syncGeometry();emit suspendedChanged();}
-QImage SystemBrowser::captureResizeImage() const {
+SystemBrowser::ResizeCapture SystemBrowser::prepareResizeCapture() const {
     if(!native_->child||!native_->child->isVisible()||!native_->child->screen())return {};
-    return native_->child->screen()->grabWindow(native_->child->winId()).toImage()
-        .scaled(ResizePreviewExtent,ResizePreviewExtent,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+    auto image=native_->child->screen()->grabWindow(native_->child->winId()).toImage();
+    if(image.isNull())return {};
+    return [image=std::move(image)]{return image;};
 }
 void SystemBrowser::updateState(){emit changed();}
 void SystemBrowser::navigate(const QString& address){

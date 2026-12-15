@@ -248,44 +248,58 @@ void SystemBrowser::initialize(){
 }
 void SystemBrowser::syncGeometry(){
 #ifdef Q_OS_WIN
-    if(resizing_&&!previewPresented_&&!suspended_&&isVisible()&&isEnabled()&&window()&&window()->isVisible())return;
-    if(native_->controller&&window()){
-        const auto topLeft=mapToScene(QPointF(0,0));const auto dpr=window()->devicePixelRatio();
+    auto* host=window();
+    if(native_->controller&&host){
+        const bool available=isVisible()&&isEnabled()&&!suspended_&&host->isVisible();
+        if(available&&resizing_&&!previewPresented_)return;
+        if(!available||resizing_){
+            if(native_->visible){native_->controller->put_IsVisible(FALSE);native_->visible=false;}
+            return;
+        }
+        const auto topLeft=mapToScene(QPointF(0,0));const auto dpr=host->devicePixelRatio();
         const auto rect=QRectF(topLeft,QSizeF(width(),height()));
-        const auto clipped=rect.intersected(QRectF(0,0,window()->width(),window()->height()));
-        RECT bounds{LONG(std::lround(clipped.left()*dpr)),LONG(std::lround(clipped.top()*dpr)),LONG(std::lround(clipped.right()*dpr)),LONG(std::lround(clipped.bottom()*dpr))};
-        const bool shown=isVisible()&&isEnabled()&&!suspended_&&!resizing_&&window()->isVisible()&&!clipped.isEmpty();
-        if(!shown){if(native_->visible){native_->controller->put_IsVisible(FALSE);native_->visible=false;}return;}
+        const auto clipped=rect.intersected(QRectF(0,0,host->width(),host->height()));
+        if(clipped.isEmpty()){if(native_->visible){native_->controller->put_IsVisible(FALSE);native_->visible=false;}return;}
+        const RECT bounds{LONG(std::lround(clipped.left()*dpr)),LONG(std::lround(clipped.top()*dpr)),LONG(std::lround(clipped.right()*dpr)),LONG(std::lround(clipped.bottom()*dpr))};
         const QRect nextBounds(bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top);
         if(nextBounds!=native_->bounds){native_->controller->put_Bounds(bounds);native_->bounds=nextBounds;}
-        if(shown!=native_->visible){native_->controller->put_IsVisible(shown);native_->visible=shown;}
+        if(!native_->visible){native_->controller->put_IsVisible(TRUE);native_->visible=true;}
     }else if(isVisible()&&error_.isEmpty())QTimer::singleShot(0,this,&SystemBrowser::initialize);
 #endif
 }
 void SystemBrowser::geometryChange(const QRectF& next,const QRectF& previous){QQuickItem::geometryChange(next,previous);syncGeometry();}
 void SystemBrowser::itemChange(ItemChange change,const ItemChangeData& data){QQuickItem::itemChange(change,data);if(change==ItemVisibleHasChanged||change==ItemEnabledHasChanged||change==ItemDevicePixelRatioHasChanged)syncGeometry();}
 void SystemBrowser::setSuspended(bool value){if(value==suspended_)return;suspended_=value;syncGeometry();emit suspendedChanged();}
-QImage SystemBrowser::captureResizeImage() const {
+SystemBrowser::ResizeCapture SystemBrowser::prepareResizeCapture() const {
 #ifdef Q_OS_WIN
     if(!native_->visible||native_->bounds.isEmpty()||!window())return {};
-    const auto size=native_->bounds.size().scaled(ResizePreviewExtent,ResizePreviewExtent,Qt::KeepAspectRatio);
     POINT origin{};if(!ClientToScreen(reinterpret_cast<HWND>(window()->winId()),&origin))return {};
-    const auto screen=GetDC(nullptr);if(!screen)return {};
-    const auto dc=CreateCompatibleDC(screen);if(!dc){ReleaseDC(nullptr,screen);return {};}
-    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth=size.width();info.bmiHeader.biHeight=-size.height();
-    info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
-    void* pixels=nullptr;const auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
-    QImage result;
-    if(bitmap&&pixels){
-        const auto previous=SelectObject(dc,bitmap);SetStretchBltMode(dc,HALFTONE);SetBrushOrgEx(dc,0,0,nullptr);
-        // Sample the visible native child directly into the tiny DIB. Avoid a
-        // full-resolution screenshot, PNG capture or browser IPC on press.
-        if(StretchBlt(dc,0,0,size.width(),size.height(),screen,origin.x+native_->bounds.x(),origin.y+native_->bounds.y(),native_->bounds.width(),native_->bounds.height(),SRCCOPY|CAPTUREBLT))
-            result=QImage(static_cast<uchar*>(pixels),size.width(),size.height(),size.width()*4,QImage::Format_RGB32).copy();
-        SelectObject(dc,previous);DeleteObject(bitmap);
-    }
-    DeleteDC(dc);ReleaseDC(nullptr,screen);return result;
+    const auto bounds=native_->bounds.translated(origin.x,origin.y);
+    // The worker owns its GDI resources and never accesses Qt items or WebView2.
+    return [bounds]() -> QImage {
+        const auto size=bounds.size().scaled(ResizePreviewExtent,ResizePreviewExtent,Qt::KeepAspectRatio).expandedTo({1,1});
+        const auto screen=GetDC(nullptr);if(!screen)return {};
+        const auto dc=CreateCompatibleDC(screen);if(!dc){ReleaseDC(nullptr,screen);return {};}
+        BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=size.width();info.bmiHeader.biHeight=-size.height();
+        info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+        void* pixels=nullptr;
+        const auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+        QImage result;
+        if(bitmap){
+            if(const auto previous=SelectObject(dc,bitmap);previous&&previous!=HGDI_ERROR){
+                SetStretchBltMode(dc,COLORONCOLOR);
+                if(StretchBlt(dc,0,0,size.width(),size.height(),screen,bounds.x(),bounds.y(),bounds.width(),bounds.height(),SRCCOPY|CAPTUREBLT)){
+                    GdiFlush();
+                    result=QImage(static_cast<const uchar*>(pixels),size.width(),size.height(),size.width()*4,QImage::Format_RGB32).copy();
+                }
+                SelectObject(dc,previous);
+            }
+            DeleteObject(bitmap);
+        }
+        DeleteDC(dc);ReleaseDC(nullptr,screen);
+        return result;
+    };
 #else
     return {};
 #endif

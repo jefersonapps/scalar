@@ -2,6 +2,7 @@ import QtQuick
 import "../theme"
 Rectangle {
     id: root
+    property bool shadowEnabled: true
     color: Theme.surface
     radius: Theme.radiusFloating
     border.color: Theme.border
@@ -14,12 +15,12 @@ Rectangle {
         readonly property color shadowColor: Theme.shadow
         x: -margin; y: -margin
         width: root.width+2*margin; height: root.height+2*margin
-        visible: !App.reducedEffects
+        visible: root.shadowEnabled && !App.reducedEffects
         z: -1
         contextType: "2d"
         smooth: true
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
+        onWidthChanged: if(visible)requestPaint()
+        onHeightChanged: if(visible)requestPaint()
         onPanelRadiusChanged: requestPaint()
         onShadowColorChanged: requestPaint()
         onVisibleChanged: if(visible)requestPaint()

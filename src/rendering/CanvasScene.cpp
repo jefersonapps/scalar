@@ -238,7 +238,10 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
 
     // Pointer updates only change live ink. Do not traverse/sort the whole page
     // or refine cached objects on every sample of an otherwise unchanged scene.
-    const bool resizeReuse=viewportResizing_&&root->wasViewportResizing&&state_==State::Idle
+    // Keep the prepared scene through release so the native browser can
+    // resume before the canvas refines its settled viewport.
+    const bool retainResizeScene=viewportResizing_||(root->wasViewportResizing&&viewRefinementTimer_.isActive());
+    const bool resizeReuse=retainResizeScene&&root->wasViewportResizing&&state_==State::Idle
         &&root->documentScale==scale&&root->documentViewport.adjusted(-1e-6,-1e-6,1e-6,1e-6).contains(coverage);
     const bool reuseDocument=controller_
         &&root->documentRevision==controller_->documentRevision()
@@ -383,7 +386,7 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
     root->documentScale=scale;
     }
     root->wasDrawing=drawing();
-    root->wasViewportResizing=viewportResizing_;
+    root->wasViewportResizing=retainResizeScene;
     const bool liveMarker=drawing()&&!previewShape_&&current_.marker&&window();
     const bool livePen=drawing()&&!previewShape_&&!current_.marker
         &&(current_.style.rgba&255)==255;

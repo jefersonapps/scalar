@@ -147,7 +147,7 @@ Item {
     BoardCanvas {
         id: board
         objectName: "boardCanvas"
-        viewportResizing: dividerDrag.pressed
+        viewportResizing: dividerDrag.dragging
         anchors.fill: parent
         anchors.topMargin: root.headerHeight
         anchors.rightMargin: root.rightDockWidth>0 ? root.rightDockWidth+6 : 0
@@ -159,7 +159,7 @@ Item {
         toolbarExclusion: Qt.rect(toolbar.x, toolbar.y-y, toolbar.width, toolbar.height)
         optionsExclusion: Qt.rect(0,0,0,0)
         tabletInputExclusions: [topbar, toolbar, navigator, constructionTimeline, detailsDock, dividerDrag, compassGuide.lockButton]
-        wheelInputExclusions: [pagesPanel.background]
+        wheelInputExclusions: toolbar.overflowing ? [pagesPanel.background,toolbar] : [pagesPanel.background]
         textSelectionTarget: !root.popupBlocksBoard && !root.overlaysOpen && !selectionExport.visible
                              && !pagesPanel.visible && !App.loading ? inlineText.selectionTarget : null
         onPenTextSelection: (start, end) => inlineText.selectWithPen(start, end)
@@ -198,7 +198,6 @@ Item {
         }
         C.SegmentAngleGuide { canvas: board; anchors.fill: parent }
         Repeater {
-            id: sectorLabels
             model: board.sectorAngles
             C.AngleLabel {
                 required property var modelData
@@ -207,7 +206,6 @@ Item {
                 x: modelData.x - width / 2; y: modelData.y - height / 2
             }
         }
-        Connections { target: board; function onViewChanged() { sectorLabels.model = Qt.binding(() => board.sectorAngles) } }
         C.SelectionOutline {
             objectName: "selectionFrame"
             x: board.selectionFrame.x; y: board.selectionFrame.y
@@ -269,7 +267,7 @@ Item {
         anchors.right: parent.right; anchors.bottom: parent.bottom
         width: root.browserWidth; visible: root.browserOpen; active: root.browserCreated
         sourceComponent: BrowserPanel {
-            resizing: dividerDrag.pressed
+            resizing: root.browserOpen && dividerDrag.dragging
             suspended: root.overlaysOpen || selectionExport.visible || penOptions.colorDialogOpen || properties.colorDialogOpen || backgroundOptions.colorDialogOpen
                 || root.popupOverlapsBrowser(selectionMenu) || root.popupOverlapsBrowser(pagesPanel)
                 || root.popupOverlapsBrowser(shapePicker) || root.popupOverlapsBrowser(fileOptions) || root.popupOverlapsBrowser(importMenu)
@@ -294,21 +292,27 @@ Item {
             hoverEnabled: true; cursorShape: Qt.SplitHCursor
             property real startX: 0
             property real startWidth: 0
-            property real pendingWidth: 0
-            property bool pendingResize: false
-            function applyResize() {
-                if(!pendingResize)return
-                pendingResize=false
-                if(root.browserOpen)root.browserPreferredWidth=pendingWidth
-                else root.detailsPreferredWidth=pendingWidth
+            property bool dragging: false
+            function resizeAt(mouse) {
+                const pointerX=mapToItem(root,mouse.x,mouse.y).x
+                const width=Math.max(300,Math.min(root.width-320,startWidth+startX-pointerX))
+                if(width===root.rightDockWidth)return
+                if(root.browserOpen)root.browserPreferredWidth=width
+                else root.detailsPreferredWidth=width
             }
-            FrameAnimation { running: dividerDrag.pressed; onTriggered: dividerDrag.applyResize() }
-            onPressed: mouse => { pendingResize=false;startX=mapToItem(root,mouse.x,mouse.y).x;startWidth=root.rightDockWidth;board.cancelStroke();board.forceActiveFocus() }
-            onPositionChanged: mouse => {
-                if(pressed){pendingWidth=Math.round(Math.max(300,Math.min(root.width-320,startWidth+startX-mapToItem(root,mouse.x,mouse.y).x)));pendingResize=true}
+            onPressed: mouse => {
+                startX=mapToItem(root,mouse.x,mouse.y).x
+                startWidth=root.rightDockWidth
+                board.cancelStroke()
+                board.forceActiveFocus()
+                dragging=true
             }
-            onReleased: applyResize()
-            onCanceled: applyResize()
+            onPositionChanged: mouse => { if(dragging && pressed)resizeAt(mouse) }
+            onReleased: mouse => {
+                if(dragging)resizeAt(mouse)
+                dragging=false
+            }
+            onCanceled: dragging=false
         }
     }
     Rectangle {
@@ -526,6 +530,7 @@ Item {
     }
     FloatingToolbar {
         id: toolbar
+        resizing: dividerDrag.dragging
         z: 1
         width: Math.min(implicitWidth,Math.max(0,board.width-Theme.xxl))
         backdropSource: board

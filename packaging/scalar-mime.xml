@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-scalar">
+    <comment>Scalar board</comment>
+    <comment xml:lang="pt">Quadro do Scalar</comment>
+    <sub-class-of type="application/zip"/>
+    <!-- Keep GTK themes from choosing a generic document before the Scalar icon in hicolor. -->
+    <generic-icon name="application-x-scalar"/>
+    <glob pattern="*.scalar"/>
+  </mime-type>
+</mime-info>

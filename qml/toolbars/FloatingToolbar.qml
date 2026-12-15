@@ -8,7 +8,10 @@ C.GlassPanel {
     // Concentric corners: inner button radius plus the inset (6 px).
     radius: Theme.radiusMedium + (Theme.toolbarHeight - Theme.touch) / 2
     property Item backdropSource: null
-    readonly property bool plainAppearance: !App.toolbarBlurSupported || App.reducedEffects || App.disableToolbarBlur
+    property bool resizing: false
+    readonly property bool overflowing: scroll.contentWidth > scroll.width
+    shadowEnabled: !resizing
+    readonly property bool plainAppearance: resizing || !App.toolbarBlurSupported || App.reducedEffects || App.disableToolbarBlur
     color: plainAppearance ? Theme.surface : "transparent"
     border.width: plainAppearance ? 1 : 0
     Loader {
@@ -55,14 +58,59 @@ C.GlassPanel {
     implicitWidth: row.implicitWidth+Theme.xl
     width: Math.min(implicitWidth,parent.width-Theme.xxl)
     implicitHeight: Theme.toolbarHeight
+    WheelHandler {
+        target: null
+        enabled: scroll.interactive
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: wheel => {
+            const pixels=wheel.pixelDelta.x || wheel.pixelDelta.y
+            const steps=(wheel.angleDelta.x || wheel.angleDelta.y)/120
+            scroll.cancelFlick()
+            scroll.scrollTo(scroll.contentX-(pixels || steps*(Theme.touch+row.spacing)))
+            wheel.accepted=true
+        }
+    }
+    PointHandler {
+        id: penDrag
+        target: null
+        enabled: root.overflowing
+        acceptedDevices: PointerDevice.Stylus
+        property bool dragging: false
+        property real startX: 0
+        property real initialOffset: 0
+        onActiveChanged: {
+            dragging=false
+            if(active){
+                scroll.cancelFlick()
+                startX=point.position.x
+                initialOffset=scroll.contentX
+            }
+        }
+        onPointChanged: {
+            if(!active || !point.pressedButtons)return
+            const distance=startX-point.position.x
+            if(!dragging && Math.abs(distance)<Qt.styleHints.startDragDistance)return
+            dragging=true
+            scroll.scrollTo(initialOffset+distance)
+        }
+    }
     Flickable {
         id: scroll
+        objectName: "floatingToolbarScroll"
         anchors.fill: parent; anchors.leftMargin: Theme.sm; anchors.rightMargin: Theme.sm; anchors.topMargin: Theme.xs; anchors.bottomMargin: Theme.xs
         contentWidth: row.implicitWidth; contentHeight: height
-        interactive: contentWidth > width; clip: true
+        interactive: contentWidth > width && !penDrag.dragging
+        flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        function scrollTo(offset) {
+            contentX=Math.max(0,Math.min(contentWidth-width,offset))
+        }
+        onWidthChanged: scrollTo(contentX)
+        onContentWidthChanged: scrollTo(contentX)
     RowLayout {
         id: row
+        enabled: !penDrag.dragging
         y: (scroll.height-height)/2
         spacing: Theme.xs
         C.ToolButton { iconName: "select"; label: "Selecionar ("+App.commands.labels.select+") · Shift para seleção múltipla"; selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }

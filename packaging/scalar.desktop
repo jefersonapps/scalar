@@ -2,8 +2,9 @@
 Type=Application
 Name=Scalar
 Comment=Offline whiteboard for notes, geometry, PDFs and LaTeX
-Exec=scalar-whiteboard
+Exec=scalar-whiteboard %f
 Icon=scalar
+MimeType=application/x-scalar;
 Terminal=false
 StartupWMClass=Scalar
 Categories=Office;Education;Graphics;

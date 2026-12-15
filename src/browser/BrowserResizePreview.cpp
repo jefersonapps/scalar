@@ -6,6 +6,7 @@
 #include <QQuickWindow>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
+#include <utility>
 
 namespace scalar {
 namespace {
@@ -32,48 +33,56 @@ QUrl encodePreview(const QImage& image){
     if(!writer.write(image))return {};
     return QUrl(QStringLiteral("data:image/png;base64,")+QString::fromLatin1(bytes.toBase64()));
 }
-using Preview=std::pair<QUrl,QUrl>;
-Preview blurredPreview(QImage image){
+QUrl blurredPreview(QImage image){
     if(image.isNull())return {};
-    image=image.scaled(SystemBrowser::ResizePreviewExtent,SystemBrowser::ResizePreviewExtent,Qt::KeepAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
-    const auto original=encodePreview(image);
-    // A tiny, preblurred texture is stretched during the gesture. No blur
-    // shader, image encoding or further captures run on resize frames.
+    if(std::max(image.width(),image.height())>SystemBrowser::ResizePreviewExtent)
+        image=image.scaled(SystemBrowser::ResizePreviewExtent,SystemBrowser::ResizePreviewExtent,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+    image=image.convertToFormat(QImage::Format_RGB32);
     for(int pass=0;pass<2;++pass)image=blurPass(blurPass(image,true),false);
-    return {original,encodePreview(image)};
+    return encodePreview(image);
 }
 }
 void SystemBrowser::setResizing(bool value){
     if(resizing_==value)return;
-    resizing_=value;const auto generation=++previewGeneration_;
+    resizing_=value;++previewGeneration_;
+    pendingResizeCapture_={};
     disconnect(previewFrameConnection_);previewFrameConnection_={};previewFramesLeft_=0;
     if(previewPresented_){previewPresented_=false;emit resizePreviewPresentedChanged();}
-    if(!resizePreview_.isEmpty()||!resizeSource_.isEmpty()){resizePreview_={};resizeSource_={};emit resizePreviewChanged();}
+    if(!resizePreview_.isEmpty()){
+        resizePreview_=QUrl{};
+        emit resizePreviewChanged();
+    }
     if(value&&window()){
         const auto platform=QGuiApplication::platformName();
         if(platform=="windows"||platform=="xcb")previewMouseGrabbed_=window()->setMouseGrabEnabled(true);
     }else if(previewMouseGrabbed_){if(window())window()->setMouseGrabEnabled(false);previewMouseGrabbed_=false;}
     if(value){
-        // Capture the native pixels before hiding the web view. The platform
-        // capture is already small; blur and PNG encoding run off the UI thread.
-        auto image=captureResizeImage();
-        if(!image.isNull()){
-            auto* watcher=new QFutureWatcher<Preview>(this);
-            connect(watcher,&QFutureWatcher<Preview>::finished,this,[this,watcher,generation]{
-                const auto preview=watcher->result();watcher->deleteLater();
-                if(!resizing_||previewGeneration_!=generation)return;
-                if(preview.first.isEmpty()||preview.second.isEmpty()){
-                    previewPresented_=true;syncGeometry();emit resizePreviewPresentedChanged();return;
-                }
-                resizeSource_=preview.first;resizePreview_=preview.second;emit resizePreviewChanged();
-            });
-            watcher->setFuture(QtConcurrent::run([image=std::move(image)]()mutable{return blurredPreview(std::move(image));}));
-        }else{previewPresented_=true;emit resizePreviewPresentedChanged();}
+        pendingResizeCapture_=prepareResizeCapture();
+        if(pendingResizeCapture_)startResizeCapture();
+        else{previewPresented_=true;emit resizePreviewPresentedChanged();}
     }
     syncGeometry();emit resizingChanged();
 }
+void SystemBrowser::startResizeCapture(){
+    if(previewCaptureRunning_||!pendingResizeCapture_)return;
+    auto capture=std::exchange(pendingResizeCapture_,{});
+    previewCaptureRunning_=true;
+    const auto generation=previewGeneration_;
+    auto* watcher=new QFutureWatcher<QUrl>(this);
+    connect(watcher,&QFutureWatcher<QUrl>::finished,this,[this,watcher,generation]{
+        watcher->deleteLater();
+        previewCaptureRunning_=false;
+        // Fast successive gestures keep only the current request.
+        if(!resizing_||generation!=previewGeneration_){startResizeCapture();return;}
+        resizePreview_=watcher->result();
+        if(resizePreview_.isEmpty()){
+            previewPresented_=true;syncGeometry();emit resizePreviewPresentedChanged();
+        }else emit resizePreviewChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([capture=std::move(capture)]{return blurredPreview(capture());}));
+}
 void SystemBrowser::presentResizePreview(){
-    if(!resizing_||resizePreview_.isEmpty()||resizeSource_.isEmpty()||previewPresented_||previewFramesLeft_)return;
+    if(!resizing_||resizePreview_.isEmpty()||previewPresented_||previewFramesLeft_)return;
     if(!window()){previewPresented_=true;syncGeometry();emit resizePreviewPresentedChanged();return;}
     const auto generation=previewGeneration_;
     // The first swap can belong to a frame already in flight. Waiting for a

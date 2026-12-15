@@ -179,8 +179,17 @@ private slots:
             using SystemBrowser::SystemBrowser;
             QImage sample;
             mutable int captures=0;
+            std::shared_ptr<QSemaphore> captureGate;
+            std::shared_ptr<std::atomic<int>> started=std::make_shared<std::atomic<int>>(0);
         protected:
-            QImage captureResizeImage() const override {++captures;return sample;}
+            ResizeCapture prepareResizeCapture() const override {
+                ++captures;
+                return [image=sample,gate=captureGate,count=started]{
+                    ++*count;
+                    if(gate)gate->tryAcquire(1,5000);
+                    return image;
+                };
+            }
         };
         PreviewBrowser browser;
         browser.sample=QImage(1280,640,QImage::Format_RGB32);browser.sample.fill(Qt::black);
@@ -189,28 +198,46 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!browser.resizePreview().isEmpty(),5000);
         const auto decode=[](const QUrl& url){const auto encoded=url.toEncoded();return QImage::fromData(QByteArray::fromBase64(QByteArray::fromPercentEncoding(encoded.mid(encoded.indexOf(',')+1))));};
         QCOMPARE(browser.resizePreview().scheme(),QString("data"));
-        QVERIFY(!browser.resizeSource().isEmpty());browser.presentResizePreview();QVERIFY(browser.resizePreviewPresented());
+        browser.presentResizePreview();QVERIFY(browser.resizePreviewPresented());
         const auto image=decode(browser.resizePreview());QVERIFY(!image.isNull());QCOMPARE(image.size(),QSize(160,80));
         const auto edge=image.pixelColor(80,40);QVERIFY(edge.red()>0 && edge.red()<255);QCOMPARE(edge.red(),edge.green());QCOMPARE(edge.green(),edge.blue());
         QCOMPARE(image.pixelColor(0,40),QColor(Qt::black));QCOMPARE(image.pixelColor(159,40),QColor(Qt::white));
         const auto cached=browser.resizePreview();
         for(int i=0;i<40;++i){browser.setWidth(320+i*12);browser.setHeight(500+i);browser.setResizing(true);}
         QCOMPARE(browser.captures,1);QCOMPARE(browser.resizePreview(),cached);
-        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
-        browser.setResizing(true);browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        browser.setResizing(true);browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(!browser.resizePreviewPresented());
         QTRY_VERIFY(browser.findChildren<QFutureWatcherBase*>().isEmpty());QVERIFY(browser.resizePreview().isEmpty());
         browser.sample.fill(Qt::red);browser.setResizing(true);QCOMPARE(browser.captures,3);
         QTRY_VERIFY_WITH_TIMEOUT(!browser.resizePreview().isEmpty(),5000);QCOMPARE(decode(browser.resizePreview()).pixelColor(80,40),QColor(Qt::red));
-        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(browser.resizeSource().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+        browser.setResizing(false);QVERIFY(browser.resizePreview().isEmpty());QVERIFY(!browser.resizePreviewPresented());
+
+        const int alreadyStarted=browser.started->load();
+        const auto gate=std::make_shared<QSemaphore>();
+        browser.captureGate=gate;
+        browser.setResizing(true);
+        QTRY_COMPARE(browser.started->load(),alreadyStarted+1);
+        browser.captureGate.reset();
+        for(int i=0;i<8;++i){browser.setResizing(false);browser.setResizing(true);}
+        browser.setResizing(false);
+        browser.sample.fill(Qt::blue);
+        browser.setResizing(true);
+        QCOMPARE(browser.started->load(),alreadyStarted+1);
+        QVERIFY(browser.resizePreview().isEmpty());
+        gate->release();
+        QTRY_VERIFY(!browser.resizePreview().isEmpty());
+        QCOMPARE(browser.started->load(),alreadyStarted+2);
+        QCOMPARE(decode(browser.resizePreview()).pixelColor(80,40),QColor(Qt::blue));
+        browser.setResizing(false);
         QQuickWindow surface;surface.resize(320,240);surface.show();QVERIFY(QTest::qWaitForWindowExposed(&surface));
         PreviewBrowser attached(surface.contentItem());attached.sample=browser.sample;attached.setResizing(true);
         QTRY_VERIFY_WITH_TIMEOUT(!attached.resizePreview().isEmpty(),5000);QVERIFY(!attached.resizePreviewPresented());
         QSignalSpy frames(&surface,&QQuickWindow::frameSwapped);attached.presentResizePreview();
         QTRY_VERIFY_WITH_TIMEOUT(attached.resizePreviewPresented(),5000);QVERIFY(frames.count()>=2);
-        attached.setResizing(false);QVERIFY(attached.resizePreview().isEmpty());QVERIFY(attached.resizeSource().isEmpty());
+        attached.setResizing(false);QVERIFY(attached.resizePreview().isEmpty());
         attached.setResizing(true);QTRY_VERIFY_WITH_TIMEOUT(!attached.resizePreview().isEmpty(),5000);
         attached.presentResizePreview();attached.setResizing(false);QTest::qWait(60);
-        QVERIFY(!attached.resizePreviewPresented());QVERIFY(attached.resizePreview().isEmpty());QVERIFY(attached.resizeSource().isEmpty());
+        QVERIFY(!attached.resizePreviewPresented());QVERIFY(attached.resizePreview().isEmpty());
         auto closing=std::make_unique<PreviewBrowser>();closing->sample=browser.sample;closing->setResizing(true);closing.reset();QCoreApplication::processEvents();
     }
     void browserPanelResizesAndDoesNotStealBoardShortcuts(){
@@ -232,7 +259,20 @@ private slots:
         QTRY_COMPARE(qRound(loader->width()),qRound(std::clamp(initialWidth/3.,300.,std::max(300.,initialWidth-320.))));
         auto* divider=findVisualItem(window->contentItem(),"browserDivider");QVERIFY(divider);const auto previous=loader->width();
         const auto start=divider->mapToScene({3,divider->height()/2}).toPoint();
-        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());QTest::mouseMove(window,start-QPoint(70,0));QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start-QPoint(70,0));QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+        QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());
+        // A burst of moves must track the pointer before the next animation tick.
+        const auto initialX=divider->x();
+        for(int delta:{-150,80,-210,90,-35}){
+            const auto point=start+QPoint(delta,0);
+            QMouseEvent move(QEvent::MouseMove,point,point,window->mapToGlobal(point),
+                             Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&move);
+            QCOMPARE(divider->x(),initialX+delta);
+        }
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,start-QPoint(70,0));
+        QCOMPARE(divider->x(),initialX-70);
+        QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());
         QTRY_VERIFY(loader->width()>previous+40);QCOMPARE(qRound(canvas->width()+loader->width()+6),qRound(initialWidth));
         auto* handle=findVisualItem(window->contentItem(),"sidePanelResizeHandle");QVERIFY(handle);QVERIFY(handle->property("preventStealing").toBool());
         QPointingDevice pen("Browser resize stylus",983,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
@@ -255,12 +295,39 @@ private slots:
             }
             send(QEvent::TabletRelease,position,0);QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());QCOMPARE(browser->url(),pageUrl);QCOMPARE(controller.page()->strokes.size(),inkCount);QVERIFY(!canvas->drawing());
         }
+        const auto narrowStart=handle->mapToScene({2,handle->height()/2}).toPoint();
+        const auto narrowEnd=narrowStart+QPoint(480-qRound(canvas->width()),0);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,narrowStart);
+        QTest::mouseMove(window,narrowEnd);
+        auto* toolbar=findVisualItem(window->contentItem(),"floatingToolbar");
+        auto* scroll=findVisualItem(toolbar,"floatingToolbarScroll");
+        QVERIFY(scroll);QVERIFY(scroll->property("interactive").toBool());
+        QVERIFY(!toolbar->property("shadowEnabled").toBool());
+        QVERIFY(toolbar->property("plainAppearance").toBool());
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,narrowEnd);
+        QVERIFY(toolbar->property("shadowEnabled").toBool());
+        const auto offset=[&]{return scroll->property("contentX").toDouble();};
+        const auto tool=canvas->tool();
+        const auto point=scroll->mapToScene({scroll->width()/2,scroll->height()/2}).toPoint();
+        const auto wheel=[&](int angle){
+            QWheelEvent event(point,window->mapToGlobal(point),{},QPoint(0,angle),
+                              Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            QCoreApplication::sendEvent(window,&event);
+        };
+        wheel(-120);QVERIFY(offset()>0);
+        wheel(120);QCOMPARE(offset(),0.);
+        send(QEvent::TabletPress,point,.5);
+        for(int distance:{16,40,80,120})send(QEvent::TabletMove,point-QPoint(distance,0),.5);
+        send(QEvent::TabletRelease,point-QPoint(120,0),0);
+        QVERIFY(offset()>60);
+        QCOMPARE(canvas->tool(),tool);QCOMPARE(controller.page()->strokes.size(),inkCount);
         const auto cancelPoint=handle->mapToScene({2,handle->height()/2}).toPoint();
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,cancelPoint);QTRY_VERIFY(resizeSuspended());QVERIFY(browser->resizing());handle->ungrabMouse();QTRY_VERIFY(!resizeSuspended());if(browser->error().isEmpty())QTRY_VERIFY(!browser->suspended());
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,cancelPoint);
         auto* address=findVisualItem(window->contentItem(),"browserAddressField");QVERIFY(address);address->forceActiveFocus();canvas->setTool("select");
         QTest::keyClick(window,Qt::Key_P);QTest::keyClick(window,Qt::Key_E);QCOMPARE(canvas->tool(),QString("select"));
         auto* close=findVisualItem(window->contentItem(),"closeBrowserButton");QVERIFY(close);QVERIFY(QMetaObject::invokeMethod(close,"clicked"));QTRY_COMPARE(canvas->width(),initialWidth);
+        QCOMPARE(offset(),0.);
         canvas->forceActiveFocus();window->requestActivate();QTRY_VERIFY(window->isActive());QTest::keyClick(window,Qt::Key_P);QTRY_COMPARE(canvas->tool(),QString("pen"));
         QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));QTRY_VERIFY(loader->isVisible());QCOMPARE(window->findChild<SystemBrowser*>("systemBrowser"),browser);
         QTest::qWait(50);QCOMPARE(warnings.size(),0);QVERIFY(controller.shutdown());

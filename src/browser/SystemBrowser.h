@@ -2,6 +2,7 @@
 #include <QQuickItem>
 #include <QImage>
 #include <QUrl>
+#include <functional>
 #include <memory>
 
 namespace scalar {
@@ -20,7 +21,6 @@ class SystemBrowser : public QQuickItem {
     Q_PROPERTY(bool suspended READ suspended WRITE setSuspended NOTIFY suspendedChanged)
     Q_PROPERTY(bool resizing READ resizing WRITE setResizing NOTIFY resizingChanged)
     Q_PROPERTY(QUrl resizePreview READ resizePreview NOTIFY resizePreviewChanged)
-    Q_PROPERTY(QUrl resizeSource READ resizeSource NOTIFY resizePreviewChanged)
     Q_PROPERTY(bool resizePreviewPresented READ resizePreviewPresented NOTIFY resizePreviewPresentedChanged)
 public:
     explicit SystemBrowser(QQuickItem* parent=nullptr);
@@ -38,7 +38,6 @@ public:
     bool resizing() const {return resizing_;}
     void setResizing(bool value);
     QUrl resizePreview() const {return resizePreview_;}
-    QUrl resizeSource() const {return resizeSource_;}
     bool resizePreviewPresented() const {return previewPresented_;}
     Q_INVOKABLE void presentResizePreview();
     static constexpr int ResizePreviewExtent=160;
@@ -57,12 +56,14 @@ signals:
     void resizePreviewPresentedChanged();
     void focusAddressRequested();
 protected:
-    virtual QImage captureResizeImage() const;
+    using ResizeCapture = std::function<QImage()>;
+    virtual ResizeCapture prepareResizeCapture() const;
     void geometryChange(const QRectF& next,const QRectF& previous) override;
     void itemChange(ItemChange change,const ItemChangeData& data) override;
     bool eventFilter(QObject* object,QEvent* event) override;
 private:
     void initialize();
+    void startResizeCapture();
     void syncGeometry();
     void updateState();
     void fail(const QString& message);
@@ -72,10 +73,11 @@ private:
     QString title_,error_;
     bool loading_=false,ready_=false,back_=false,forward_=false,focused_=false,suspended_=false;
     bool resizing_=false;
-    bool previewPresented_=false,previewMouseGrabbed_=false;
+    bool previewPresented_=false,previewMouseGrabbed_=false,previewCaptureRunning_=false;
     int previewFramesLeft_=0;
     QMetaObject::Connection previewFrameConnection_;
     quint64 previewGeneration_=0;
-    QUrl resizePreview_,resizeSource_;
+    ResizeCapture pendingResizeCapture_;
+    QUrl resizePreview_;
 };
 }

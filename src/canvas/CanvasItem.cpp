@@ -211,14 +211,16 @@ void CanvasItem::setPenLineStyle(const QString& value){
 }
 void CanvasItem::viewUpdated(bool interactive){
     if(controller_&&!viewPageId_.isEmpty())controller_->rememberPageView(viewPageId_,{view_.zoom,view_.screenToWorld({width()/2,height()/2})});
-    if(interactive)viewRefinementTimer_.start();
+    if(viewportResizing_)viewRefinementTimer_.stop();
+    else if(interactive)viewRefinementTimer_.start();
     else {viewRefinementTimer_.stop();if(controller_){const auto scale=view_.pixelsPerMm*view_.zoom*(window()?window()->devicePixelRatio():1);controller_->refreshTextTextures(scale);controller_->refreshPdf(scale);}}
     update();emit viewChanged();emit selectionChanged();emit geometryToolsChanged();
 }
 void CanvasItem::setViewportResizing(bool value){
     if(viewportResizing_==value)return;
     viewportResizing_=value;
-    if(value)update();else viewUpdated(false);
+    if(value){viewRefinementTimer_.stop();update();}
+    else viewUpdated();
     emit viewportResizingChanged();
 }
 void CanvasItem::restorePageView(){
