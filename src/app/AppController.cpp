@@ -233,7 +233,12 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
             if(imported&&!pendingImportFolder_.isEmpty())library_->moveToFolder(QString::fromStdString(result.project.id),pendingImportFolder_);
             emit recentChanged();status_=recovered?"Quadro recuperado":"Projeto aberto";
             if(imported)status_="Projeto importado e salvo neste dispositivo";
-            if(recovered||(!imported&&(result.compacted||result.legacyStorage))){mutate();beginSave();}
+            if(recovered||(!imported&&(result.compacted||result.legacyStorage))){
+                // Rewriting storage must preserve the board's last edit time.
+                dirty_=true;
+                coverDirty_|=result.compacted;
+                beginSave();
+            }
         } else {status_=result.error;qCWarning(appLog)<<status_;}
         pendingImportFolder_.clear();emit changed();
     });
@@ -364,6 +369,7 @@ bool AppController::renameProject(const QString& id,const QString& name){
     }
     if(busy())return false;
     const auto entry=library_->project(id);if(entry.isEmpty())return false;
+    if(entry.value("name").toString()==label)return true;
     const auto path=entry.value("originalPath").toString(),updated=now();
     renamePending_=true;status_="Salvando nome do quadro";emit changed();
     renameWatcher_.setFuture(QtConcurrent::run([id,label,path,updated]{

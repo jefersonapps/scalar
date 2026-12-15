@@ -2,6 +2,7 @@
 #include "app/Branding.h"
 #include "app/NativeWindowFrame.h"
 #include "persistence/Thumbnail.h"
+#include "persistence/ZipArchive.h"
 #include "rendering/EraseMask.h"
 #include <QQuickImageProvider>
 #include "browser/SystemBrowser.h"
@@ -2504,15 +2505,95 @@ private slots:
         search->setProperty("text","inexistente");QTRY_VERIFY(!findVisualItem(window->contentItem(),"projectCard_"+id));search->setProperty("text","area");
         QTRY_VERIFY(findVisualItem(window->contentItem(),"editProjectButton_"+id));click(findVisualItem(window->contentItem(),"editProjectButton_"+id));
         auto* dialog=window->findChild<QObject*>("editProjectDialog");QVERIFY(dialog);QTRY_VERIFY(dialog->property("opened").toBool());
-        auto* field=findVisualItem(window->contentItem(),"editProjectNameField");QVERIFY(field);field->setProperty("text","Geometria avançada");click(findVisualItem(window->contentItem(),"saveProjectNameButton"));QTRY_VERIFY(!controller.busy());
-        QCOMPARE(controller.recentProjects().first().toMap()["name"].toString(),QString("Geometria avançada"));QCOMPARE(controller.recentProjects().first().toMap()["folderId"].toString(),folder);
-        QCOMPARE(QString::fromStdString(ProjectStore::load(path).project.name),QString("Geometria avançada"));
-        QTRY_VERIFY(!dialog->property("visible").toBool());search->setProperty("text","geometria");QTRY_VERIFY(findVisualItem(window->contentItem(),"projectCard_"+id));QTest::qWait(100);click(findVisualItem(window->contentItem(),"projectCard_"+id));QTRY_VERIFY(controller.active());
+        const QString longName="Geometria avançada e construções para todas as turmas do segundo semestre";
+        auto* field=findVisualItem(window->contentItem(),"editProjectNameField");QVERIFY(field);field->setProperty("text",longName);click(findVisualItem(window->contentItem(),"saveProjectNameButton"));QTRY_VERIFY(!controller.busy());
+        QCOMPARE(controller.recentProjects().first().toMap()["name"].toString(),longName);QCOMPARE(controller.recentProjects().first().toMap()["folderId"].toString(),folder);
+        QCOMPARE(QString::fromStdString(ProjectStore::load(path).project.name),longName);
+        QPointingDevice pen("Title hover pen",983,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
+                           QInputDevice::Capability::Position|QInputDevice::Capability::Hover,1,1);
+        const auto verifyTitle=[&](QQuickItem* titleLabel){
+            QVERIFY(titleLabel);
+            QCOMPARE(titleLabel->property("text").toString(),longName);
+            QTRY_VERIFY(titleLabel->property("truncated").toBool());
+            auto* hover=titleLabel->findChild<QObject*>("projectTitleHover");
+            QVERIFY(hover);
+            const auto center=titleLabel->mapToScene({titleLabel->width()/2,titleLabel->height()/2}).toPoint();
+            QTest::mouseMove(window,center);
+            QTRY_VERIFY(hover->property("hovered").toBool());
+            QTest::mouseMove(window,{1,1});
+            QTRY_VERIFY(!hover->property("hovered").toBool());
+            QTabletEvent event(QEvent::TabletMove,&pen,center,window->mapToGlobal(center),
+                               0,0,0,0,0,0,Qt::NoModifier,Qt::NoButton,Qt::NoButton);
+            QCoreApplication::sendEvent(window,&event);
+            QTRY_VERIFY(hover->property("hovered").toBool());
+        };
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        search->setProperty("text","geometria");
+        QTRY_VERIFY(findVisualItem(window->contentItem(),"projectCard_"+id));
+        verifyTitle(findVisualItem(findVisualItem(window->contentItem(),"projectCard_"+id),"projectCardTitle"));
+        click(findVisualItem(window->contentItem(),"projectCard_"+id));
+        QTRY_VERIFY(controller.active());
+        verifyTitle(findVisualItem(window->contentItem(),"editorProjectTitle"));
+        const auto priorUpdate=controller.recentProjects().first().toMap()["updated"];
+        auto* titleArea=findVisualItem(window->contentItem(),"projectTitleArea");QVERIFY(titleArea);
+        QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,titleArea->mapToScene({10,10}).toPoint());
+        QTest::keyClick(window,Qt::Key_Return);
+        QCOMPARE(controller.projectName(),longName);
+        QVERIFY(!controller.dirty());
+        QCOMPARE(controller.recentProjects().first().toMap()["updated"],priorUpdate);
         click(findVisualItem(window->contentItem(),"projectTitleArea"));auto* title=findVisualItem(window->contentItem(),"projectTitleInput");QVERIFY(title);QTRY_VERIFY(title->hasActiveFocus());title->setProperty("text","Geometria da turma");QTest::keyClick(window,Qt::Key_Return);QCOMPARE(controller.projectName(),QString("Geometria da turma"));
         click(findVisualItem(window->contentItem(),"projectTitleArea"));title->setProperty("text","Geometria final");
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);canvas->setTool("hand");click(canvas);QTRY_COMPARE(controller.projectName(),QString("Geometria final"));
         click(findVisualItem(window->contentItem(),"editorBackButton"));QTRY_VERIFY(!controller.active());QCOMPARE(QString::fromStdString(ProjectStore::load(path).project.name),QString("Geometria final"));
         QVERIFY(!controller.renameProject(id," "));QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
+    }
+    void openingLegacyBoardKeepsLibraryOrder(){
+        QTemporaryDir directory;
+        AppController controller(nullptr,directory.path());
+        const auto folder=controller.saveFolder({},"Projetos","#268fb5");
+        controller.newDefaultInFolder(folder);
+        QTRY_VERIFY(!controller.busy());
+        controller.home();
+        const auto original=controller.recentProjects().first().toMap();
+        const auto oldId=original["id"].toString();
+        const auto path=original["path"].toString();
+        const auto originalUpdate=original["updated"].toString();
+        const auto loaded=ProjectStore::load(path);
+        QVERIFY(loaded);
+        const auto json=ProjectStore::serialize(loaded.project);
+        const auto legacy=packBoard(std::span(reinterpret_cast<const std::uint8_t*>(json.constData()),std::size_t(json.size())));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly|QIODevice::Truncate));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(legacy.data()),legacy.size()),qint64(legacy.size()));
+        file.close();
+        QVERIFY(ProjectStore::load(path).legacyStorage);
+
+        controller.newDefaultInFolder(folder);
+        QTRY_VERIFY(!controller.busy());
+        controller.home();
+        const auto newest=controller.recentProjects().first().toMap()["id"].toString();
+        QVERIFY(newest!=oldId);
+
+        for(int attempt=0;attempt<2;++attempt){
+            controller.openPath(path);
+            QTRY_VERIFY(controller.active()&&!controller.busy());
+            QVERIFY(controller.renameCurrentProject(controller.projectName()));
+            controller.home();
+            const auto records=controller.searchProjects({},folder,"folder");
+            QCOMPARE(records.size(),2);
+            QCOMPARE(records.first().toMap()["id"].toString(),newest);
+            QCOMPARE(records.last().toMap()["updated"].toString(),originalUpdate);
+            const auto migrated=ProjectStore::load(path);
+            QVERIFY(migrated&&!migrated.legacyStorage);
+            QCOMPARE(QString::fromStdString(migrated.project.updatedAt),originalUpdate);
+        }
+
+        controller.openPath(path);
+        QTRY_VERIFY(controller.active()&&!controller.busy());
+        QVERIFY(controller.renameCurrentProject("Nome alterado"));
+        controller.home();
+        QCOMPARE(controller.recentProjects().first().toMap()["id"].toString(),oldId);
+        QVERIFY(controller.shutdown());
     }
     void libraryScrollKeepsCardsAlignedAndStopsAtBounds(){
         QTemporaryDir dir;

@@ -131,8 +131,9 @@ Item {
     readonly property bool fullScreen: root.Window.window && root.Window.window.visibility === Window.FullScreen
     function finishNameEdit() {
         if(!projectTitle.editing)return
-        App.renameCurrentProject(projectTitleInput.text)
+        const name=projectTitleInput.text
         projectTitle.editing=false
+        if(name!==projectTitle.initialInput)App.renameCurrentProject(name)
     }
     TapHandler {
         onTapped: eventPoint => {
@@ -363,8 +364,27 @@ Item {
                 id: projectTitle
                 Layout.fillWidth: true; implicitHeight: Theme.controlHeight-Theme.md
                 property bool editing: false
-                Text { clip: true; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !projectTitle.editing; text: App.projectName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
-                MouseArea { objectName: "projectTitleArea"; anchors.fill: parent; visible: !projectTitle.editing; cursorShape: Qt.IBeamCursor; onClicked: { projectTitleInput.text=App.projectName; projectTitle.editing=true; projectTitleInput.forceActiveFocus(); projectTitleInput.selectAll() } }
+                property string initialInput: ""
+                C.ProjectTitle {
+                    objectName: "editorProjectTitle"
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: !projectTitle.editing
+                    text: App.projectName
+                }
+                MouseArea {
+                    objectName: "projectTitleArea"
+                    anchors.fill: parent
+                    visible: !projectTitle.editing
+                    cursorShape: Qt.IBeamCursor
+                    onClicked: {
+                        projectTitleInput.text=App.projectName
+                        projectTitle.initialInput=projectTitleInput.text
+                        projectTitle.editing=true
+                        projectTitleInput.forceActiveFocus()
+                        projectTitleInput.selectAll()
+                    }
+                }
                 C.Field {
                     id: projectTitleInput; objectName: "projectTitleInput"
                     anchors.fill: parent; visible: projectTitle.editing; maximumLength: 120

@@ -36,7 +36,12 @@ AbstractButton {
             Layout.fillWidth: true
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.xs
-                Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.projectName; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+                ProjectTitle {
+                    objectName: "projectCardTitle"
+                    Layout.minimumWidth: 0
+                    Layout.fillWidth: true
+                    text: root.projectName
+                }
                 Text { text: Qt.formatDateTime(new Date(root.updated), "dd MMM · hh:mm"); color: Theme.secondary; font.pixelSize: Theme.caption }
             }
             IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "pen"; label: "Editar " + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
