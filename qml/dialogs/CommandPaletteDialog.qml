@@ -19,11 +19,11 @@ C.ModernDialog {
         spacing: Theme.groupGap
         RowLayout {
             Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: "Paleta de comandos"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
-            C.IconButton { iconName: "close"; label: "Fechar paleta de comandos"; onClicked: root.close() }
+            Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Paleta de comandos"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            C.IconButton { iconName: "close"; label: qsTranslate("Scalar", "Fechar paleta de comandos"); onClicked: root.close() }
         }
-        Text { Layout.fillWidth: true; text: "Clique em um atalho para substituí-lo. As alterações são salvas automaticamente."; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
-        C.Field { id: search; objectName: "commandSearchField"; Layout.fillWidth: true; placeholderText: "Buscar comando, categoria ou atalho" }
+        Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Clique em um atalho para substituí-lo. As alterações são salvas automaticamente."); wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
+        C.Field { id: search; objectName: "commandSearchField"; Layout.fillWidth: true; placeholderText: qsTranslate("Scalar", "Buscar comando, categoria ou atalho") }
         ListView {
             id: list
             objectName: "commandList"
@@ -62,7 +62,7 @@ C.ModernDialog {
                         objectName: "commandShortcut_"+modelData.id
                         Layout.preferredWidth: Math.min(240,root.width*.36)
                         text: modelData.shortcut
-                        tooltip: modelData.editable ? "Alterar atalho: "+modelData.label : "Gesto ou tecla de navegação fixa"
+                        tooltip: modelData.editable ? qsTranslate("Scalar", "Alterar atalho: ")+modelData.label : qsTranslate("Scalar", "Gesto ou tecla de navegação fixa")
                         enabled: modelData.editable
                         onClicked: capture.edit(modelData)
                     }
@@ -72,14 +72,14 @@ C.ModernDialog {
                 x: list.width-width; y: 0; height: list.height
                 active: list.movingVertically || listWheel.active || hovered || pressed
             }
-            Text { anchors.centerIn: parent; visible: list.count===0; text: "Nenhum comando encontrado."; color: Theme.secondary; font.pixelSize: Theme.body }
+            Text { anchors.centerIn: parent; visible: list.count===0; text: qsTranslate("Scalar", "Nenhum comando encontrado."); color: Theme.secondary; font.pixelSize: Theme.body }
         }
-        Text { Layout.fillWidth: true; text: "Gestos e teclas de navegação são fixos. Campos de texto mantêm os atalhos nativos de edição."; color: Theme.secondary; wrapMode: Text.WordWrap; font.pixelSize: Theme.caption }
+        Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Gestos e teclas de navegação são fixos. Campos de texto mantêm os atalhos nativos de edição."); color: Theme.secondary; wrapMode: Text.WordWrap; font.pixelSize: Theme.caption }
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.controlGap
-            C.ActionButton { objectName: "restoreCommandDefaultsButton"; text: "Restaurar padrões de fábrica"; onClicked: restore.open() }
+            C.ActionButton { objectName: "restoreCommandDefaultsButton"; text: qsTranslate("Scalar", "Restaurar padrões de fábrica"); onClicked: restore.open() }
             Item { Layout.fillWidth: true }
-            C.ActionButton { text: "Fechar"; onClicked: root.close() }
+            C.ActionButton { text: qsTranslate("Scalar", "Fechar"); onClicked: root.close() }
         }
     }
     C.ModernDialog {
@@ -115,21 +115,21 @@ C.ModernDialog {
                 id: captureColumn
                 anchors.left: parent.left; anchors.right: parent.right
                 spacing: Theme.groupGap
-                Text { Layout.fillWidth: true; text: "Alterar atalho"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Alterar atalho"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
                 Text { Layout.fillWidth: true; text: capture.commandLabel; color: Theme.text; wrapMode: Text.WordWrap; font.pixelSize: Theme.body }
-                Text { Layout.fillWidth: true; text: "Pressione a nova combinação de teclas. Esc cancela a alteração."; color: Theme.secondary; wrapMode: Text.WordWrap; font.pixelSize: Theme.caption }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Pressione a nova combinação de teclas. Esc cancela a alteração."); color: Theme.secondary; wrapMode: Text.WordWrap; font.pixelSize: Theme.caption }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: Theme.touch+Theme.lg
                     radius: Theme.radiusMedium; color: Theme.background; border.color: capture.error ? Theme.danger : Theme.accent
-                    Text { objectName: "proposedCommandShortcut"; anchors.centerIn: parent; text: capture.proposed || "Aguardando teclas"; color: Theme.text; font.pixelSize: Theme.heading }
+                    Text { objectName: "proposedCommandShortcut"; anchors.centerIn: parent; text: capture.proposed || qsTranslate("Scalar", "Aguardando teclas"); color: Theme.text; font.pixelSize: Theme.heading }
                 }
                 Text { objectName: "commandShortcutConflict"; Layout.fillWidth: true; visible: capture.error!==""; text: capture.error; color: Theme.danger; wrapMode: Text.WordWrap; font.pixelSize: Theme.body }
                 RowLayout {
                     Layout.fillWidth: true
-                    C.ActionButton { objectName: "clearCommandShortcutButton"; text: "Remover atalho"; onClicked: { const error=App.commands.setShortcut(capture.commandId,"");if(error)capture.error=error;else capture.close() } }
+                    C.ActionButton { objectName: "clearCommandShortcutButton"; text: qsTranslate("Scalar", "Remover atalho"); onClicked: { const error=App.commands.setShortcut(capture.commandId,"");if(error)capture.error=error;else capture.close() } }
                     Item { Layout.fillWidth: true }
-                    C.ActionButton { text: "Cancelar"; onClicked: capture.close() }
-                    C.ActionButton { objectName: "saveCommandShortcutButton"; text: "Salvar"; primary: true; enabled: capture.proposed!=="" && capture.error===""; onClicked: { const error=App.commands.setShortcut(capture.commandId,capture.proposed);if(error)capture.error=error;else capture.close() } }
+                    C.ActionButton { text: qsTranslate("Scalar", "Cancelar"); onClicked: capture.close() }
+                    C.ActionButton { objectName: "saveCommandShortcutButton"; text: qsTranslate("Scalar", "Salvar"); primary: true; enabled: capture.proposed!=="" && capture.error===""; onClicked: { const error=App.commands.setShortcut(capture.commandId,capture.proposed);if(error)capture.error=error;else capture.close() } }
                 }
             }
         }
@@ -139,11 +139,11 @@ C.ModernDialog {
         objectName: "restoreCommandDefaultsDialog"
         contentItem: ColumnLayout {
             spacing: Theme.groupGap
-            Text { Layout.fillWidth: true; text: "Restaurar atalhos de fábrica?"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
-            Text { Layout.fillWidth: true; text: "Todos os atalhos personalizados serão substituídos pelos padrões do aplicativo."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
+            Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Restaurar atalhos de fábrica?"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+            Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Todos os atalhos personalizados serão substituídos pelos padrões do aplicativo."); color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
             RowLayout {
-                C.ActionButton { Layout.fillWidth: true; text: "Cancelar"; onClicked: restore.close() }
-                C.ActionButton { objectName: "confirmRestoreCommandDefaultsButton"; Layout.fillWidth: true; text: "Restaurar padrões"; primary: true; onClicked: { App.commands.resetDefaults();restore.close() } }
+                C.ActionButton { Layout.fillWidth: true; text: qsTranslate("Scalar", "Cancelar"); onClicked: restore.close() }
+                C.ActionButton { objectName: "confirmRestoreCommandDefaultsButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Restaurar padrões"); primary: true; onClicked: { App.commands.resetDefaults();restore.close() } }
             }
         }
     }

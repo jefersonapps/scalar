@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "MathRenderer.h"
 #include "SvgValidation.h"
 #include <QCoreApplication>
@@ -32,28 +33,28 @@ public:
         if(!process_||process_->state()==QProcess::NotRunning){
             stop();process_=std::make_unique<QProcess>();process_->setWorkingDirectory(directory);
             process_->start(node,{directory+"/tex-svg.cjs","--worker"});
-            if(!process_->waitForStarted(3000)){stop();return "Não foi possível iniciar o runtime local de matemática.";}
+            if(!process_->waitForStarted(3000)){stop();return QCoreApplication::translate("Scalar", "Não foi possível iniciar o runtime local de matemática.");}
         }
         process_->write(input+'\n');
         QElapsedTimer timer;timer.start();
         while(!process_->canReadLine()){
             const auto remaining=15000-timer.elapsed();
-            if(remaining<=0){stop();return "A fórmula excedeu o tempo de conversão.";}
+            if(remaining<=0){stop();return QCoreApplication::translate("Scalar", "A fórmula excedeu o tempo de conversão.");}
             if(!process_->waitForReadyRead(int(remaining))&&!process_->canReadLine()){
                 const auto detail=QString::fromUtf8(process_->readAllStandardError()).left(300);
                 const bool timedOut=process_->state()!=QProcess::NotRunning;
-                stop();return timedOut ? QStringLiteral("A fórmula excedeu o tempo de conversão.") : QStringLiteral("Falha no MathJax local: ")+detail;
+                stop();return timedOut ? QCoreApplication::translate("Scalar", "A fórmula excedeu o tempo de conversão.") : QCoreApplication::translate("Scalar", "Falha no MathJax local: ")+detail;
             }
         }
         const auto document=QJsonDocument::fromJson(process_->readLine());
-        if(!document.isObject()){stop();return "Resposta inválida do MathJax local.";}
+        if(!document.isObject()){stop();return QCoreApplication::translate("Scalar", "Resposta inválida do MathJax local.");}
         const auto response=document.object();
-        if(response.contains("error"))return "LaTeX inválido: "+response["error"].toString().left(300);
-        if(!response["result"].isArray()){stop();return "Resposta inválida do MathJax local.";}
+        if(response.contains("error"))return QCoreApplication::translate("Scalar", "LaTeX inválido: ")+response["error"].toString().left(300);
+        if(!response["result"].isArray()){stop();return QCoreApplication::translate("Scalar", "Resposta inválida do MathJax local.");}
         output=response["result"].toArray();
-        if(output.size()!=formulas.size())return "Resposta inválida do MathJax local.";
+        if(output.size()!=formulas.size())return QCoreApplication::translate("Scalar", "Resposta inválida do MathJax local.");
         for(const auto& value:output){const auto o=value.toObject();const auto w=o["widthEm"].toDouble(),h=o["heightEm"].toDouble();
-            if(!validMathSvg(o["svg"].toString().toStdString())||!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||w>2000||h>2000)return "SVG matemático inválido.";
+            if(!validMathSvg(o["svg"].toString().toStdString())||!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0||w>2000||h>2000)return QCoreApplication::translate("Scalar", "SVG matemático inválido.");
         }
         cache_.insert(input,new QJsonArray(output),int(input.size()+QJsonDocument(output).toJson(QJsonDocument::Compact).size()));
         return {};
@@ -96,12 +97,12 @@ QString renderMath(std::vector<MathFragment>& fragments){
     if(fragments.empty())return {};
     const auto dir=mathRuntimeDirectory();
     const auto node=mathNode(dir);
-    if(dir.isEmpty()||node.isEmpty()||!QFile::exists(dir+"/node_modules/mathjax-full/js/mathjax.js"))return "O pacote local de matemática está ausente. Reinstale o pacote completo do Scalar.";
+    if(dir.isEmpty()||node.isEmpty()||!QFile::exists(dir+"/node_modules/mathjax-full/js/mathjax.js"))return QCoreApplication::translate("Scalar", "O pacote local de matemática está ausente. Reinstale o pacote completo do Scalar.");
     QJsonArray formulas;for(const auto& f:fragments)formulas.append(QJsonObject{{"latex",QString::fromStdString(f.latex)},{"display",f.display}});
     QJsonArray output;const auto error=mathRuntime().render(dir,node,formulas,output);if(!error.isEmpty())return error;
     for(qsizetype i=0;i<output.size();++i){auto& f=fragments[std::size_t(i)];const auto o=output[i].toObject();
         f.svg=o["svg"].toString().toStdString();f.widthEm=o["widthEm"].toDouble();f.heightEm=o["heightEm"].toDouble();
-        if(!validMathSvg(f.svg)||!std::isfinite(f.widthEm)||!std::isfinite(f.heightEm)||f.widthEm<=0||f.heightEm<=0||f.widthEm>2000||f.heightEm>2000)return "SVG matemático inválido.";
+        if(!validMathSvg(f.svg)||!std::isfinite(f.widthEm)||!std::isfinite(f.heightEm)||f.widthEm<=0||f.heightEm<=0||f.widthEm>2000||f.heightEm>2000)return QCoreApplication::translate("Scalar", "SVG matemático inválido.");
     }return {};
 }
 void warmMathRuntime(){

@@ -1,6 +1,9 @@
 pragma Singleton
 import QtQuick
 QtObject {
+    readonly property string decimalPoint: Qt.locale(App.localeName).decimalPoint
+    function decimal(value) { return String(value).replace(".", decimalPoint) }
+    function parseDecimal(value) { return Number(String(value).replace(",", ".")) }
     readonly property bool dark: App.theme === "Dark" || (App.theme === "System" && App.systemDark)
     readonly property color background: dark ? "#09090b" : "#f3f5f7"
     readonly property color workspace: dark ? "#111113" : "#e9eef1"

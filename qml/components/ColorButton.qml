@@ -8,9 +8,9 @@ AbstractButton {
     property string shortcutLabel: ""
     implicitWidth: Theme.touch
     implicitHeight: Theme.touch + (shortcutLabel ? Theme.xs : 0)
-    Accessible.name: "Cor " + swatch + (shortcutLabel ? " · Atalho " + shortcutLabel : "")
+    Accessible.name: qsTranslate("Scalar", "Cor ") + swatch + (shortcutLabel ? qsTranslate("Scalar", " · Atalho ") + shortcutLabel : "")
     ToolTip.visible: hovered && shortcutLabel.length > 0
-    ToolTip.text: "Cor " + shortcutLabel + " · " + swatch
+    ToolTip.text: qsTranslate("Scalar", "Cor ") + shortcutLabel + " · " + swatch
     ToolTip.delay: Theme.tooltipDelay
     background: Rectangle { radius: Theme.radiusMedium; color: root.hovered ? Theme.hover : "transparent"; border.color: root.selected ? Theme.accent : "transparent"; border.width: 2 }
     contentItem: Item {

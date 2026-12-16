@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "CanvasItem.h"
 #include <QtConcurrent>
 #include <QClipboard>
@@ -135,7 +136,7 @@ QVariantList CanvasItem::selectionHandles() const{
     }return result;
 }
 QString CanvasItem::selectionName() const{
-    const auto& selected=selectedObjects();if(selected.size()!=1)return QString::number(selected.size())+" objetos";if(const auto* s=std::get_if<ShapeObject>(&selected[0]))return QString::fromStdString(shapeName(s->kind));if(std::holds_alternative<TextObject>(selected[0]))return "Texto";return std::holds_alternative<ImageObject>(selected[0])?"Imagem":"Traço";
+    const auto& selected=selectedObjects();if(selected.size()!=1)return QString::number(selected.size())+QCoreApplication::translate("Scalar", " objetos");if(const auto* s=std::get_if<ShapeObject>(&selected[0]))return QString::fromStdString(shapeName(s->kind));if(std::holds_alternative<TextObject>(selected[0]))return "Texto";return std::holds_alternative<ImageObject>(selected[0])?"Imagem":"Traço";
 }
 double CanvasItem::selectedWidth() const{
     const auto& selected=selectedObjects();if(selected.empty())return 0.85;
@@ -167,19 +168,19 @@ QColor CanvasItem::selectedBorderColor() const{
     },selected.front());return {};
 }
 QString CanvasItem::interactionHint() const{
-    if((state_==State::Drawing||state_==State::PossibleHold)&&smoothOnlyStroke_&&!guidedArc_&&!guidedEdge_)return !beforeHoldSmoothing_.empty()?"Curva suavizada · solte a caneta para concluir":"Mantenha a caneta parada para suavizar a curva sem reconhecer forma";
-    if(tool_=="fragment")return fragmentSelected()?"Arraste dentro da seleção para mover · Ctrl+C: copiar · Ctrl+X: recortar · Esc: desfazer seleção":"Arraste para selecionar um trecho de imagens, formas ou traços";
-    if(state_==State::DrawingCompass)return compassComplete_?"Circunferência completa · solte para confirmar":"Compasso · gire a ponta para desenhar um arco";
-    if(drawing()&&guidedEdge_)return "Snap da régua · traço alinhado";
+    if((state_==State::Drawing||state_==State::PossibleHold)&&smoothOnlyStroke_&&!guidedArc_&&!guidedEdge_)return !beforeHoldSmoothing_.empty()?QCoreApplication::translate("Scalar", "Curva suavizada · solte a caneta para concluir"):QCoreApplication::translate("Scalar", "Mantenha a caneta parada para suavizar a curva sem reconhecer forma");
+    if(tool_=="fragment")return fragmentSelected()?QCoreApplication::translate("Scalar", "Arraste dentro da seleção para mover · Ctrl+C: copiar · Ctrl+X: recortar · Esc: desfazer seleção"):QCoreApplication::translate("Scalar", "Arraste para selecionar um trecho de imagens, formas ou traços");
+    if(state_==State::DrawingCompass)return compassComplete_?QCoreApplication::translate("Scalar", "Circunferência completa · solte para confirmar"):QCoreApplication::translate("Scalar", "Compasso · gire a ponta para desenhar um arco");
+    if(drawing()&&guidedEdge_)return QCoreApplication::translate("Scalar", "Snap da régua · traço alinhado");
     if(state_==State::ShapePreview&&previewShape_){
         const auto kind=previewShape_->kind;
         const bool feminine=kind==ShapeKind::Line||kind==ShapeKind::Ellipse;
-        return QString::fromStdString(shapeName(kind))+(feminine?" reconhecida":" reconhecido")
-            +(previewShape_->style.pattern==LinePattern::Dashed?" · tracejado":" · Shift: tracejar")
+        return QCoreApplication::translate("Scalar",shapeName(kind).c_str())+(feminine?QCoreApplication::translate("Scalar", " reconhecida"):QCoreApplication::translate("Scalar", " reconhecido"))
+            +(previewShape_->style.pattern==LinePattern::Dashed?QCoreApplication::translate("Scalar", " · tracejado"):QCoreApplication::translate("Scalar", " · Shift: tracejar"))
             +(kind==ShapeKind::Line?" · Ctrl: 15°":"");
     }
-    if(state_==State::CreatingShape)return "Arraste para definir a forma";
-    return drawing()?"Escrevendo · segure para reconhecer uma forma":"";
+    if(state_==State::CreatingShape)return QCoreApplication::translate("Scalar", "Arraste para definir a forma");
+    return drawing()?QCoreApplication::translate("Scalar", "Escrevendo · segure para reconhecer uma forma"):"";
 }
 void CanvasItem::selectionUpdated(){
     selectedObjectsCacheValid_=false;
@@ -334,7 +335,7 @@ bool CanvasItem::copySelection(){
     },object);
     Project project;project.id=newId();project.name="Clipboard";project.pages.push_back(std::move(page));
     const bool copied=setSelectionClipboard(std::move(project),fragmentSelected()?fragmentBitmap_:QImage{});
-    if(!copied)controller_->reportClipboardStatus(tr("Não foi possível copiar. Tente novamente."));
+    if(!copied)controller_->reportClipboardStatus(QCoreApplication::translate("Scalar", "Não foi possível copiar. Tente novamente."));
     return copied;
 }
 void CanvasItem::pasteSelection(bool atContext){
@@ -345,12 +346,12 @@ void CanvasItem::pasteSelection(bool atContext){
     if(!snapshot){
         const auto* mime=QGuiApplication::clipboard()->mimeData();
         if(!mime||!mime->hasFormat("application/x-scalar-selection")){
-            if(controller_->documentBusy())controller_->reportClipboardStatus(tr("Aguarde o carregamento do quadro para colar a imagem."));
+            if(controller_->documentBusy())controller_->reportClipboardStatus(QCoreApplication::translate("Scalar", "Aguarde o carregamento do quadro para colar a imagem."));
             else controller_->pasteImage(center);
             return;
         }
         auto loaded=ProjectStore::deserialize(mime->data("application/x-scalar-selection"));
-        if(!loaded){controller_->reportClipboardStatus(tr("Não foi possível colar: %1").arg(loaded.error));return;}
+        if(!loaded){controller_->reportClipboardStatus(QCoreApplication::translate("Scalar", "Não foi possível colar: %1").arg(loaded.error));return;}
         snapshot=std::make_shared<const Project>(std::move(loaded.project));
     }
     if(snapshot->pages.empty())return;
@@ -366,9 +367,9 @@ void CanvasItem::pasteSelection(bool atContext){
             if(controller_->documentBusy())return;
             disconnect(pendingPasteConnection_);pendingPasteConnection_={};
             pasteObjects(objects(snapshot->pages.front()),center);
-            controller_->reportClipboardStatus(tr("Seleção colada."));
+            controller_->reportClipboardStatus(QCoreApplication::translate("Scalar", "Seleção colada."));
         });
-        controller_->reportClipboardStatus(tr("Aguardando o carregamento para colar a seleção"));
+        controller_->reportClipboardStatus(QCoreApplication::translate("Scalar", "Aguardando o carregamento para colar a seleção"));
         return;
     }
     pasteObjects(objects(snapshot->pages.front()),center);

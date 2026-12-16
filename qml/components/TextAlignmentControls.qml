@@ -7,10 +7,10 @@ Row {
     spacing: 2
     Repeater {
         model: [
-            {key:"left",icon:"textAlignLeft",label:"Alinhar à esquerda"},
-            {key:"center",icon:"textAlignCenter",label:"Centralizar"},
-            {key:"right",icon:"textAlignRight",label:"Alinhar à direita"},
-            {key:"justify",icon:"textAlignJustify",label:"Justificar"}
+            {key:"left",icon:"textAlignLeft",label:qsTranslate("Scalar", "Alinhar à esquerda")},
+            {key:"center",icon:"textAlignCenter",label:qsTranslate("Scalar", "Centralizar")},
+            {key:"right",icon:"textAlignRight",label:qsTranslate("Scalar", "Alinhar à direita")},
+            {key:"justify",icon:"textAlignJustify",label:qsTranslate("Scalar", "Justificar")}
         ]
         IconButton {
             required property var modelData

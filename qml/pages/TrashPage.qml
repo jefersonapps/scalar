@@ -13,12 +13,12 @@ Item {
         objectName: "trashPageLayout"
         C.PageHeader {
             objectName: "trashPageHeader"
-            title: "Lixeira"
+            title: qsTranslate("Scalar", "Lixeira")
             showBackButton: root.showBackButton
             onBackRequested: root.backRequested()
-            detail: App.trashedProjects.length + (App.trashedProjects.length===1 ? " item" : " itens")
+            detail: App.trashedProjects.length + (App.trashedProjects.length===1 ? " item" : qsTranslate("Scalar", " itens"))
         }
-        Text { text: "Pastas e quadros excluídos ficam aqui por 30 dias. Você pode restaurá-los durante esse período."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Text { text: qsTranslate("Scalar", "Pastas e quadros excluídos ficam aqui por 30 dias. Você pode restaurá-los durante esse período."); color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         ListView {
             id: list
             objectName: "trashList"
@@ -41,10 +41,10 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: Theme.xs
                         Text { clip: true; Layout.minimumWidth: 0; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.Medium; Layout.fillWidth: true; elide: Text.ElideNone }
-                        Text { text: "Expira em " + Qt.formatDate(new Date(new Date(modelData.deletedAt).getTime()+30*24*60*60*1000),"dd MMM yyyy"); color: Theme.secondary; font.pixelSize: Theme.caption }
+                        Text { text: qsTranslate("Scalar", "Expira em ") + new Date(new Date(modelData.deletedAt).getTime()+30*24*60*60*1000).toLocaleDateString(Qt.locale(App.localeName),App.localeName === "en_US" ? "MMM d, yyyy" : "dd MMM yyyy"); color: Theme.secondary; font.pixelSize: Theme.caption }
                     }
-                    C.ActionButton { objectName: "restoreTrashedProject"; iconName: "undo"; text: root.width>=700 ? "Restaurar" : ""; tooltip: modelData.isFolder ? "Restaurar pasta e conteúdo" : "Restaurar quadro"; Accessible.name: tooltip; enabled: !App.busy; onClicked: App.restoreProject(modelData.id) }
-                    C.ActionButton { objectName: "deleteTrashedProject"; iconName: "trash"; text: root.width>=700 ? "Excluir definitivamente" : ""; tooltip: "Excluir permanentemente"; Accessible.name: tooltip; enabled: !App.busy; onClicked: root.permanentDeletionRequested(modelData) }
+                    C.ActionButton { objectName: "restoreTrashedProject"; iconName: "undo"; text: root.width>=700 ? qsTranslate("Scalar", "Restaurar") : ""; tooltip: modelData.isFolder ? qsTranslate("Scalar", "Restaurar pasta e conteúdo") : qsTranslate("Scalar", "Restaurar quadro"); Accessible.name: tooltip; enabled: !App.busy; onClicked: App.restoreProject(modelData.id) }
+                    C.ActionButton { objectName: "deleteTrashedProject"; iconName: "trash"; text: root.width>=700 ? qsTranslate("Scalar", "Excluir definitivamente") : ""; tooltip: qsTranslate("Scalar", "Excluir permanentemente"); Accessible.name: tooltip; enabled: !App.busy; onClicked: root.permanentDeletionRequested(modelData) }
                 }
             }
             ScrollBar.vertical: C.OverlayScrollBar { x: list.width-width; y: 0; height: list.height }
@@ -53,8 +53,8 @@ Item {
                 width: Math.min(360,parent.width); spacing: Theme.groupGap
                 visible: list.count===0
                 C.Icon { Layout.alignment: Qt.AlignHCenter; name: "trash"; color: Theme.secondary; width: Theme.section; height: Theme.section }
-                Text { Layout.fillWidth: true; text: "Sua lixeira está vazia"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
-                Text { Layout.fillWidth: true; text: "Os quadros e pastas excluídos aparecerão aqui."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Sua lixeira está vazia"); color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Os quadros e pastas excluídos aparecerão aqui."); color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
             }
         }
         Text { clip: true; Layout.minimumWidth: 0; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideNone }

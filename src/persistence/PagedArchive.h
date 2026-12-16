@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #pragma once
 // Scalar's indexed ZIP64 profile. Entries are stored, independently checked,
 // and addressed through the central directory; opening never scans page data.
@@ -54,7 +55,7 @@ public:
     QString open(){
         if(!file_.open(QIODevice::ReadOnly))return file_.errorString();
         CloseFile close{file_};sourceSize_=file_.size();sourceModified_=QFileInfo(file_).lastModified();
-        const auto fail=QStringLiteral("Índice do quadro inválido ou corrompido.");
+        const auto fail=QCoreApplication::translate("Scalar", "Índice do quadro inválido ou corrompido.");
         if(file_.size()<98||!file_.seek(file_.size()-98))return fail;const auto tail=file_.read(98);
         if(tail.size()!=98||get(tail,0,4)!=0x06064b50||get(tail,4,8)!=44||get(tail,16,4)||get(tail,20,4)||get(tail,24,8)!=get(tail,32,8)
            ||get(tail,56,4)!=0x07064b50||get(tail,60,4)||get(tail,64,8)!=quint64(file_.size()-98)||get(tail,72,4)!=1
@@ -71,13 +72,13 @@ public:
         if(quint64(file_.pos())!=directory_+size||previousEnd!=directory_)return fail;return {};
     }
     QByteArray read(const QByteArray& name,QString& error){
-        QMutexLocker lock(&mutex_);const auto fail=[&]{error="Conteúdo do quadro inválido ou corrompido: "+QString::fromUtf8(name);return QByteArray{};};
+        QMutexLocker lock(&mutex_);const auto fail=[&]{error=QCoreApplication::translate("Scalar", "Conteúdo do quadro inválido ou corrompido: ")+QString::fromUtf8(name);return QByteArray{};};
         // Never hold a Windows file lock between page reads. Saving resolves
         // every remaining page before atomically replacing the source. An
         // external replacement must instead be reported, never mixed in.
         if(!file_.open(QIODevice::ReadOnly)){error=file_.errorString();return {};}
         CloseFile close{file_};
-        if(file_.size()!=sourceSize_||QFileInfo(file_).lastModified()!=sourceModified_){error="O arquivo do quadro foi alterado. Abra-o novamente para carregar esta página.";return {};}
+        if(file_.size()!=sourceSize_||QFileInfo(file_).lastModified()!=sourceModified_){error=QCoreApplication::translate("Scalar", "O arquivo do quadro foi alterado. Abra-o novamente para carregar esta página.");return {};}
         if(!entries_.contains(name))return fail();const auto e=entries_.value(name);
         if(e.size>quint64(std::numeric_limits<qsizetype>::max())||!file_.seek(qint64(e.offset)))return fail();const auto h=file_.read(30);
         if(h.size()!=30||get(h,0,4)!=0x04034b50||get(h,6,2)||get(h,8,2)||get(h,14,4)!=e.checksum||get(h,18,4)!=0xffffffff||get(h,22,4)!=0xffffffff||get(h,26,2)!=name.size()||get(h,28,2)!=20||file_.read(name.size())!=name)return fail();

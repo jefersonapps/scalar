@@ -18,7 +18,7 @@ Row {
             bottomInset: 1
             rightInset: root.frame.clientDecorated && index===2 ? 1 : 0
             readonly property bool hot: hovered || root.frame.hoveredButton===index+1
-            Accessible.name: index===0 ? "Minimizar" : index===1 ? (root.targetWindow.visibility===Window.Maximized ? "Restaurar janela" : "Maximizar") : "Fechar"
+            Accessible.name: index===0 ? qsTranslate("Scalar", "Minimizar") : index===1 ? (root.targetWindow.visibility===Window.Maximized ? qsTranslate("Scalar", "Restaurar janela") : qsTranslate("Scalar", "Maximizar")) : qsTranslate("Scalar", "Fechar")
             contentItem: Loader {
                 sourceComponent: root.frame.clientDecorated ? drawnIcon : nativeGlyph
                 readonly property color iconColor: button.index===2 && button.hot ? "white" : Theme.text

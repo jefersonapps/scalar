@@ -26,7 +26,7 @@ ModernDialog {
     onClosed: if(!committed) chosen(initialColor)
     contentItem: ColumnLayout {
         spacing: Theme.sm
-        Text { text: "Cor personalizada"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+        Text { text: qsTranslate("Scalar", "Cor personalizada"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
         Rectangle {
             id: plane
             objectName: "colorSaturationPlane"
@@ -42,13 +42,13 @@ ModernDialog {
                 onPositionChanged: mouse => { if(pressed) pick(mouse) }
             }
             activeFocusOnTab: true
-            Accessible.name: "Saturação horizontal e luminosidade vertical. Use as setas para ajustar."
+            Accessible.name: qsTranslate("Scalar", "Saturação horizontal e luminosidade vertical. Use as setas para ajustar.")
             Keys.onLeftPressed: root.saturation = Math.max(0,root.saturation-0.01)
             Keys.onRightPressed: root.saturation = Math.min(1,root.saturation+0.01)
             Keys.onUpPressed: root.brightness = Math.min(1,root.brightness+0.01)
             Keys.onDownPressed: root.brightness = Math.max(0,root.brightness-0.01)
         }
-        Text { text: "Matiz"; color: Theme.secondary; font.pixelSize: Theme.caption }
+        Text { text: qsTranslate("Scalar", "Matiz"); color: Theme.secondary; font.pixelSize: Theme.caption }
         Rectangle {
             id: hueBar
             objectName: "colorHueBar"
@@ -65,16 +65,16 @@ ModernDialog {
             }
             Rectangle { x: root.hue*(hueBar.width-width); width: Theme.sm; height: parent.height; color: "transparent"; radius: Theme.radiusSmall; border.color: "white"; border.width: Theme.focusBorder }
             MouseArea { anchors.fill: parent; onPressed: mouse => { hueBar.forceActiveFocus(); root.hue = Math.max(0,Math.min(1,mouse.x/width)) }; onPositionChanged: mouse => { if(pressed) root.hue = Math.max(0,Math.min(1,mouse.x/width)) } }
-            activeFocusOnTab: true; Accessible.name: "Matiz. Use as setas para ajustar."
+            activeFocusOnTab: true; Accessible.name: qsTranslate("Scalar", "Matiz. Use as setas para ajustar.")
             Keys.onLeftPressed: root.hue = Math.max(0,root.hue-0.01)
             Keys.onRightPressed: root.hue = Math.min(1,root.hue+0.01)
         }
         ColorPicker { Layout.fillWidth: true; colors: Theme.basicColors; selectedColor: root.chosenColor; onPicked: value => root.load(value) }
         RowLayout {
             Layout.fillWidth: true
-            Rectangle { Layout.preferredWidth: Theme.section; Layout.preferredHeight: Theme.touch; color: root.initialColor; radius: Theme.radiusSmall; border.color: Theme.border; Accessible.name: "Cor anterior" }
-            Rectangle { Layout.preferredWidth: Theme.section; Layout.preferredHeight: Theme.touch; color: root.chosenColor; radius: Theme.radiusSmall; border.color: Theme.border; Accessible.name: "Nova cor" }
-            Field { objectName: "colorHexField"; Layout.fillWidth: true; text: root.chosenColor.toString(); validator: RegularExpressionValidator { regularExpression: /#[0-9a-fA-F]{6}/ } onEditingFinished: if(acceptableInput) root.load(text); Accessible.name: "Cor hexadecimal" }
+            Rectangle { Layout.preferredWidth: Theme.section; Layout.preferredHeight: Theme.touch; color: root.initialColor; radius: Theme.radiusSmall; border.color: Theme.border; Accessible.name: qsTranslate("Scalar", "Cor anterior") }
+            Rectangle { Layout.preferredWidth: Theme.section; Layout.preferredHeight: Theme.touch; color: root.chosenColor; radius: Theme.radiusSmall; border.color: Theme.border; Accessible.name: qsTranslate("Scalar", "Nova cor") }
+            Field { objectName: "colorHexField"; Layout.fillWidth: true; text: root.chosenColor.toString(); validator: RegularExpressionValidator { regularExpression: /#[0-9a-fA-F]{6}/ } onEditingFinished: if(acceptableInput) root.load(text); Accessible.name: qsTranslate("Scalar", "Cor hexadecimal") }
         }
         RowLayout {
             Repeater {
@@ -84,13 +84,13 @@ ModernDialog {
                     required property int index
                     Layout.fillWidth: true
                     Text { text: modelData; color: Theme.secondary; font.pixelSize: Theme.caption }
-                    Field { objectName: "colorRgb_" + index; Layout.fillWidth: true; text: Math.round([root.chosenColor.r,root.chosenColor.g,root.chosenColor.b][index]*255); validator: IntValidator { bottom: 0; top: 255 } onEditingFinished: if(acceptableInput) root.setRgb(index,Number(text)); Accessible.name: "Canal " + modelData }
+                    Field { objectName: "colorRgb_" + index; Layout.fillWidth: true; text: Math.round([root.chosenColor.r,root.chosenColor.g,root.chosenColor.b][index]*255); validator: IntValidator { bottom: 0; top: 255 } onEditingFinished: if(acceptableInput) root.setRgb(index,Number(text)); Accessible.name: qsTranslate("Scalar", "Canal ") + modelData }
                 }
             }
         }
         RowLayout {
-            ActionButton { text: "Cancelar"; Layout.fillWidth: true; onClicked: root.close() }
-            ActionButton { objectName: "confirmCustomColor"; text: "Usar cor"; primary: true; Layout.fillWidth: true; onClicked: { root.committed = true; root.chosen(root.chosenColor); root.close() } }
+            ActionButton { text: qsTranslate("Scalar", "Cancelar"); Layout.fillWidth: true; onClicked: root.close() }
+            ActionButton { objectName: "confirmCustomColor"; text: qsTranslate("Scalar", "Usar cor"); primary: true; Layout.fillWidth: true; onClicked: { root.committed = true; root.chosen(root.chosenColor); root.close() } }
         }
     }
 }

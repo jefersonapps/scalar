@@ -22,19 +22,19 @@ Item {
         ColumnLayout {
             width: scroll.availableWidth
             spacing: Theme.md
-            Text { text: root.canvas.selectedCount ? root.canvas.selectionName : "Selecione objetos para editar suas propriedades."; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
+            Text { text: root.canvas.selectedCount ? qsTranslate("Scalar", root.canvas.selectionName) : qsTranslate("Scalar", "Selecione objetos para editar suas propriedades."); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
             C.PropertySection {
                 visible: root.canvas.selectedCount>0
                 Layout.fillWidth: true
-                title: root.canvas.selectedCount>=3 ? "Alinhamento e distribuição" : "Alinhamento"
+                title: root.canvas.selectedCount>=3 ? qsTranslate("Scalar", "Alinhamento e distribuição") : qsTranslate("Scalar", "Alinhamento")
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: "Alinhar em"; color: Theme.secondary; font.pixelSize: Theme.caption }
+                    Text { text: qsTranslate("Scalar", "Alinhar em"); color: Theme.secondary; font.pixelSize: Theme.caption }
                     C.SelectField {
                         id: alignmentReferenceField
                         objectName: "detailsAlignmentReference"
                         Layout.fillWidth: true
-                        model: root.canvas.selectedCount>1 ? ["Entre objetos",App.pageInfinite ? "Na área visível" : "Na página"] : [App.pageInfinite ? "Na área visível" : "Na página"]
+                        model: root.canvas.selectedCount>1 ? [qsTranslate("Scalar", "Entre objetos"),App.pageInfinite ? qsTranslate("Scalar", "Na área visível") : qsTranslate("Scalar", "Na página")] : [App.pageInfinite ? qsTranslate("Scalar", "Na área visível") : qsTranslate("Scalar", "Na página")]
                         currentIndex: root.canvas.selectedCount>1 && root.alignmentReference==="page" ? 1 : 0
                         onActivated: index => root.alignmentReference=root.canvas.selectedCount>1 && index===0 ? "selection" : "page"
                     }
@@ -44,31 +44,31 @@ Item {
             }
             C.PropertySection {
                 visible: root.canvas.selectedCount>0
-                Layout.fillWidth: true; title: "Camadas"
+                Layout.fillWidth: true; title: qsTranslate("Scalar", "Camadas")
                 RowLayout {
                     Layout.fillWidth: true
-                    C.ActionButton { objectName: "moveLayerForwardButton"; Layout.fillWidth: true; text: "À frente"; iconName: "layerUp"; tooltip: "Mover para frente (Ctrl + seta para cima)"; onClicked: root.canvas.moveSelectionLayer(true) }
-                    C.ActionButton { objectName: "moveLayerBackwardButton"; Layout.fillWidth: true; text: "Atrás"; iconName: "layerDown"; tooltip: "Mover para trás (Ctrl + seta para baixo)"; onClicked: root.canvas.moveSelectionLayer(false) }
+                    C.ActionButton { objectName: "moveLayerForwardButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "À frente"); iconName: "layerUp"; tooltip: qsTranslate("Scalar", "Mover para frente (Ctrl + seta para cima)"); onClicked: root.canvas.moveSelectionLayer(true) }
+                    C.ActionButton { objectName: "moveLayerBackwardButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Atrás"); iconName: "layerDown"; tooltip: qsTranslate("Scalar", "Mover para trás (Ctrl + seta para baixo)"); onClicked: root.canvas.moveSelectionLayer(false) }
                 }
             }
             C.PropertySection {
                 visible: root.canvas.selectedCount>0 && root.canvas.selectionName!=="Imagem" && root.canvas.selectionName!=="Texto" && root.canvas.selectedPattern>0
-                Layout.fillWidth: true; title: "Ajustes do traçado"
+                Layout.fillWidth: true; title: qsTranslate("Scalar", "Ajustes do traçado")
                 PatternSettings { canvas: root.canvas; forSelection: true; Layout.fillWidth: true }
             }
             C.PropertySection {
                 visible: ["Círculo","Elipse","Triângulo","Retângulo","Quadrado","Polígono","Setor circular","Ângulo reto"].indexOf(root.canvas.selectionName)>=0
-                Layout.fillWidth: true; title: "Preenchimento"
-                Text { text: "Opacidade · "+Math.round(root.canvas.selectedFill*100)+"%"; Layout.fillWidth: true; color: Theme.secondary; font.pixelSize: Theme.caption }
+                Layout.fillWidth: true; title: qsTranslate("Scalar", "Preenchimento")
+                Text { text: qsTranslate("Scalar", "Opacidade · ")+Math.round(root.canvas.selectedFill*100)+"%"; Layout.fillWidth: true; color: Theme.secondary; font.pixelSize: Theme.caption }
                 C.ModernSlider { objectName: "selectedFillOpacity"; Layout.fillWidth: true; from: 0; to: 1; value: root.canvas.selectedFill; onPressedChanged: if(!pressed)root.canvas.setSelectedFill(value) }
-                C.ModernCheckBox { objectName: "showSectorAngleToggle"; visible: root.canvas.selectionName==="Setor circular"; text: "Mostrar ângulo"; checked: root.canvas.selectedShowAngle; onToggled: root.canvas.selectedShowAngle=checked }
+                C.ModernCheckBox { objectName: "showSectorAngleToggle"; visible: root.canvas.selectionName==="Setor circular"; text: qsTranslate("Scalar", "Mostrar ângulo"); checked: root.canvas.selectedShowAngle; onToggled: root.canvas.selectedShowAngle=checked }
             }
-            C.ActionButton { objectName: "recognizeSelectionButton"; visible: root.canvas.selectionName==="Traço"; Layout.fillWidth: true; text: "Reconhecer forma"; onClicked: root.canvas.recognizeSelection() }
+            C.ActionButton { objectName: "recognizeSelectionButton"; visible: root.canvas.selectionName==="Traço"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Reconhecer forma"); onClicked: root.canvas.recognizeSelection() }
             C.PropertySection {
                 visible: ["Linha","Triângulo"].indexOf(root.canvas.selectionName)>=0
-                Layout.fillWidth: true; title: "Construções geométricas"
+                Layout.fillWidth: true; title: qsTranslate("Scalar", "Construções geométricas")
                 Repeater {
-                    model: root.canvas.selectionName==="Linha" ? [{key:"parallel",label:"Paralela"},{key:"perpendicular",label:"Perpendicular"},{key:"bisector",label:"Mediatriz"}] : [{key:"incircle",label:"Circunferência inscrita"},{key:"circumcircle",label:"Circunferência circunscrita"}]
+                    model: root.canvas.selectionName==="Linha" ? [{key:"parallel",label:qsTranslate("Scalar", "Paralela")},{key:"perpendicular",label:qsTranslate("Scalar", "Perpendicular")},{key:"bisector",label:qsTranslate("Scalar", "Mediatriz")}] : [{key:"incircle",label:qsTranslate("Scalar", "Circunferência inscrita")},{key:"circumcircle",label:qsTranslate("Scalar", "Circunferência circunscrita")}]
                     C.ActionButton { required property var modelData; objectName: "construct_"+modelData.key; Layout.fillWidth: true; text: modelData.label; onClicked: root.canvas.constructFromSelection(modelData.key) }
                 }
             }
@@ -78,7 +78,7 @@ Item {
         id: exportFooter
         objectName: "selectionExportFooter"
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        title: "Exportar seleção"
+        title: qsTranslate("Scalar", "Exportar seleção")
         enabled: root.canvas.selectedCount>0 && !App.exporting
         RowLayout {
             Layout.fillWidth: true

@@ -12,7 +12,7 @@ Item {
     width: geometry.length; height: geometry.width
     rotation: geometry.angle; transformOrigin: Item.TopLeft
     Rectangle { anchors.fill: parent; radius: Theme.xs; color: Theme.guideSurface; border.color: Theme.guideInk; border.width: root.canvas.selectedGuide === "ruler" ? Theme.focusBorder : Theme.hairline }
-    Text { objectName: "rulerMeasurementLabel"; x: (root.width-width)/2; y: -height-Theme.sm; text: root.geometry.mm.toFixed(0) + " mm · " + (Number(root.geometry.displayAngle.toFixed(1))%360) + "°"; color: Theme.guideInk; font.pixelSize: Theme.caption }
+    Text { objectName: "rulerMeasurementLabel"; x: (root.width-width)/2; y: -height-Theme.sm; text: root.geometry.mm.toFixed(0) + " mm · " + Theme.decimal(Number(root.geometry.displayAngle.toFixed(1))%360) + "°"; color: Theme.guideInk; font.pixelSize: Theme.caption }
     Text { x: root.width-width-Theme.md; y: root.geometry.flipped ? Theme.xs : root.height-height-Theme.xs; text: "cm"; color: Theme.guideInk; font.pixelSize: Theme.caption }
     Repeater {
         model: Math.floor(root.geometry.mm/root.tickStep)+1
@@ -50,7 +50,7 @@ Item {
         color: root.geometry.flipped ? Theme.accentSoft : Theme.surface
         border.color: Theme.guideInk; border.width: Theme.hairline
         Accessible.role: Accessible.Button
-        Accessible.name: "Virar régua"
+        Accessible.name: qsTranslate("Scalar", "Virar régua")
         Accessible.onPressAction: root.canvas.flipRuler()
         Icon { anchors.centerIn: parent; width: 18; height: width; name: "flipVertical"; color: Theme.guideInk }
     }

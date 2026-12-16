@@ -11,7 +11,7 @@ AbstractButton {
     implicitWidth: Theme.propertiesWidth
     hoverEnabled: true
     FontMetrics { id: scrollMetrics;font.pixelSize: Theme.body }
-    Accessible.name: "Escolher fonte"
+    Accessible.name: qsTranslate("Scalar", "Escolher fonte")
     function familyLabel(family) {
         const name=family.replace(/\s*\[[^\]]*\]/g,"").trim()
         return name===App.defaultTextFont.replace(/\s*\[[^\]]*\]/g,"").trim() ? "LaTeX" : name
@@ -62,14 +62,14 @@ AbstractButton {
             spacing: Theme.sm
             Field {
                 id: search;objectName: "fontSearchField"
-                Layout.fillWidth: true;placeholderText: "Buscar fonte"
+                Layout.fillWidth: true;placeholderText: qsTranslate("Scalar", "Buscar fonte")
                 onTextChanged: { list.currentIndex=-1;list.positionViewAtBeginning() }
                 Keys.onDownPressed: { if(list.count){list.currentIndex=0;list.forceActiveFocus()} }
                 onAccepted: if(root.filteredEntries.length){root.picked(root.filteredEntries[0].family);popup.close()}
             }
             Text {
                 Layout.fillWidth: true
-                text: root.filteredEntries.length+" de "+root.entries.length+" fontes"
+                text: root.filteredEntries.length+qsTranslate("Scalar", " de ")+root.entries.length+qsTranslate("Scalar", " fontes")
                 color: Theme.secondary;font.pixelSize: Theme.caption
             }
             ScrollView {
@@ -141,7 +141,7 @@ AbstractButton {
                         onClicked: { root.picked(modelData.family);popup.close() }
                     }
                     Keys.onReturnPressed: if(currentIndex>=0){root.picked(root.filteredEntries[currentIndex].family);popup.close()}
-                    Text { anchors.centerIn: parent;visible: list.count===0;text: "Nenhuma fonte encontrada";color: Theme.secondary;font.pixelSize: Theme.caption }
+                    Text { anchors.centerIn: parent;visible: list.count===0;text: qsTranslate("Scalar", "Nenhuma fonte encontrada");color: Theme.secondary;font.pixelSize: Theme.caption }
                 }
             }
         }

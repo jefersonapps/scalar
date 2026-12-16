@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "TrashStore.h"
 #include <QFile>
 #include <QSaveFile>
@@ -6,14 +7,14 @@
 namespace scalar {
 namespace {
 QString moveFile(const QString& from,const QString& to){
-    if(!QFile::exists(from))return "O arquivo original não foi encontrado.";
-    if(QFile::exists(to))return "Já existe um arquivo no destino. O quadro foi preservado.";
+    if(!QFile::exists(from))return QCoreApplication::translate("Scalar", "O arquivo original não foi encontrado.");
+    if(QFile::exists(to))return QCoreApplication::translate("Scalar", "Já existe um arquivo no destino. O quadro foi preservado.");
     QDir().mkpath(QFileInfo(to).absolutePath());if(QFile::rename(from,to))return {};
     QFile input(from);QSaveFile output(to);output.setDirectWriteFallback(false);
     if(!input.open(QIODevice::ReadOnly))return input.errorString();if(!output.open(QIODevice::WriteOnly))return output.errorString();
     while(!input.atEnd()){const auto bytes=input.read(1024*1024);if(bytes.isEmpty()&&input.error()!=QFileDevice::NoError)return input.errorString();if(output.write(bytes)!=bytes.size())return output.errorString();}
     if(!output.commit())return output.errorString();input.close();
-    if(!QFile::remove(from)){QFile::remove(to);return "Não foi possível remover o arquivo de origem.";}return {};
+    if(!QFile::remove(from)){QFile::remove(to);return QCoreApplication::translate("Scalar", "Não foi possível remover o arquivo de origem.");}return {};
 }
 }
 TrashResult moveProjectToTrash(const QVariantMap& e){
@@ -39,7 +40,7 @@ TrashResult restoreTrashedProject(const QVariantMap& e){
         return {TrashAction::Restore,e,{},{}};
     }
     const auto from=e.value("trashPath").toString(),to=e.value("originalPath").toString();
-    QString error;if(QFile::exists(from))error=moveFile(from,to);else if(!QFile::exists(to))error="O arquivo da lixeira não foi encontrado.";
+    QString error;if(QFile::exists(from))error=moveFile(from,to);else if(!QFile::exists(to))error=QCoreApplication::translate("Scalar", "O arquivo da lixeira não foi encontrado.");
     if(error.isEmpty()&&QFile::exists(from+".png")&&!QFile::exists(to+".png"))moveFile(from+".png",to+".png");return {TrashAction::Restore,e,error,{}};
 }
 TrashResult deleteTrashedProject(const QVariantMap& e){
@@ -56,7 +57,7 @@ TrashResult deleteTrashedProject(const QVariantMap& e){
         return {TrashAction::Delete,e,{},{}};
     }
     const auto path=e.value("trashPath").toString();
-    for(const auto& file:QStringList{path+".png",path})if(QFile::exists(file)&&!QFile::remove(file))return {TrashAction::Delete,e,"Não foi possível excluir o arquivo da lixeira.",{}};
+    for(const auto& file:QStringList{path+".png",path})if(QFile::exists(file)&&!QFile::remove(file))return {TrashAction::Delete,e,QCoreApplication::translate("Scalar", "Não foi possível excluir o arquivo da lixeira."),{}};
     return {TrashAction::Delete,e,{},{}};
 }
 TrashResult maintainTrash(const QVariantList& entries,QDateTime now){

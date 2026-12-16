@@ -51,19 +51,19 @@ RowLayout {
         model: [6,8,9,10,11,12,14,16,18,20,22,24,26,28,32,36,48,72,96,144]
         currentIndex: model.indexOf(Number(root.values.fontSizePt || 16))
         Binding { target: fontSize; property: "editText"; value: String(root.values.fontSizePt || 16); when: !sizeInput.activeFocus; restoreMode: Binding.RestoreNone }
-        Accessible.name: "Tamanho da fonte em pontos"
-        validator: DoubleValidator { bottom: 6; top: 144; locale: "C" }
+        Accessible.name: qsTranslate("Scalar", "Tamanho da fonte em pontos")
+        validator: DoubleValidator { bottom: 6; top: 144; locale: App.localeName }
         contentItem: TextInput {
             id: sizeInput
             text: fontSize.editText; color: Theme.text; font.pixelSize: Theme.body
             verticalAlignment: TextInput.AlignVCenter
             selectByMouse: true; validator: fontSize.validator
             onTextEdited: fontSize.editText=text
-            onEditingFinished: if(acceptableInput && Number(text)!==root.values.fontSizePt)root.change("fontSizePt",Number(text))
-            NumericScrubber { input: sizeInput; minimum: 6; maximum: 144; step: 1; onEdited: {fontSize.editText=sizeInput.text;root.change("fontSizePt",Number(sizeInput.text))} }
+            onEditingFinished: if(acceptableInput && Theme.parseDecimal(text)!==root.values.fontSizePt)root.change("fontSizePt",Theme.parseDecimal(text))
+            NumericScrubber { input: sizeInput; minimum: 6; maximum: 144; step: 1; onEdited: {fontSize.editText=sizeInput.text;root.change("fontSizePt",Theme.parseDecimal(sizeInput.text))} }
         }
         onActivated: root.change("fontSizePt",Number(currentText))
-        onAccepted: if(acceptableInput)root.change("fontSizePt",Number(editText))
+        onAccepted: if(acceptableInput)root.change("fontSizePt",Theme.parseDecimal(editText))
     }
     Repeater {
         model: ["B","I"]
@@ -72,7 +72,7 @@ RowLayout {
             objectName: modelData==="B" ? "inlineBoldButton" : "inlineItalicButton"
             implicitWidth: 32; implicitHeight: 32; Layout.maximumHeight: 32
             iconName: modelData==="B" ? "bold" : "italic"
-            label: modelData==="B" ? "Negrito ("+App.commands.labels.textBold+")" : "Itálico ("+App.commands.labels.textItalic+")"
+            label: modelData==="B" ? qsTranslate("Scalar", "Negrito (")+App.commands.labels.textBold+")" : qsTranslate("Scalar", "Itálico (")+App.commands.labels.textItalic+")"
             focusPolicy: Qt.NoFocus
             selected: (modelData==="B" ? root.emphasis.bold : root.emphasis.italic) || false
             Accessible.checkable: true
@@ -91,7 +91,7 @@ RowLayout {
         objectName: "toolbarTextAlignment"
         Layout.maximumHeight: 32
         alignment: root.values.alignment || 0
-        Accessible.name: "Alinhamento do texto"
+        Accessible.name: qsTranslate("Scalar", "Alinhamento do texto")
         onPicked: value => root.change("alignment",value)
     }
     SelectField {
@@ -99,16 +99,16 @@ RowLayout {
         objectName: "toolbarTextLineSpacing"
         implicitWidth: 82; implicitHeight: 32; Layout.maximumHeight: 32
         editable: true
-        model: ["1","1,15","1,5","2","2,5","3"]
+        model: factors.map(value => Theme.decimal(value))
         property var factors: [1,1.15,1.5,2,2.5,3]
         currentIndex: factors.indexOf(Number(root.values.lineSpacing || 1))
         validator: RegularExpressionValidator { regularExpression: /^(?:0[.,][5-9][0-9]*|[12](?:[.,][0-9]*)?|3(?:[.,]0*)?)$/ }
         function commit(value) {
             const factor=Number(String(value).replace(",","."))
             if(isFinite(factor) && factor>=.5 && factor<=3)root.change("lineSpacing",factor)
-            else editText=String(root.values.lineSpacing || 1).replace(".",",")
+            else editText=Theme.decimal(root.values.lineSpacing || 1)
         }
-        Binding { target: lineSpacing; property: "editText"; value: String(root.values.lineSpacing || 1).replace(".",","); when: !spacingInput.activeFocus; restoreMode: Binding.RestoreNone }
+        Binding { target: lineSpacing; property: "editText"; value: Theme.decimal(root.values.lineSpacing || 1); when: !spacingInput.activeFocus; restoreMode: Binding.RestoreNone }
         contentItem: TextInput {
             id: spacingInput
             objectName: "toolbarTextLineSpacingInput"
@@ -119,9 +119,9 @@ RowLayout {
             onEditingFinished: if(Number(text.replace(",","."))!==root.values.lineSpacing)lineSpacing.commit(text)
             NumericScrubber { input: spacingInput; minimum: .5; maximum: 3; step: .05; onEdited: {lineSpacing.editText=spacingInput.text;lineSpacing.commit(spacingInput.text)} }
         }
-        Accessible.name: "Espaçamento entre linhas"
+        Accessible.name: qsTranslate("Scalar", "Espaçamento entre linhas")
         ToolTip.visible: hovered
-        ToolTip.text: "Espaçamento entre linhas: escolha na lista ou digite um valor de 0,5 a 3."
+        ToolTip.text: qsTranslate("Scalar", "Espaçamento entre linhas: escolha na lista ou digite um valor de 0,5 a 3.")
         ToolTip.delay: Theme.tooltipDelay
         onActivated: index => root.change("lineSpacing",factors[index])
         onAccepted: lineSpacing.commit(editText)
@@ -141,7 +141,7 @@ RowLayout {
     IconButton {
         objectName: "toolbarTextCustomColor"
         implicitWidth: 32; implicitHeight: 32; Layout.maximumHeight: 32
-        iconName: "plus"; label: "Cor personalizada do texto"; focusPolicy: Qt.NoFocus
+        iconName: "plus"; label: qsTranslate("Scalar", "Cor personalizada do texto"); focusPolicy: Qt.NoFocus
         onClicked: customColor.choose(root.emphasis.color || root.values.color || root.canvas.penColor)
     }
     CustomColorDialog {

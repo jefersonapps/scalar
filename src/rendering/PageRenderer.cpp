@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "PageRenderer.h"
 #include "rendering/StrokeMesh.h"
 #include "rendering/ShapeMesh.h"
@@ -31,7 +32,7 @@ QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBack
         const auto visible=QRectF(QPointF(left-margin,top-margin),QPointF(right+margin,bottom+margin)).intersected(pageRect);
         ShapeRasterCache raster;
         const auto bitmap=[&]{if constexpr(std::is_same_v<T,ImageObject>){if(object->png)return QImage::fromData(reinterpret_cast<const uchar*>(object->png->data()),int(object->png->size()),"PNG");}return QImage{};}();
-        if constexpr(std::is_same_v<T,ImageObject>)if(bitmap.isNull()){error="Não foi possível renderizar uma imagem incorporada.";return;}
+        if constexpr(std::is_same_v<T,ImageObject>)if(bitmap.isNull()){error=QCoreApplication::translate("Scalar", "Não foi possível renderizar uma imagem incorporada.");return;}
         const auto paintTiles=[&](QRectF area,std::optional<ShapeRasterCache::Key> only={}){if constexpr(std::is_same_v<T,ImageObject>)raster.update(*object,bitmap,maskScale,area);else raster.update(*object,maskScale,area);for(const auto& [key,tile]:raster.tiles())if(!only||key==*only)painter.drawImage(tile.worldRect,tile.image,QRectF(1,1,ShapeRasterCache::tilePixels,ShapeRasterCache::tilePixels));};
         if(visible.width()*visible.height()*maskScale*maskScale<=4000000)paintTiles(visible);
         else {
@@ -80,9 +81,9 @@ QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBack
         }else {
             if((!object->erasedRegions.empty()||object->eraseMask.has_value())){paintMasked(*object);return;}
             if(object->corners.size()!=4)return;
-            if(!object->png){error="A imagem não possui dados incorporados.";return;}
+            if(!object->png){error=QCoreApplication::translate("Scalar", "A imagem não possui dados incorporados.");return;}
             const auto bitmap=QImage::fromData(reinterpret_cast<const uchar*>(object->png->data()),int(object->png->size()),"PNG");
-            if(bitmap.isNull()){error="Não foi possível renderizar uma imagem incorporada.";return;}
+            if(bitmap.isNull()){error=QCoreApplication::translate("Scalar", "Não foi possível renderizar uma imagem incorporada.");return;}
             const auto origin=object->corners[0],edge=object->corners[1]-origin;
             painter.save();painter.translate(origin.x,origin.y);painter.rotate(std::atan2(edge.y,edge.x)*180/3.141592653589793);painter.drawImage(QRectF(0,0,length(edge),length(object->corners[3]-origin)),bitmap);painter.restore();
         }

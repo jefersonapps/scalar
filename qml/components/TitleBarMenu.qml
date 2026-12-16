@@ -24,7 +24,7 @@ Menu {
         contentItem: RowLayout {
             spacing: Theme.xl
             Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: entry.text; elide: Text.ElideNone; color: entry.emphasized ? Theme.accentText : entry.enabled ? Theme.text : Theme.secondary; font: entry.font; verticalAlignment: Text.AlignVCenter }
-            Text { visible: text!=="" && text!=="Sem atalho"; text: entry.action && entry.action.commandId ? App.commands.labels[entry.action.commandId] : ""; color: entry.emphasized ? Qt.rgba(1,1,1,.85) : Theme.secondary; font.pixelSize: Theme.caption }
+            Text { visible: text!=="" && text!==qsTranslate("Scalar", "Sem atalho"); text: entry.action && entry.action.commandId ? App.commands.labels[entry.action.commandId] : ""; color: entry.emphasized ? Qt.rgba(1,1,1,.85) : Theme.secondary; font.pixelSize: Theme.caption }
         }
         indicator: Icon { name: "check"; width: Theme.lg; height: Theme.lg; x: Theme.sm; y: (entry.height-height)/2; visible: entry.checkable && entry.checked; color: entry.emphasized ? Theme.accentText : Theme.text }
         background: Rectangle {

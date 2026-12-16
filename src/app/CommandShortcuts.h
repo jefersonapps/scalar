@@ -25,7 +25,7 @@ public:
 signals:
     void changed();
 private:
-    struct Definition { QString id,label,category; QStringList keys; };
+    struct Definition { QString id,label,category; QStringList keys; QString displayLabel() const; };
     QList<Definition> definitions_;
     QVariantMap bindings_;
     Library* library_=nullptr;

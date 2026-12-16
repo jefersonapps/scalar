@@ -35,6 +35,6 @@ Item {
             }
         }
     },
-    IconButton { objectName: root.objectName+"Previous"; anchors.left: parent.left; implicitWidth: 24; implicitHeight: 32; padding: 4; height: parent.height; visible: root.overflowing; enabled: scroll.contentX>.5; iconName: "back"; label: "Opções anteriores"; onClicked: scroll.contentX=Math.max(0,scroll.contentX-scroll.width*.7) },
-    IconButton { objectName: root.objectName+"Next"; anchors.right: parent.right; anchors.rightMargin: root.trailingWidth; implicitWidth: 24; implicitHeight: 32; padding: 4; height: parent.height; visible: root.overflowing; enabled: scroll.contentX+scroll.width<scroll.contentWidth-.5; iconName: "forward"; label: "Mais opções"; onClicked: scroll.contentX=Math.min(scroll.contentWidth-scroll.width,scroll.contentX+scroll.width*.7) }]
+    IconButton { objectName: root.objectName+"Previous"; anchors.left: parent.left; implicitWidth: 24; implicitHeight: 32; padding: 4; height: parent.height; visible: root.overflowing; enabled: scroll.contentX>.5; iconName: "back"; label: qsTranslate("Scalar", "Opções anteriores"); onClicked: scroll.contentX=Math.max(0,scroll.contentX-scroll.width*.7) },
+    IconButton { objectName: root.objectName+"Next"; anchors.right: parent.right; anchors.rightMargin: root.trailingWidth; implicitWidth: 24; implicitHeight: 32; padding: 4; height: parent.height; visible: root.overflowing; enabled: scroll.contentX+scroll.width<scroll.contentWidth-.5; iconName: "forward"; label: qsTranslate("Scalar", "Mais opções"); onClicked: scroll.contentX=Math.min(scroll.contentWidth-scroll.width,scroll.contentX+scroll.width*.7) }]
 }

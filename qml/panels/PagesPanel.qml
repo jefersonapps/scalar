@@ -36,8 +36,8 @@ C.GlassPopover {
         spacing: Theme.controlGap
         RowLayout {
             id: heading
-            Text { text: "Páginas · " + App.pageCount; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
-            C.IconButton { compact: true; iconName: "close"; label: "Fechar páginas"; onClicked: root.close() }
+            Text { text: qsTranslate("Scalar", "Páginas · ") + App.pageCount; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            C.IconButton { compact: true; iconName: "close"; label: qsTranslate("Scalar", "Fechar páginas"); onClicked: root.close() }
         }
         GridView {
             id: grid
@@ -57,7 +57,7 @@ C.GlassPopover {
                     objectName: "deletePageButton_" + pageData.index
                     z: 2
                     anchors.top: parent.top; anchors.right: parent.right; anchors.margins: Theme.xs
-                    compact: true; iconName: "trash"; label: "Excluir página " + (pageData.index + 1)
+                    compact: true; iconName: "trash"; label: qsTranslate("Scalar", "Excluir página ") + (pageData.index + 1)
                     implicitWidth: 26; implicitHeight: 26; padding: 5
                     contentItem: C.Icon { name: "trash"; implicitWidth: 16; implicitHeight: 16; color: Theme.text }
                     background: Rectangle {
@@ -72,8 +72,8 @@ C.GlassPopover {
         }
         RowLayout {
             id: actions
-            C.ActionButton { objectName: "addPageButton"; text: "Nova página"; iconName: "pageAdd"; Layout.fillWidth: true; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.addPage() }
-            C.ActionButton { text: "Duplicar"; iconName: "duplicate"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.duplicatePage() }
+            C.ActionButton { objectName: "addPageButton"; text: qsTranslate("Scalar", "Nova página"); iconName: "pageAdd"; Layout.fillWidth: true; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.addPage() }
+            C.ActionButton { text: qsTranslate("Scalar", "Duplicar"); iconName: "duplicate"; enabled: !App.documentBusy && App.pageCount < 1000; onClicked: App.duplicatePage() }
         }
     }
 }

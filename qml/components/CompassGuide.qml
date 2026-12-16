@@ -84,7 +84,7 @@ Item {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.canvas.compassLocked = !root.canvas.compassLocked }
                 Accessible.role: Accessible.Button
-                Accessible.name: root.canvas.compassLocked ? "Destravar abertura do compasso" : "Travar abertura do compasso"
+                Accessible.name: root.canvas.compassLocked ? qsTranslate("Scalar", "Destravar abertura do compasso") : qsTranslate("Scalar", "Travar abertura do compasso")
                 Accessible.checkable: true
                 Accessible.checked: root.canvas.compassLocked
             }
@@ -117,7 +117,7 @@ Item {
         Text {
             id: measurementText
             anchors.centerIn: parent
-            text: "r " + root.geometry.mm.toFixed(1) + " mm · Ø " + (root.geometry.mm*2).toFixed(1) + " mm"
+            text: "r " + Theme.decimal(root.geometry.mm.toFixed(1)) + " mm · Ø " + Theme.decimal((root.geometry.mm*2).toFixed(1)) + " mm"
             color: Theme.text; font.pixelSize: Theme.caption
         }
     }

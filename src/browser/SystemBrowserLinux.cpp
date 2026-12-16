@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "SystemBrowser.h"
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -26,7 +27,7 @@ struct SystemBrowser::Native {
 };
 SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std::make_unique<Native>()) {
     native_->timeout.setSingleShot(true);native_->timeout.setInterval(30000);
-    connect(&native_->timeout,&QTimer::timeout,this,[this]{native_->command({{"op","stop"}});fail("O site demorou para responder. Tente recarregar a página.");});
+    connect(&native_->timeout,&QTimer::timeout,this,[this]{native_->command({{"op","stop"}});fail(QCoreApplication::translate("Scalar", "O site demorou para responder. Tente recarregar a página."));});
     connect(&native_->process,&QProcess::readyReadStandardOutput,this,[this]{
         native_->incoming+=native_->process.readAllStandardOutput();
         while(native_->incoming.contains('\n')){
@@ -35,7 +36,7 @@ SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std:
             const auto event=message["event"].toString();
             if(event=="ready"){
                 native_->child.reset(QWindow::fromWinId(message["window"].toString().toULongLong()));
-                if(!native_->child){fail("Não foi possível integrar a janela do navegador.");continue;}
+                if(!native_->child){fail(QCoreApplication::translate("Scalar", "Não foi possível integrar a janela do navegador."));continue;}
                 native_->child->setParent(window());ready_=true;syncGeometry();
                 native_->command({{"op","active"},{"active",window()&&window()->isActive()}});
                 // GtkPlug needs the real XEmbed parent before loading a page.
@@ -52,8 +53,8 @@ SystemBrowser::SystemBrowser(QQuickItem* parent):QQuickItem(parent),native_(std:
         }
     });
     connect(&native_->process,&QProcess::readyReadStandardError,this,[this]{native_->process.readAllStandardError();});
-    connect(&native_->process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError){native_->timeout.stop();ready_=false;fail("Não foi possível iniciar o navegador do sistema. Verifique a instalação do Scalar e do WebKitGTK.");});
-    connect(&native_->process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this]{native_->timeout.stop();native_->child.reset();ready_=false;focused_=false;fail("O navegador foi encerrado. Tente novamente.");});
+    connect(&native_->process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError){native_->timeout.stop();ready_=false;fail(QCoreApplication::translate("Scalar", "Não foi possível iniciar o navegador do sistema. Verifique a instalação do Scalar e do WebKitGTK."));});
+    connect(&native_->process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this]{native_->timeout.stop();native_->child.reset();ready_=false;focused_=false;fail(QCoreApplication::translate("Scalar", "O navegador foi encerrado. Tente novamente."));});
     connect(this,&QQuickItem::windowChanged,this,[this](QQuickWindow* next){
         if(native_->window){native_->window->removeEventFilter(this);disconnect(native_->window,nullptr,this,nullptr);}
         native_->window=next;
@@ -98,7 +99,7 @@ QUrl SystemBrowser::addressUrl(const QString& address){
 void SystemBrowser::fail(const QString& message){error_=message;loading_=false;emit changed();}
 void SystemBrowser::initialize(){
     if(!window()||!isVisible()||native_->process.state()!=QProcess::NotRunning)return;
-    if(QGuiApplication::platformName()!="xcb"){fail("O navegador integrado requer X11/XWayland. Inicie o Scalar com QT_QPA_PLATFORM=xcb.");return;}
+    if(QGuiApplication::platformName()!="xcb"){fail(QCoreApplication::translate("Scalar", "O navegador integrado requer X11/XWayland. Inicie o Scalar com QT_QPA_PLATFORM=xcb."));return;}
     auto host=QCoreApplication::applicationDirPath()+"/scalar-webkit-host";
     if(!QFileInfo::exists(host))host=QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("../libexec/scalar/scalar-webkit-host");
     const auto profile=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/web-profile";QDir().mkpath(profile);

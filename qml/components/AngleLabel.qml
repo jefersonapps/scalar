@@ -6,5 +6,5 @@ Rectangle {
     width: label.implicitWidth + Theme.sm * 2
     height: label.implicitHeight + Theme.xs * 2
     color: Theme.surface; border.color: Theme.accent; radius: Theme.xs
-    Text { id: label; anchors.centerIn: parent; color: Theme.text; font.pixelSize: Theme.caption; text: parent.angle.toFixed(1).replace(/\.0$/, "") + "°" }
+    Text { id: label; anchors.centerIn: parent; color: Theme.text; font.pixelSize: Theme.caption; text: Theme.decimal(Number(parent.angle.toFixed(1))) + "°" }
 }

@@ -94,18 +94,18 @@ ApplicationWindow {
             C.CaptionButtons { visible: windowFrame.integrated; anchors.right: parent.right; height: parent.height; frame: windowFrame; targetWindow: window }
         }
         C.TitleBarMenu {
-            title: "&Ver"
+            title: qsTranslate("Scalar", "&Ver")
             objectName: "viewTitleBarMenu"
             Component.onCompleted: windowFrame.useThemedMenu(this)
-            Action { property string commandId: "fullscreen"; objectName: "viewFullScreenAction"; text: window.visibility===Window.FullScreen ? "Sair da tela cheia" : "Tela cheia"; checkable: true; checked: window.visibility===Window.FullScreen; onTriggered: window.toggleFullScreen() }
+            Action { property string commandId: "fullscreen"; objectName: "viewFullScreenAction"; text: window.visibility===Window.FullScreen ? qsTranslate("Scalar", "Sair da tela cheia") : qsTranslate("Scalar", "Tela cheia"); checkable: true; checked: window.visibility===Window.FullScreen; onTriggered: window.toggleFullScreen() }
         }
         C.TitleBarMenu {
-            title: "&Sobre"
+            title: qsTranslate("Scalar", "&Sobre")
             objectName: "aboutTitleBarMenu"
             Component.onCompleted: windowFrame.useThemedMenu(this)
-            Action { property string commandId: ""; objectName: "developerProfileAction"; text: "Desenvolvedor"; onTriggered: Qt.openUrlExternally("https://github.com/jefersonapps") }
-            Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: "Paleta de comandos"; onTriggered: commandPalette.open() }
-            Action { property string commandId: ""; objectName: "contributeAction"; text: "Contribuir com o projeto"; onTriggered: contribution.open() }
+            Action { property string commandId: ""; objectName: "developerProfileAction"; text: qsTranslate("Scalar", "Desenvolvedor"); onTriggered: Qt.openUrlExternally("https://github.com/jefersonapps") }
+            Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: qsTranslate("Scalar", "Paleta de comandos"); onTriggered: commandPalette.open() }
+            Action { property string commandId: ""; objectName: "contributeAction"; text: qsTranslate("Scalar", "Contribuir com o projeto"); onTriggered: contribution.open() }
         }
     }
     Rectangle {
@@ -206,29 +206,30 @@ ApplicationWindow {
     CommandPaletteDialog { id: commandPalette }
     ContributionDialog { id: contribution }
     ImportPdfDialog { id: pdfImport }
-    FileDialog { id: pdfFile; title: "Importar PDF"; nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
-    FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: "Importar quadro"; nameFilters: ["Quadros Scalar (*.scalar *.board *.zip)"]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }
+    FileDialog { id: pdfFile; title: qsTranslate("Scalar", "Importar PDF"); nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
+    FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: qsTranslate("Scalar", "Importar quadro"); nameFilters: [qsTranslate("Scalar", "Quadros Scalar (*.scalar *.board *.zip)")]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }
     FileDialog {
-        id: saveFile; objectName: "saveBoardFileDialog"; title: "Salvar quadro completo como"
-        fileMode: FileDialog.SaveFile; defaultSuffix: "scalar"; nameFilters: ["Quadro Scalar (*.scalar)"]
+        id: saveFile; objectName: "saveBoardFileDialog"; title: qsTranslate("Scalar", "Salvar quadro completo como")
+        fileMode: FileDialog.SaveFile; defaultSuffix: "scalar"; nameFilters: [qsTranslate("Scalar", "Quadro Scalar (*.scalar)")]
         function openForProject() { selectedFile=App.suggestedSaveFile(currentFolder,App.projectName,"scalar");open() }
         onAccepted: App.saveAs(selectedFile)
     }
     FileDialog {
         id: exportFile; objectName: "exportPdfFileDialog"
-        title: "Exportar todas as páginas como PDF"
+        title: qsTranslate("Scalar", "Exportar todas as páginas como PDF")
         fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF (*.pdf)"]
         function openForProject() { selectedFile=App.suggestedPdfExportFile(currentFolder);open() }
         onAccepted: App.exportPdf(selectedFile)
     }
-    FileDialog { id: imageFile; title: "Importar imagens"; fileMode: FileDialog.OpenFiles; nameFilters: ["Imagens (*.png *.jpg *.jpeg *.webp *.bmp *.svg)"]; onAccepted: { if(pageLoader.item) pageLoader.item.insertImages(selectedFiles) } }
+    FileDialog { id: imageFile; title: qsTranslate("Scalar", "Importar imagens"); fileMode: FileDialog.OpenFiles; nameFilters: [qsTranslate("Scalar", "Imagens (*.png *.jpg *.jpeg *.webp *.bmp *.svg)")]; onAccepted: { if(pageLoader.item) pageLoader.item.insertImages(selectedFiles) } }
     C.ModernDialog {
         id: operationDialog
         objectName: "projectOperationDialog"
         property string operation: "opening"
         property bool wasBusy: false
         property bool openingDelayElapsed: false
-        readonly property bool openingPending: window.operationBusy && operation==="opening" && !App.leaving
+        readonly property bool loadingBoard: operation==="opening" || operation==="importing"
+        readonly property bool openingPending: window.operationBusy && loadingBoard && !App.leaving
         onOpeningPendingChanged: if(!openingPending)openingDelayElapsed=false
         Timer {
             interval: window.progressDialogDelay
@@ -238,9 +239,9 @@ ApplicationWindow {
         }
         function updateOperation() {
             if(App.manualSaving) operation="saving"
-            else if(App.loading) operation="opening"
+            else if(App.loading) operation=App.importingProject ? "importing" : "opening"
             else if(App.pageLoading) {
-                if(!wasBusy || operation!=="opening") operation="page"
+                if(!wasBusy || !loadingBoard) operation="page"
             } else if(App.exporting) operation="export"
             // Keep the completed operation's text during the closing animation.
             wasBusy=window.operationBusy
@@ -248,14 +249,41 @@ ApplicationWindow {
         Component.onCompleted: updateOperation()
         Connections { target: App; function onChanged() { operationDialog.updateOperation() } }
         visible: window.operationBusy && !App.leaving
-                 && (operation!=="opening" || openingDelayElapsed)
+                 && (!loadingBoard || openingDelayElapsed)
                  && (operation!=="saving" || window.slowManualSave)
         closePolicy: Popup.NoAutoClose
         contentItem: ColumnLayout {
             spacing: Theme.lg
             BusyIndicator { objectName: "projectOperationSpinner"; Layout.alignment: Qt.AlignHCenter; running: operationDialog.visible && window.operationBusy && !App.leaving }
-            Text { objectName: "projectOperationTitle"; Layout.fillWidth: true; text: operationDialog.operation==="saving" ? "Salvando quadro" : operationDialog.operation==="opening" ? "Abrindo quadro" : operationDialog.operation==="page" ? "Carregando página" : "Exportando"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
-            Text { Layout.fillWidth: true; text: operationDialog.operation==="opening" ? "Aguarde enquanto a primeira página é preparada." : operationDialog.operation==="page" ? "Aguarde enquanto esta página é preparada." : "Aguarde enquanto o arquivo é gerado. Quadros com muitas páginas podem levar mais tempo."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+            Text {
+                objectName: "projectOperationTitle"
+                Layout.fillWidth: true
+                text: {
+                    switch (operationDialog.operation) {
+                    case "importing": return qsTranslate("Scalar", "Importando quadro")
+                    case "opening": return qsTranslate("Scalar", "Abrindo quadro")
+                    case "page": return qsTranslate("Scalar", "Carregando página")
+                    case "saving": return qsTranslate("Scalar", "Salvando quadro")
+                    default: return qsTranslate("Scalar", "Exportando")
+                    }
+                }
+                color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+                objectName: "projectOperationDescription"
+                Layout.fillWidth: true
+                text: {
+                    switch (operationDialog.operation) {
+                    case "importing": return qsTranslate("Scalar", "Aguarde enquanto o Scalar adiciona o quadro à sua biblioteca.")
+                    case "opening": return qsTranslate("Scalar", "Aguarde enquanto a primeira página é preparada.")
+                    case "page": return qsTranslate("Scalar", "Aguarde enquanto esta página é preparada.")
+                    default: return qsTranslate("Scalar", "Aguarde enquanto o arquivo é gerado. Quadros com muitas páginas podem levar mais tempo.")
+                    }
+                }
+                color: Theme.secondary; font.pixelSize: Theme.body
+                wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
+            }
         }
     }
     C.ModernDialog {
@@ -274,10 +302,10 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: Theme.lg
             BusyIndicator { objectName: "savingBeforeLeavingSpinner"; Layout.alignment: Qt.AlignHCenter; running: App.leaving && App.leaveError===""; visible: running }
-            Text { Layout.fillWidth: true; text: App.leaveError ? "Não foi possível salvar" : "Salvando"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
-            Text { Layout.fillWidth: true; text: App.leaveError || "Aguarde enquanto suas alterações são salvas."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
-            C.ActionButton { objectName: "retryLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: "Tentar novamente"; primary: true; onClicked: App.retryLeaving() }
-            C.ActionButton { objectName: "cancelLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: "Continuar editando"; onClicked: App.cancelLeaving() }
+            Text { Layout.fillWidth: true; text: App.leaveError ? qsTranslate("Scalar", "Não foi possível salvar") : qsTranslate("Scalar", "Salvando"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter }
+            Text { Layout.fillWidth: true; text: App.leaveError || qsTranslate("Scalar", "Aguarde enquanto suas alterações são salvas."); color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+            C.ActionButton { objectName: "retryLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: qsTranslate("Scalar", "Tentar novamente"); primary: true; onClicked: App.retryLeaving() }
+            C.ActionButton { objectName: "cancelLeavingSaveButton"; visible: App.leaveError!==""; Layout.fillWidth: true; text: qsTranslate("Scalar", "Continuar editando"); onClicked: App.cancelLeaving() }
         }
     }
     C.ModernDialog {
@@ -285,10 +313,10 @@ ApplicationWindow {
         closePolicy: Popup.NoAutoClose
         contentItem: ColumnLayout {
             spacing: Theme.lg
-            Text { text: "Suas ideias continuam aqui"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Text { text: "Encontramos alterações de uma sessão não finalizada. Deseja recuperar o último quadro?"; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            C.ActionButton { text: "Recuperar quadro"; primary: true; Layout.fillWidth: true; onClicked: { App.recover(); recovery.close() } }
-            C.ActionButton { text: "Descartar recuperação"; Layout.fillWidth: true; onClicked: { App.discardRecovery(); recovery.close() } }
+            Text { text: qsTranslate("Scalar", "Suas ideias continuam aqui"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            Text { text: qsTranslate("Scalar", "Encontramos alterações de uma sessão não finalizada. Deseja recuperar o último quadro?"); color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            C.ActionButton { text: qsTranslate("Scalar", "Recuperar quadro"); primary: true; Layout.fillWidth: true; onClicked: { App.recover(); recovery.close() } }
+            C.ActionButton { text: qsTranslate("Scalar", "Descartar recuperação"); Layout.fillWidth: true; onClicked: { App.discardRecovery(); recovery.close() } }
         }
     }
     Component.onCompleted: {

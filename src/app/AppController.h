@@ -1,4 +1,5 @@
 #pragma once
+#include <QTranslator>
 #include "documents/Document.h"
 #include "commands/History.h"
 #include "app/CommandShortcuts.h"
@@ -26,6 +27,8 @@ struct OpenProjectResult {
     LoadResult document;
     QHash<QString,TextVisual> texts;
     double scale=8;
+    QString libraryPath;
+    bool reused=false;
 };
 class AppController : public QObject {
     Q_OBJECT
@@ -58,6 +61,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool documentBusy READ documentBusy NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
+    Q_PROPERTY(bool importingProject READ importingProject NOTIFY changed)
     Q_PROPERTY(bool pageImagesLoading READ pageImagesLoading NOTIFY changed)
     Q_PROPERTY(bool pageLoading READ pageLoading NOTIFY changed)
     Q_PROPERTY(bool leaving READ leaving NOTIFY changed)
@@ -66,6 +70,8 @@ class AppController : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QVariantList recentProjects READ recentProjects NOTIFY recentChanged)
     Q_PROPERTY(QVariantList folders READ folders NOTIFY recentChanged)
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    Q_PROPERTY(QString localeName READ localeName NOTIFY languageChanged)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY preferencesChanged)
     Q_PROPERTY(bool reducedEffects READ reducedEffects WRITE setReducedEffects NOTIFY preferencesChanged)
     Q_PROPERTY(bool disableToolbarBlur READ disableToolbarBlur WRITE setDisableToolbarBlur NOTIFY preferencesChanged)
@@ -140,6 +146,7 @@ public:
     bool canRedo() const {if(constructionPlayback())return false;const auto i=histories_.find(page()?page()->id:"");return i!=histories_.end()&&i->second.canRedo();}
     bool dirty() const { return dirty_; }
     bool loading() const { return loading_; }
+    bool importingProject() const { return importingProject_; }
     bool pageImagesLoading() const { return pageImagesPending_||pageOpening_; }
     bool pageLoading() const { return pageOpening_||pageImagesPending_; }
     bool leaving() const { return leaveAction_!=LeaveAction::None; }
@@ -164,6 +171,10 @@ public:
     Q_INVOKABLE QString saveFolder(const QString& id,const QString& name,const QString& color,const QString& parentId={}){const auto result=library_->saveFolder(id,name,color,parentId);if(!result.isEmpty())emit recentChanged();return result;}
     Q_INVOKABLE bool deleteFolder(const QString& id);
     Q_INVOKABLE bool moveProjectToFolder(const QString& projectId,const QString& folderId){if(!library_->moveToFolder(projectId,folderId))return false;emit recentChanged();return true;}
+    QString language() const;
+    QString localeName() const { return localeName_; }
+    static QString resolveLocale(const QString& preference,const QString& displayLanguage);
+    void setLanguage(const QString& value);
     QString theme() const;
     void setTheme(const QString& theme);
     bool reducedEffects() const;
@@ -269,6 +280,7 @@ signals:
     void changed();
     void documentChanged();
     void recentChanged();
+    void languageChanged();
     void preferencesChanged();
     void sessionLatexEnabledChanged();
     void sessionCompassMarkCenterChanged();
@@ -335,6 +347,9 @@ private:
     bool exportPending_=false;
     std::unique_ptr<Library> library_;
     CommandShortcuts commands_;
+    QTranslator english_;
+    QString localeName_;
+    void applyLanguage();
     QString dataDir_,path_,status_,pendingOpenPath_,pendingFolderId_,newProjectDirectory_;
     bool trashPending_=false;
     QTimer autosave_,trashExpiry_;

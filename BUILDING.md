@@ -56,7 +56,7 @@ Instaladores anteriores criavam pastas como `Scalar 1.2.0` e `Scalar 1.2.1`, com
 
 - Visual Studio ou Build Tools com ferramentas C++ x64 e Windows SDK.
 - CMake >= 3.21 e Ninja disponíveis no `PATH`.
-- Qt >= 6.5, kit MSVC x64, com Qt Quick, Quick Controls, Quick Effects, SQL, Concurrent, PDF, SVG e `windeployqt`.
+- Qt >= 6.5, kit MSVC x64, com Qt Quick, Quick Controls, Quick Effects, SQL, Concurrent, PDF, SVG, Linguist Tools e `windeployqt`.
 - Python >= 3.12 para preparar Node e MathJax durante o empacotamento.
 - NSIS instalado.
 
@@ -143,7 +143,7 @@ Para desenvolver o empacotamento usando as dependências locais:
 ```sh
 # Além das dependências de desenvolvimento Linux listadas neste documento:
 sudo apt install curl file patchelf desktop-file-utils imagemagick \
-  qt6-declarative-dev-tools qt6-tools-dev-tools qmake6 \
+  qt6-declarative-dev-tools qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qmake6 \
   libgirepository1.0-dev librsvg2-dev glib-networking \
   bubblewrap xdg-dbus-proxy gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good xvfb xauth
@@ -330,3 +330,14 @@ Reproduza a troca para a borracha e feche o app. O arquivo registra os eventos d
 Valide manualmente criação de quadros, desenho, undo/redo, salvar/reabrir, PDF, LaTeX, temas, DPI e atalhos. Na instalação, confira o ícone e cada combinação das duas opções finais.
 
 Os resultados antigos estão em [Histórico de validação](docs/BUILD_HISTORY.md). Os detalhes das entregas estão em [Milestone 1](docs/MILESTONE_1.md), [Milestone 2](docs/MILESTONE_2.md), [Milestone 3](docs/MILESTONE_3.md), [Milestone 4](docs/MILESTONE_4.md), [Milestone 5](docs/MILESTONE_5.md) e [Exportação PDF](docs/PDF_EXPORT.md).
+
+## Idiomas
+
+O texto de origem é português do Brasil. O Qt compila `translations/scalar_en.ts` com `lrelease` e inclui o catálogo no executável. Use o contexto `Scalar` em `qsTranslate` e `QCoreApplication::translate`. Preserve as entradas consultadas dinamicamente pelos atalhos, pelas formas e pelos padrões de página. Não traduza as chaves salvas na biblioteca.
+
+Para conferir cada idioma em um perfil temporário, execute os comandos abaixo na raiz do projeto.
+
+```powershell
+.\build\Release\scalar.exe --smoke-test --smoke-language en --screenshot build/home-en.png
+.\build\Release\scalar.exe --smoke-test --smoke-language pt-BR --editor --screenshot build/editor-pt.png
+```

@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "SystemBrowser.h"
 #include "BrowserContent.h"
 #include <QDesktopServices>
@@ -110,7 +111,7 @@ void SystemBrowser::navigate(const QString& address){
     const auto target=addressUrl(address);if(target.isEmpty())return;
     url_=target;error_.clear();
 #ifdef Q_OS_WIN
-    if(native_->view&&ready_){native_->beginNavigation(target);loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail("Não foi possível abrir esse endereço.");}
+    if(native_->view&&ready_){native_->beginNavigation(target);loading_=true;const auto value=url_.toString(QUrl::FullyEncoded).toStdWString();if(FAILED(native_->view->Navigate(value.c_str())))fail(QCoreApplication::translate("Scalar", "Não foi possível abrir esse endereço."));}
     else initialize();
 #else
     initialize();
@@ -121,8 +122,8 @@ void SystemBrowser::initialize(){
     if(!window()||!isVisible())return;
 #ifdef Q_OS_WIN
     if(native_->controller||native_->starting)return;
-    if(QGuiApplication::platformName()!=QStringLiteral("windows")){fail("A visualização web requer uma sessão gráfica do Windows.");return;}
-    if(!native_->ole){const auto hr=OleInitialize(nullptr);if(FAILED(hr)){fail("Não foi possível iniciar o navegador do sistema.");return;}native_->ole=true;}
+    if(QGuiApplication::platformName()!=QStringLiteral("windows")){fail(QCoreApplication::translate("Scalar", "A visualização web requer uma sessão gráfica do Windows."));return;}
+    if(!native_->ole){const auto hr=OleInitialize(nullptr);if(FAILED(hr)){fail(QCoreApplication::translate("Scalar", "Não foi possível iniciar o navegador do sistema."));return;}native_->ole=true;}
     native_->starting=true;loading_=true;emit changed();
     const auto directory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/web-profile";
     QDir().mkpath(directory);const auto profile=QDir::toNativeSeparators(directory).toStdWString();
@@ -130,15 +131,15 @@ void SystemBrowser::initialize(){
     const auto result=CreateCoreWebView2EnvironmentWithOptions(nullptr,profile.c_str(),nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([guard,host](HRESULT result,ICoreWebView2Environment* environment)->HRESULT{
             if(!guard||!guard->window()||reinterpret_cast<HWND>(guard->window()->winId())!=host)return S_OK;
-            if(FAILED(result)||!environment){guard->native_->starting=false;guard->fail("O Microsoft Edge WebView2 Runtime não está disponível. Use o navegador externo ou instale o runtime da Microsoft.");return S_OK;}
+            if(FAILED(result)||!environment){guard->native_->starting=false;guard->fail(QCoreApplication::translate("Scalar", "O Microsoft Edge WebView2 Runtime não está disponível. Use o navegador externo ou instale o runtime da Microsoft."));return S_OK;}
             const auto status=environment->CreateCoreWebView2Controller(host,
                 Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([guard,host](HRESULT status,ICoreWebView2Controller* controller)->HRESULT{
                     if(!guard||!guard->window()||reinterpret_cast<HWND>(guard->window()->winId())!=host){if(controller)controller->Close();return S_OK;}
                     auto& browser=*guard;browser.native_->starting=false;
-                    if(FAILED(status)||!controller){browser.fail("Não foi possível criar o painel do navegador.");return S_OK;}
+                    if(FAILED(status)||!controller){browser.fail(QCoreApplication::translate("Scalar", "Não foi possível criar o painel do navegador."));return S_OK;}
                     browser.native_->controller=controller;controller->get_CoreWebView2(&browser.native_->view);
                     controller->put_IsVisible(FALSE);browser.native_->visible=false;
-                    auto* view=browser.native_->view.Get();if(!view){browser.fail("O navegador do sistema não respondeu.");return S_OK;}
+                    auto* view=browser.native_->view.Get();if(!view){browser.fail(QCoreApplication::translate("Scalar", "O navegador do sistema não respondeu."));return S_OK;}
                     EventRegistrationToken token{};
                     view->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>([guard](ICoreWebView2*,ICoreWebView2SourceChangedEventArgs*)->HRESULT{if(guard)guard->updateState();return S_OK;}).Get(),&token);
                     view->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>([guard](ICoreWebView2*,IUnknown*)->HRESULT{if(guard)guard->updateState();return S_OK;}).Get(),&token);
@@ -191,10 +192,10 @@ void SystemBrowser::initialize(){
                                 // Explicit navigation guarantees a GET for the
                                 // retry even when the previous document was a form.
                                 const auto target=native.retryUrl.toString(QUrl::FullyEncoded).toStdWString();
-                                if(FAILED(native.view->Navigate(target.c_str())))guard->fail("Não foi possível recarregar o site. Verifique a conexão.");
+                                if(FAILED(native.view->Navigate(target.c_str())))guard->fail(QCoreApplication::translate("Scalar", "Não foi possível recarregar o site. Verifique a conexão."));
                             });return S_OK;
                         }
-                        guard->fail("Não foi possível carregar o site. Verifique o endereço e a conexão.");return S_OK;
+                        guard->fail(QCoreApplication::translate("Scalar", "Não foi possível carregar o site. Verifique o endereço e a conexão."));return S_OK;
                     }).Get(),&token);
                     // Keep target=_blank links in the research pane.
                     view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>([guard](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* args)->HRESULT{
@@ -210,7 +211,7 @@ void SystemBrowser::initialize(){
                             if(kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED){
                                 if(guard->native_->controller)guard->native_->controller->Close();guard->native_->view.Reset();guard->native_->controller.Reset();guard->native_->bounds={};guard->native_->visible=false;guard->native_->beginNavigation();guard->ready_=false;guard->focused_=false;
                             }
-                            guard->fail("O processo do navegador foi interrompido. Tente recarregar a página.");
+                            guard->fail(QCoreApplication::translate("Scalar", "O processo do navegador foi interrompido. Tente recarregar a página."));
                         });return S_OK;
                     }).Get(),&token);
                     controller->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>([guard](ICoreWebView2Controller*,ICoreWebView2AcceleratorKeyPressedEventArgs* args)->HRESULT{
@@ -238,12 +239,12 @@ void SystemBrowser::initialize(){
                     if(FAILED(registered)){browser.ready_=true;browser.syncGeometry();browser.navigate(browser.url_.toString());}
                     return S_OK;
                 }).Get());
-            if(FAILED(status)){guard->native_->starting=false;guard->fail("Não foi possível criar o navegador do sistema.");}
+            if(FAILED(status)){guard->native_->starting=false;guard->fail(QCoreApplication::translate("Scalar", "Não foi possível criar o navegador do sistema."));}
             return S_OK;
         }).Get());
-    if(FAILED(result)){native_->starting=false;fail("Microsoft Edge WebView2 indisponível. Abra o navegador externo ou instale o WebView2 Runtime.");}
+    if(FAILED(result)){native_->starting=false;fail(QCoreApplication::translate("Scalar", "Microsoft Edge WebView2 indisponível. Abra o navegador externo ou instale o WebView2 Runtime."));}
 #else
-    fail("Nesta plataforma, use o navegador padrão pelo botão Abrir externamente e arraste as imagens para o quadro.");
+    fail(QCoreApplication::translate("Scalar", "Nesta plataforma, use o navegador padrão pelo botão Abrir externamente e arraste as imagens para o quadro."));
 #endif
 }
 void SystemBrowser::syncGeometry(){
@@ -316,17 +317,17 @@ void SystemBrowser::updateState(){
 }
 void SystemBrowser::goBack(){
 #ifdef Q_OS_WIN
-    if(native_->view&&back_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoBack()))fail("Não foi possível voltar à página anterior.");emit changed();}
+    if(native_->view&&back_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoBack()))fail(QCoreApplication::translate("Scalar", "Não foi possível voltar à página anterior."));emit changed();}
 #endif
 }
 void SystemBrowser::goForward(){
 #ifdef Q_OS_WIN
-    if(native_->view&&forward_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoForward()))fail("Não foi possível avançar à próxima página.");emit changed();}
+    if(native_->view&&forward_){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->GoForward()))fail(QCoreApplication::translate("Scalar", "Não foi possível avançar à próxima página."));emit changed();}
 #endif
 }
 void SystemBrowser::reload(){
 #ifdef Q_OS_WIN
-    if(native_->view){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->Reload()))fail("Não foi possível recarregar a página.");emit changed();}else {error_.clear();initialize();}
+    if(native_->view){native_->beginNavigation();loading_=true;error_.clear();if(FAILED(native_->view->Reload()))fail(QCoreApplication::translate("Scalar", "Não foi possível recarregar a página."));emit changed();}else {error_.clear();initialize();}
 #endif
 }
 void SystemBrowser::stop(){

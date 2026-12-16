@@ -113,29 +113,29 @@ C.GlassPanel {
         enabled: !penDrag.dragging
         y: (scroll.height-height)/2
         spacing: Theme.xs
-        C.ToolButton { iconName: "select"; label: "Selecionar ("+App.commands.labels.select+") · Shift para seleção múltipla"; selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }
-        C.ToolButton { objectName: "fragmentToolButton"; iconName: "fragment"; label: "Recortar trecho · selecione uma área e arraste para mover"; selected: root.activeTool === "fragment"; onClicked: root.toolSelected("fragment") }
+        C.ToolButton { iconName: "select"; label: qsTranslate("Scalar", "Selecionar (")+App.commands.labels.select+qsTranslate("Scalar", ") · Shift para seleção múltipla"); selected: root.activeTool === "select"; onClicked: root.toolSelected("select") }
+        C.ToolButton { objectName: "fragmentToolButton"; iconName: "fragment"; label: qsTranslate("Scalar", "Recortar trecho · selecione uma área e arraste para mover"); selected: root.activeTool === "fragment"; onClicked: root.toolSelected("fragment") }
         C.InkToolButton {
             id: penButton;objectName: "penToolButton"; iconName: "pen"
             inkColor: root.penColor
-            label: "Caneta ("+App.commands.labels.pen+") · ajustes na barra superior"
+            label: qsTranslate("Scalar", "Caneta (")+App.commands.labels.pen+qsTranslate("Scalar", ") · ajustes na barra superior")
             selected: root.activeTool === "pen"
             onClicked: { if(root.activeTool === "pen") root.penOptionsRequested(); else root.toolSelected("pen") }
         }
-        C.InkToolButton { id: markerButton;objectName: "markerToolButton"; iconName: "marker";inkColor: root.markerColor; label: "Marcador ("+App.commands.labels.marker+") · Ctrl + clique para preencher uma região"; selected: root.activeTool === "marker"; onClicked: { if(selected) root.penOptionsRequested(); else root.toolSelected("marker") } }
-        C.ToolButton { id: eraserButton;objectName: "eraserToolButton"; iconName: "eraser"; label: "Borracha por trecho ("+App.commands.labels.eraser+")"; selected: root.activeTool === "eraser"; onClicked: { if(root.activeTool === "eraser") root.eraserOptionsRequested(); else root.toolSelected("eraser") } }
-        C.ToolButton { iconName: "hand"; label: "Mover quadro ("+App.commands.labels.hand+")"; selected: root.activeTool === "hand"; onClicked: root.toolSelected("hand") }
-        C.ToolButton { iconName: "text"; label: "Texto e LaTeX ("+App.commands.labels.text+")"; selected: root.activeTool === "text"; onClicked: root.toolSelected("text") }
-        C.IconButton { iconName: "image"; label: "Importar imagem"; onClicked: root.imageRequested() }
-        C.ToolButton { id: shapesButton;objectName: "shapesToolButton"; iconName: "shapes"; label: "Formas geométricas · escolher forma"; selected: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.activeTool) >= 0; onClicked: root.shapeOptionsRequested() }
-        C.ToolButton { id: rulerButton;objectName: "rulerToolButton"; iconName: "ruler"; label: "Régua · ajustes na barra superior"; selected: root.activeTool === "ruler"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("ruler") } }
-        C.ToolButton { objectName: "protractorToolButton"; iconName: "protractor"; label: "Transferidor"; selected: root.activeTool === "protractor"; onClicked: root.toolSelected("protractor") }
-        C.ToolButton { id: compassButton;objectName: "compassToolButton"; iconName: "compass"; label: "Compasso · ajustes na barra superior"; selected: root.activeTool === "compass"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("compass") } }
-        C.ToolButton { objectName: "geometryMagnetButton"; iconName: "magnet"; label: "Ímã · encaixar instrumentos em extremidades e interseções"; selected: root.geometryMagnet; onClicked: root.magnetToggled() }
-        C.IconButton { objectName: "recordConstructionButton"; implicitWidth: 36; implicitHeight: 36; iconName: root.recording ? "stop" : "video"; label: root.recording ? "Parar gravação dos passos" : root.hasRecording ? "Iniciar nova gravação e substituir os passos anteriores" : "Gravar os passos de uma construção"; selected: root.recording; enabled: root.recordingEnabled; onClicked: root.recordingRequested() }
+        C.InkToolButton { id: markerButton;objectName: "markerToolButton"; iconName: "marker";inkColor: root.markerColor; label: qsTranslate("Scalar", "Marcador (")+App.commands.labels.marker+qsTranslate("Scalar", ") · Ctrl + clique para preencher uma região"); selected: root.activeTool === "marker"; onClicked: { if(selected) root.penOptionsRequested(); else root.toolSelected("marker") } }
+        C.ToolButton { id: eraserButton;objectName: "eraserToolButton"; iconName: "eraser"; label: qsTranslate("Scalar", "Borracha por trecho (")+App.commands.labels.eraser+")"; selected: root.activeTool === "eraser"; onClicked: { if(root.activeTool === "eraser") root.eraserOptionsRequested(); else root.toolSelected("eraser") } }
+        C.ToolButton { iconName: "hand"; label: qsTranslate("Scalar", "Mover quadro (")+App.commands.labels.hand+")"; selected: root.activeTool === "hand"; onClicked: root.toolSelected("hand") }
+        C.ToolButton { iconName: "text"; label: qsTranslate("Scalar", "Texto e LaTeX (")+App.commands.labels.text+")"; selected: root.activeTool === "text"; onClicked: root.toolSelected("text") }
+        C.IconButton { iconName: "image"; label: qsTranslate("Scalar", "Importar imagem"); onClicked: root.imageRequested() }
+        C.ToolButton { id: shapesButton;objectName: "shapesToolButton"; iconName: "shapes"; label: qsTranslate("Scalar", "Formas geométricas · escolher forma"); selected: ["line","circle","ellipse","triangle","rectangle"].indexOf(root.activeTool) >= 0; onClicked: root.shapeOptionsRequested() }
+        C.ToolButton { id: rulerButton;objectName: "rulerToolButton"; iconName: "ruler"; label: qsTranslate("Scalar", "Régua · ajustes na barra superior"); selected: root.activeTool === "ruler"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("ruler") } }
+        C.ToolButton { objectName: "protractorToolButton"; iconName: "protractor"; label: qsTranslate("Scalar", "Transferidor"); selected: root.activeTool === "protractor"; onClicked: root.toolSelected("protractor") }
+        C.ToolButton { id: compassButton;objectName: "compassToolButton"; iconName: "compass"; label: qsTranslate("Scalar", "Compasso · ajustes na barra superior"); selected: root.activeTool === "compass"; onClicked: { if(selected) root.geometryOptionsRequested(); else root.toolSelected("compass") } }
+        C.ToolButton { objectName: "geometryMagnetButton"; iconName: "magnet"; label: qsTranslate("Scalar", "Ímã · encaixar instrumentos em extremidades e interseções"); selected: root.geometryMagnet; onClicked: root.magnetToggled() }
+        C.IconButton { objectName: "recordConstructionButton"; implicitWidth: 36; implicitHeight: 36; iconName: root.recording ? "stop" : "video"; label: root.recording ? qsTranslate("Scalar", "Parar gravação dos passos") : root.hasRecording ? qsTranslate("Scalar", "Iniciar nova gravação e substituir os passos anteriores") : qsTranslate("Scalar", "Gravar os passos de uma construção"); selected: root.recording; enabled: root.recordingEnabled; onClicked: root.recordingRequested() }
         Rectangle { width: 1; height: Theme.xl; color: Theme.border }
-        C.IconButton { iconName: "undo"; label: "Desfazer (Ctrl+Z)"; enabled: App.canUndo; onClicked: App.undo() }
-        C.IconButton { iconName: "redo"; label: "Refazer (Ctrl+Shift+Z)"; enabled: App.canRedo; onClicked: App.redo() }
+        C.IconButton { iconName: "undo"; label: qsTranslate("Scalar", "Desfazer (Ctrl+Z)"); enabled: App.canUndo; onClicked: App.undo() }
+        C.IconButton { iconName: "redo"; label: qsTranslate("Scalar", "Refazer (Ctrl+Shift+Z)"); enabled: App.canRedo; onClicked: App.redo() }
     }
     }
 }

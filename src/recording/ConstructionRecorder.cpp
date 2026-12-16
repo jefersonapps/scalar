@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "ConstructionRecorder.h"
 #include "EncoderInstaller.h"
 #include "geometry/Geometry.h"
@@ -85,7 +86,7 @@ QString saveFrame(const Page& page,QRectF region,const QString& path){
     const auto error=paintPage(painter,page,scale);
     painter.end();
     if(!error.isEmpty())return error;
-    return image.save(path,"PNG")?QString{}:QString("Não foi possível gravar um quadro da animação.");
+    return image.save(path,"PNG")?QString{}:QCoreApplication::translate("Scalar", "Não foi possível gravar um quadro da animação.");
 }
 }
 ConstructionRecorder::ConstructionRecorder(QObject* parent):QObject(parent){
@@ -113,7 +114,7 @@ ConstructionRecorder::ConstructionRecorder(QObject* parent):QObject(parent){
         else {error_=failure;recording_=false;queue_.clear();}
         process();emit changed();
     });
-    connect(&exportWorker_,&QFutureWatcher<QString>::finished,this,[this]{error_=exportWorker_.result();exportStatus_=error_.isEmpty()?"Animação exportada":"";emit changed();});
+    connect(&exportWorker_,&QFutureWatcher<QString>::finished,this,[this]{error_=exportWorker_.result();exportStatus_=error_.isEmpty()?QCoreApplication::translate("Scalar", "Animação exportada"):"";emit changed();});
 }
 ConstructionRecorder::~ConstructionRecorder(){
     encoderCancelled_=true;
@@ -150,7 +151,7 @@ void ConstructionRecorder::process(){
         const auto error=saveFrame(page,region,path);
         if(!error.isEmpty())return error;
         QSaveFile state(path+".json");const auto bytes=ProjectStore::serialize(Project{"recording","Construction","","",{page}});
-        if(!state.open(QIODevice::WriteOnly)||state.write(bytes)!=bytes.size()||!state.commit())return QString("Não foi possível guardar os objetos do passo.");
+        if(!state.open(QIODevice::WriteOnly)||state.write(bytes)!=bytes.size()||!state.commit())return QCoreApplication::translate("Scalar", "Não foi possível guardar os objetos do passo.");
         return QString{};
     }));
 }
@@ -159,7 +160,7 @@ void ConstructionRecorder::seek(int value){
     if(recording_||pending()||count()==0)return;
     const auto target=std::clamp(value,0,count()-1);
     auto page=readStep(frames_[target]);
-    if(!page){error_="Não foi possível abrir o passo gravado.";emit changed();return;}
+    if(!page){error_=QCoreApplication::translate("Scalar", "Não foi possível abrir o passo gravado.");emit changed();return;}
     const bool sameStep=position_==target;
     timer_.stop();transitionStart_.reset();transitionEnd_.reset();pausedMs_=0;fraction_=0;
     replay_=std::move(page);position_=target;
@@ -177,7 +178,7 @@ void ConstructionRecorder::scrub(double value){
     if(position_!=index||!transitionEnd_){
         auto start=readStep(frames_[index]);
         auto end=readStep(frames_[index+1]);
-        if(!start||!end){error_="Não foi possível abrir o passo gravado.";emit changed();return;}
+        if(!start||!end){error_=QCoreApplication::translate("Scalar", "Não foi possível abrir o passo gravado.");emit changed();return;}
         transitionStart_=std::move(start);
         transitionEnd_=std::move(end);
         position_=index;
@@ -196,7 +197,7 @@ void ConstructionRecorder::advancePlayback(){
     if(!transitionEnd_){
         if(!replay_||position_+1>=count()){timer_.stop();emit changed();return;}
         transitionEnd_=readStep(frames_[position_+1]);
-        if(!transitionEnd_){timer_.stop();error_="Não foi possível abrir o próximo passo.";emit changed();return;}
+        if(!transitionEnd_){timer_.stop();error_=QCoreApplication::translate("Scalar", "Não foi possível abrir o próximo passo.");emit changed();return;}
         transitionStart_=*replay_;
         pausedMs_=0;stepClock_.restart();
     }
@@ -241,7 +242,7 @@ void ConstructionRecorder::deleteStep(int index){
 void ConstructionRecorder::exportAnimation(const QUrl& destination,const QString& format){
     if(recording_||pending()||exporting()||installingEncoder()||count()<2)return;
     error_.clear();exportStatus_.clear();
-    if(!destination.isLocalFile()||(format!="gif"&&format!="mp4")){error_="Escolha um arquivo GIF ou MP4 local.";emit changed();return;}
+    if(!destination.isLocalFile()||(format!="gif"&&format!="mp4")){error_=QCoreApplication::translate("Scalar", "Escolha um arquivo GIF ou MP4 local.");emit changed();return;}
     const auto encoder=constructionEncoder();
     if(encoder.isEmpty()){
         pendingDestination_=destination;pendingFormat_=format;encoderError_.clear();emit encoderRequired();emit changed();return;
@@ -251,18 +252,18 @@ void ConstructionRecorder::exportAnimation(const QUrl& destination,const QString
     const auto output=directory_.filePath("export."+format);
     const auto region=region_;
     exportWorker_.setFuture(QtConcurrent::run([encoder,frames,output,target,format,region]{
-        QTemporaryDir sequence;if(!sequence.isValid())return QString("Não foi possível preparar a exportação.");
+        QTemporaryDir sequence;if(!sequence.isValid())return QCoreApplication::translate("Scalar", "Não foi possível preparar a exportação.");
         int frame=0;
         const auto nextPath=[&]{return sequence.filePath(QString::number(frame++)+".png");};
         auto previous=readStep(frames.first());
-        if(!previous||!QFile::copy(frames.first(),nextPath()))return QString("Não foi possível preparar o primeiro passo.");
+        if(!previous||!QFile::copy(frames.first(),nextPath()))return QCoreApplication::translate("Scalar", "Não foi possível preparar o primeiro passo.");
         for(int index=1;index<frames.size();++index){
             auto next=readStep(frames[index]);
-            if(!next)return QString("Não foi possível preparar um passo da exportação.");
+            if(!next)return QCoreApplication::translate("Scalar", "Não foi possível preparar um passo da exportação.");
             for(int sample=1;sample<=framesPerStep;++sample){
                 const double progress=double(sample*1000)/(exportFps*drawMs);
                 if(progress>=1){
-                    if(!QFile::copy(frames[index],nextPath()))return QString("Não foi possível copiar um quadro da animação.");
+                    if(!QFile::copy(frames[index],nextPath()))return QCoreApplication::translate("Scalar", "Não foi possível copiar um quadro da animação.");
                 }else{
                     const auto error=saveFrame(growingStep(*previous,*next,progress,frame),region,nextPath());
                     if(!error.isEmpty())return error;
@@ -271,19 +272,19 @@ void ConstructionRecorder::exportAnimation(const QUrl& destination,const QString
             previous=std::move(next);
         }
         for(int sample=0;sample<framesPerStep-1;++sample)
-            if(!QFile::copy(frames.last(),nextPath()))return QString("Não foi possível preparar o último passo.");
+            if(!QFile::copy(frames.last(),nextPath()))return QCoreApplication::translate("Scalar", "Não foi possível preparar o último passo.");
         const auto pattern=sequence.filePath("%d.png");
         QProcess process;QStringList args{"-y","-v","error","-framerate",QString::number(exportFps),"-start_number","0","-i",pattern};
         if(format=="mp4")args<<"-c:v"<<"libx264"<<"-pix_fmt"<<"yuv420p"<<"-r"<<"30"<<"-movflags"<<"+faststart";
         else args<<"-filter_complex"<<"[0:v]split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1"<<"-loop"<<"0";
         args<<output;process.start(encoder,args);
-        if(!process.waitForStarted(10000))return QString("Não foi possível iniciar o FFmpeg.");
-        if(!process.waitForFinished(300000)){process.kill();process.waitForFinished();return QString("A exportação excedeu o tempo limite.");}
-        if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return QString("Falha na exportação: ")+QString::fromUtf8(process.readAllStandardError()).left(1000);
+        if(!process.waitForStarted(10000))return QCoreApplication::translate("Scalar", "Não foi possível iniciar o FFmpeg.");
+        if(!process.waitForFinished(300000)){process.kill();process.waitForFinished();return QCoreApplication::translate("Scalar", "A exportação excedeu o tempo limite.");}
+        if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return QCoreApplication::translate("Scalar", "Falha na exportação: ")+QString::fromUtf8(process.readAllStandardError()).left(1000);
         QFile input(output);QSaveFile result(target);
-        if(!input.open(QIODevice::ReadOnly)||!result.open(QIODevice::WriteOnly))return QString("Não foi possível salvar a animação no local escolhido.");
-        while(!input.atEnd()){const auto bytes=input.read(1024*1024);if(bytes.isEmpty()&&input.error()!=QFile::NoError)return QString("Falha ao ler a animação exportada.");if(result.write(bytes)!=bytes.size())return QString("Falha ao gravar a animação.");}
-        return result.commit()?QString{}:QString("Não foi possível concluir o arquivo exportado.");
+        if(!input.open(QIODevice::ReadOnly)||!result.open(QIODevice::WriteOnly))return QCoreApplication::translate("Scalar", "Não foi possível salvar a animação no local escolhido.");
+        while(!input.atEnd()){const auto bytes=input.read(1024*1024);if(bytes.isEmpty()&&input.error()!=QFile::NoError)return QCoreApplication::translate("Scalar", "Falha ao ler a animação exportada.");if(result.write(bytes)!=bytes.size())return QCoreApplication::translate("Scalar", "Falha ao gravar a animação.");}
+        return result.commit()?QString{}:QCoreApplication::translate("Scalar", "Não foi possível concluir o arquivo exportado.");
     }));emit changed();
 }
 }

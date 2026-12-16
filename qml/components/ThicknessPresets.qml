@@ -21,7 +21,7 @@ RowLayout {
             objectName: "thicknessPreset_"+index
             implicitWidth: 36; implicitHeight: root.buttonHeight
             hoverEnabled: true
-            Accessible.name: "Espessura "+thickness.toLocaleString(Qt.locale(), 'f', 2)+" mm"
+            Accessible.name: qsTranslate("Scalar", "Espessura ")+thickness.toLocaleString(Qt.locale(App.localeName), 'f', 2)+" mm"
             ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: Theme.tooltipDelay
             background: Rectangle { radius: Theme.radiusSmall; color: choice.selected ? Theme.accentSoft : choice.hovered ? Theme.hover : "transparent"; border.color: choice.selected ? Theme.accent : Theme.border }
             contentItem: Item {

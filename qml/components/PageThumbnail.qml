@@ -8,7 +8,7 @@ AbstractButton {
     property bool selected: false
     implicitHeight: Theme.pageTileHeight
     hoverEnabled: true
-    Accessible.name: "Página " + (pageData.index+1) + (pageData.pdf ? " · PDF" : "")
+    Accessible.name: qsTranslate("Scalar", "Página ") + (pageData.index+1) + (pageData.pdf ? " · PDF" : "")
     Accessible.checked: selected
     background: Rectangle { radius: Theme.radiusMedium; color: root.selected ? Theme.accentSoft : root.hovered ? Theme.hover : Theme.surface; border.width: root.selected ? Theme.focusBorder : Theme.hairline; border.color: root.selected ? Theme.accent : Theme.border }
     contentItem: ColumnLayout {
@@ -20,10 +20,10 @@ AbstractButton {
         }
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "Página " + (root.pageData.index+1); color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            Text { text: qsTranslate("Scalar", "Página ") + (root.pageData.index+1); color: Theme.text; font.pixelSize: Theme.caption; Layout.fillWidth: true }
             Icon { visible: root.selected; name: "check"; color: Theme.accent; width: Theme.lg; height: Theme.lg }
         }
-        Text { text: (root.pageData.infinite ? "Infinito" : root.pageData.widthMm.toFixed(0) + " × " + root.pageData.heightMm.toFixed(0) + " mm") + (root.pageData.pdf ? " · PDF" : ""); color: Theme.secondary; font.pixelSize: Theme.caption }
+        Text { text: (root.pageData.infinite ? qsTranslate("Scalar", "Infinito") : root.pageData.widthMm.toFixed(0) + " × " + root.pageData.heightMm.toFixed(0) + " mm") + (root.pageData.pdf ? " · PDF" : ""); color: Theme.secondary; font.pixelSize: Theme.caption }
     }
     padding: Theme.sm
 }

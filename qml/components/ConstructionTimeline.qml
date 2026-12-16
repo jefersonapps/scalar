@@ -21,20 +21,20 @@ GlassPanel {
             ActionButton {
                 objectName: "stopConstructionButton"
                 implicitHeight: 32
-                text: root.width>=600 ? "Parar" : ""
+                text: root.width>=600 ? qsTranslate("Scalar", "Parar") : ""
                 iconName: "stop"
                 destructive: root.recorder.recording
                 enabled: root.recorder.recording || root.recorder.playing || root.recorder.playhead>0
-                tooltip: root.recorder.recording ? "Parar gravação" : "Parar reprodução e voltar ao início"
+                tooltip: root.recorder.recording ? qsTranslate("Scalar", "Parar gravação") : qsTranslate("Scalar", "Parar reprodução e voltar ao início")
                 Accessible.name: tooltip
                 onClicked: {
                     if(root.recorder.recording) root.stopRequested()
                     else root.recorder.seek(0)
                 }
             }
-            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "previousStep"; label: "Passo anterior"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.playhead>0; onClicked: root.recorder.seek(Math.ceil(root.recorder.playhead)-1) }
-            IconButton { objectName: "constructionPlayButton"; implicitWidth: 32; implicitHeight: 32; iconName: root.recorder.playing ? "pause" : "play"; label: root.recorder.playing ? "Pausar construção" : "Reproduzir construção"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>1; onClicked: root.recorder.togglePlayback() }
-            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "nextStep"; label: "Próximo passo"; enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.position<root.recorder.count-1; onClicked: root.recorder.seek(root.recorder.position+1) }
+            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "previousStep"; label: qsTranslate("Scalar", "Passo anterior"); enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.playhead>0; onClicked: root.recorder.seek(Math.ceil(root.recorder.playhead)-1) }
+            IconButton { objectName: "constructionPlayButton"; implicitWidth: 32; implicitHeight: 32; iconName: root.recorder.playing ? "pause" : "play"; label: root.recorder.playing ? qsTranslate("Scalar", "Pausar construção") : qsTranslate("Scalar", "Reproduzir construção"); enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>1; onClicked: root.recorder.togglePlayback() }
+            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "nextStep"; label: qsTranslate("Scalar", "Próximo passo"); enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.position<root.recorder.count-1; onClicked: root.recorder.seek(root.recorder.position+1) }
             Slider {
                 id: scrubber
                 objectName: "constructionTimelineSlider"
@@ -42,7 +42,7 @@ GlassPanel {
                 from: 0; to: Math.max(1,root.recorder.count-1)
                 value: Math.max(0,root.recorder.playhead)
                 enabled: !root.recorder.recording && !root.recorder.pending && root.recorder.count>1
-                Accessible.name: "Passo da construção"
+                Accessible.name: qsTranslate("Scalar", "Passo da construção")
                 onMoved: root.recorder.scrub(value)
                 background: Rectangle {
                     x: scrubber.leftPadding+6; y: scrubber.topPadding+(scrubber.availableHeight-height)/2
@@ -69,14 +69,14 @@ GlassPanel {
                     }
                 }
             }
-            Text { text: root.recorder.position<0 ? Math.max(0,root.recorder.count-1)+" passos" : root.recorder.position+" / "+Math.max(0,root.recorder.count-1); color: Theme.secondary; font.pixelSize: Theme.caption }
+            Text { text: root.recorder.position<0 ? Math.max(0,root.recorder.count-1)+qsTranslate("Scalar", " passos") : root.recorder.position+" / "+Math.max(0,root.recorder.count-1); color: Theme.secondary; font.pixelSize: Theme.caption }
 
             ActionButton {
                 id: exportButton
                 objectName: "constructionExportButton"
                 implicitHeight: 32
-                text: root.width>=600 ? "Exportar" : ""
-                tooltip: "Exportar animação"
+                text: root.width>=600 ? qsTranslate("Scalar", "Exportar") : ""
+                tooltip: qsTranslate("Scalar", "Exportar animação")
                 iconName: "export"
                 readonly property bool busy: root.recorder.exporting
                 readonly property bool completed: root.recorder.exportStatus !== ""
@@ -86,7 +86,7 @@ GlassPanel {
                     else confirmation.stop()
                 }
                 Timer { id: confirmation; interval: 950 }
-                Accessible.name: busy ? "Exportando animação" : success ? "Animação exportada" : tooltip
+                Accessible.name: busy ? qsTranslate("Scalar", "Exportando animação") : success ? qsTranslate("Scalar", "Animação exportada") : tooltip
                 enabled: !root.recorder.recording && !root.recorder.pending && !busy && !root.recorder.installingEncoder && root.recorder.count>1
                 onClicked: exports.open()
                 iconItem.opacity: busy || success ? 0 : 1
@@ -120,7 +120,7 @@ GlassPanel {
                     }
                 }
             }
-            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: "Descartar gravação"; enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting && !root.recorder.installingEncoder; onClicked: root.recorder.clear() }
+            IconButton { implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTranslate("Scalar", "Descartar gravação"); enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting && !root.recorder.installingEncoder; onClicked: root.recorder.clear() }
         }
         Text { visible: root.recorder.error!==""; text: root.recorder.error; color: Theme.danger; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
     }
@@ -130,7 +130,7 @@ GlassPanel {
         width: 200; padding: Theme.sm
         contentItem: MenuAction {
             objectName: "deleteConstructionStep"
-            text: "Apagar passo"; iconName: "deleteStep"
+            text: qsTranslate("Scalar", "Apagar passo"); iconName: "deleteStep"
             enabled: !root.recorder.recording && !root.recorder.pending && !root.recorder.exporting && root.recorder.position>=0
             onClicked: {stepMenu.close();root.recorder.deleteStep(root.recorder.position)}
         }
@@ -140,8 +140,8 @@ GlassPanel {
         y: -height-Theme.sm; x: Math.max(0,root.width-width); width: 220; padding: Theme.sm
         contentItem: ColumnLayout {
             spacing: Theme.xs
-            MenuAction { text: "Vídeo MP4"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("mp4")} }
-            MenuAction { text: "Animação GIF"; iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("gif")} }
+            MenuAction { text: qsTranslate("Scalar", "Vídeo MP4"); iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("mp4")} }
+            MenuAction { text: qsTranslate("Scalar", "Animação GIF"); iconName: "export"; Layout.fillWidth: true; onClicked: {exports.close();root.exportRequested("gif")} }
         }
     }
     Connections {
@@ -156,14 +156,14 @@ GlassPanel {
         contentItem: ColumnLayout {
             spacing: Theme.groupGap
             Text {
-                text: "Instalar FFmpeg"
+                text: qsTranslate("Scalar", "Instalar FFmpeg")
                 color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
             Text {
                 text: root.recorder.installingEncoder
-                    ? (root.recorder.encoderProgress < 91 ? "Baixando o FFmpeg" : "Verificando e preparando o FFmpeg")
-                    : "Para exportar GIFs e vídeos, o Scalar precisa do FFmpeg. Clique em Instalar para baixar e instalar o FFmpeg neste computador. A exportação continuará automaticamente."
+                    ? (root.recorder.encoderProgress < 91 ? qsTranslate("Scalar", "Baixando o FFmpeg") : qsTranslate("Scalar", "Verificando e preparando o FFmpeg"))
+                    : qsTranslate("Scalar", "Para exportar GIFs e vídeos, o Scalar precisa do FFmpeg. Clique em Instalar para baixar e instalar o FFmpeg neste computador. A exportação continuará automaticamente.")
                 color: Theme.secondary; font.pixelSize: Theme.body
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
@@ -172,7 +172,7 @@ GlassPanel {
                 Layout.fillWidth: true
                 from: 0; to: 100; value: root.recorder.encoderProgress
                 indeterminate: value === 0
-                Accessible.name: "Progresso da instalação do FFmpeg"
+                Accessible.name: qsTranslate("Scalar", "Progresso da instalação do FFmpeg")
             }
             Text {
                 text: root.recorder.encoderError
@@ -182,12 +182,12 @@ GlassPanel {
             RowLayout {
                 Layout.fillWidth: true
                 ActionButton {
-                    text: "Cancelar"; Layout.fillWidth: true; Layout.preferredWidth: 1
+                    text: qsTranslate("Scalar", "Cancelar"); Layout.fillWidth: true; Layout.preferredWidth: 1
                     onClicked: {root.recorder.cancelEncoderInstall();encoderDialog.close()}
                 }
                 ActionButton {
                     objectName: "installConstructionEncoderButton"
-                    text: "Instalar"; iconName: "import"; centerIconWithText: true; primary: true
+                    text: qsTranslate("Scalar", "Instalar"); iconName: "import"; centerIconWithText: true; primary: true
                     enabled: !root.recorder.installingEncoder
                     Layout.fillWidth: true; Layout.preferredWidth: 1
                     onClicked: root.recorder.installEncoder()

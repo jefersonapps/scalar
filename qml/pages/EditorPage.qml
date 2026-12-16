@@ -56,7 +56,7 @@ Item {
         id: selectionExport
         objectName: "selectionExportFileDialog"
         property bool svg: false
-        title: svg ? "Exportar seleção como SVG" : "Exportar seleção como PDF"
+        title: svg ? qsTranslate("Scalar", "Exportar seleção como SVG") : qsTranslate("Scalar", "Exportar seleção como PDF")
         fileMode: FileDialog.SaveFile
         defaultSuffix: svg ? "svg" : "pdf"
         nameFilters: svg ? ["SVG (*.svg)"] : ["PDF (*.pdf)"]
@@ -68,16 +68,16 @@ Item {
         width: board.selectedCount>1 ? 400 : 300
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
-            C.MenuAction { objectName: "contextCopySelectionButton"; text: "Copiar seleção"; iconName: "duplicate"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.copySelection();selectionMenu.close()} }
-            C.MenuAction { objectName: "contextCutSelectionButton"; text: "Recortar seleção"; iconName: "fragment"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.cutSelection();selectionMenu.close()} }
-            C.MenuAction { objectName: "contextPasteSelectionButton"; text: "Colar aqui"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.pasteSelection(true)} }
-            C.MenuAction { objectName: "contextClearSelectionButton"; text: "Desfazer seleção"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.clearSelection();selectionMenu.close()} }
-            Text { visible: !board.fragmentSelected && board.selectedCount>0; text: board.selectedCount>1 ? "Alinhar entre os elementos" : (App.pageInfinite ? "Alinhar na área visível" : "Alinhar na página"); color: Theme.secondary; font.pixelSize: Theme.caption }
+            C.MenuAction { objectName: "contextCopySelectionButton"; text: qsTranslate("Scalar", "Copiar seleção"); iconName: "duplicate"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.copySelection();selectionMenu.close()} }
+            C.MenuAction { objectName: "contextCutSelectionButton"; text: qsTranslate("Scalar", "Recortar seleção"); iconName: "fragment"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.cutSelection();selectionMenu.close()} }
+            C.MenuAction { objectName: "contextPasteSelectionButton"; text: qsTranslate("Scalar", "Colar aqui"); Layout.fillWidth: true; onClicked: {selectionMenu.close();board.pasteSelection(true)} }
+            C.MenuAction { objectName: "contextClearSelectionButton"; text: qsTranslate("Scalar", "Desfazer seleção"); Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.clearSelection();selectionMenu.close()} }
+            Text { visible: !board.fragmentSelected && board.selectedCount>0; text: board.selectedCount>1 ? qsTranslate("Scalar", "Alinhar entre os elementos") : (App.pageInfinite ? qsTranslate("Scalar", "Alinhar na área visível") : qsTranslate("Scalar", "Alinhar na página")); color: Theme.secondary; font.pixelSize: Theme.caption }
             C.SelectionAlignmentControls { visible: !board.fragmentSelected && board.selectedCount>0; canvas: board; showReference: true }
             C.SelectionDistributionControls { canvas: board }
-            C.MenuAction { text: "Cortar imagem"; iconName: "crop"; visible: board.selectionName==="Imagem"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.beginImageCrop()} }
-            C.MenuAction { objectName: "contextExportSelectionPdfButton"; text: "Exportar como PDF"; visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
-            C.MenuAction { objectName: "contextExportSelectionSvgButton"; text: "Exportar como SVG"; visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
+            C.MenuAction { text: qsTranslate("Scalar", "Cortar imagem"); iconName: "crop"; visible: board.selectionName==="Imagem"; Layout.fillWidth: true; onClicked: {selectionMenu.close();board.beginImageCrop()} }
+            C.MenuAction { objectName: "contextExportSelectionPdfButton"; text: qsTranslate("Scalar", "Exportar como PDF"); visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(false) }
+            C.MenuAction { objectName: "contextExportSelectionSvgButton"; text: qsTranslate("Scalar", "Exportar como SVG"); visible: !board.fragmentSelected && board.selectedCount>0; Layout.fillWidth: true; enabled: !App.exporting; onClicked: root.exportSelection(true) }
         }
     }
     property var pressedTogglePanel: null
@@ -326,8 +326,8 @@ Item {
             id: detailsHeader
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: Theme.md; height: 40
-            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.detailsMode==="selection" ? "Propriedades da seleção" : root.detailsMode==="background" ? "Fundo e grade" : "Opções da ferramenta"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideNone }
-            C.IconButton { objectName: "closeDetailsButton"; implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTr("Fechar painel"); onClicked: root.closeDetails() }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: root.detailsMode==="selection" ? qsTranslate("Scalar", "Propriedades da seleção") : root.detailsMode==="background" ? qsTranslate("Scalar", "Fundo e grade") : qsTranslate("Scalar", "Opções da ferramenta"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideNone }
+            C.IconButton { objectName: "closeDetailsButton"; implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTranslate("Scalar", "Fechar painel"); onClicked: root.closeDetails() }
         }
         SelectionDetails {
             id: selectionDetails
@@ -361,7 +361,7 @@ Item {
         anchors.leftMargin: Theme.lg;anchors.rightMargin: Theme.lg
         height: root.headerRowHeight
         spacing: Theme.sm
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "editorBackButton"; iconName: "back"; label: "Voltar aos projetos"; enabled: !App.documentBusy; onClicked: root.finishTextThen(function(){ board.cancelStroke();root.backRequested() }) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "editorBackButton"; iconName: "back"; label: qsTranslate("Scalar", "Voltar aos projetos"); enabled: !App.documentBusy; onClicked: root.finishTextThen(function(){ board.cancelStroke();root.backRequested() }) }
         ColumnLayout {
             Layout.preferredWidth: root.width>=1000 ? 120 : 64; Layout.minimumWidth: 48; Layout.maximumWidth: 140; spacing: Theme.xs
             Item {
@@ -397,7 +397,7 @@ Item {
                     Keys.onEscapePressed: { projectTitle.editing=false; board.forceActiveFocus() }
                 }
             }
-            Text { clip: true; Layout.minimumWidth: 0; text: App.pageInfinite ? "Quadro infinito" : App.pageWidth.toFixed(1) + " × " + App.pageHeight.toFixed(1) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone; Layout.fillWidth: true }
+            Text { clip: true; Layout.minimumWidth: 0; text: App.pageInfinite ? qsTranslate("Scalar", "Quadro infinito") : Theme.decimal(App.pageWidth.toFixed(1)) + " × " + Theme.decimal(App.pageHeight.toFixed(1)) + " mm"; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone; Layout.fillWidth: true }
         }
         Rectangle {
             id: contextStrip
@@ -434,28 +434,28 @@ Item {
                 enabled: !App.constructionPlayback
                 contentItem: ColumnLayout {
                 spacing: Theme.menuGap
-                C.MenuAction { objectName: "newBoardInFolderButton"; Layout.fillWidth: true; text: qsTr("Novo quadro"); iconName: "plus"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()})} }
-                C.MenuAction { objectName: "saveBoardAsButton"; Layout.fillWidth: true; text: qsTr("Salvar como"); iconName: "scalar"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.saveAsRequested()} }
+                C.MenuAction { objectName: "newBoardInFolderButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Novo quadro"); iconName: "plus"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.finishNameEdit();root.finishTextThen(function(){board.cancelStroke();App.requestNewInCurrentFolder()})} }
+                C.MenuAction { objectName: "saveBoardAsButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Salvar como"); iconName: "scalar"; enabled: !App.documentBusy; onClicked: {fileOptions.close();root.saveAsRequested()} }
                 C.MenuAction {
-                    Layout.fillWidth: true; text: "Importar"; iconName: "folder"; enabled: !App.documentBusy
+                    Layout.fillWidth: true; text: qsTranslate("Scalar", "Importar"); iconName: "folder"; enabled: !App.documentBusy
                     C.Icon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; name: "chevron"; color: Theme.text }
                     onClicked: importMenu.open()
                     C.TitleBarMenu {
                         id: importMenu
                         y: parent.height+Theme.xs
-                        Action { objectName: "importBoardButton"; text: "Importar quadro"; onTriggered: {fileOptions.close();root.importBoardRequested()} }
-                        Action { objectName: "importPdfButton"; text: "Importar PDF"; onTriggered: {fileOptions.close();root.importPdfRequested()} }
+                        Action { objectName: "importBoardButton"; text: qsTranslate("Scalar", "Importar quadro"); onTriggered: {fileOptions.close();root.importBoardRequested()} }
+                        Action { objectName: "importPdfButton"; text: qsTranslate("Scalar", "Importar PDF"); onTriggered: {fileOptions.close();root.importPdfRequested()} }
                     }
                 }
-                C.MenuAction { objectName: "exportPdfButton"; Layout.fillWidth: true; text: "Exportar PDF"; iconName: "pdfExport"; enabled: !App.documentBusy && !App.exporting; onClicked: {fileOptions.close();root.exportPdfRequested()} }
-                C.MenuAction { visible: root.width<700; Layout.fillWidth: true; text: qsTr("Fundo e grade"); iconName: "background"; onClicked: {fileOptions.close();root.toggleContext("background")} }
-                C.MenuAction { visible: root.width<800; Layout.fillWidth: true; text: qsTr("Navegador"); iconName: "planet"; onClicked: {fileOptions.close();root.toggleBrowser()} }
+                C.MenuAction { objectName: "exportPdfButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Exportar PDF"); iconName: "pdfExport"; enabled: !App.documentBusy && !App.exporting; onClicked: {fileOptions.close();root.exportPdfRequested()} }
+                C.MenuAction { visible: root.width<700; Layout.fillWidth: true; text: qsTranslate("Scalar", "Fundo e grade"); iconName: "background"; onClicked: {fileOptions.close();root.toggleContext("background")} }
+                C.MenuAction { visible: root.width<800; Layout.fillWidth: true; text: qsTranslate("Scalar", "Navegador"); iconName: "planet"; onClicked: {fileOptions.close();root.toggleBrowser()} }
                 }
             }
             C.IconButton {
                 objectName: "closeContextOptions"
                 anchors.right: parent.right; anchors.rightMargin: Theme.xs; y: Theme.sm
-                implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTr("Voltar para a ferramenta")
+                implicitWidth: 32; implicitHeight: 32; iconName: "close"; label: qsTranslate("Scalar", "Voltar para a ferramenta")
                 visible: root.contextMode!=="tool"
                 onClicked: root.showToolOptions()
             }
@@ -475,8 +475,8 @@ Item {
             objectName: "headerActions"
             Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
             spacing: Theme.sm
-        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? "Arquivo" : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(fileOptions)}) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: "Diminuir zoom"; visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1/1.2) }
+        C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? qsTranslate("Scalar", "Arquivo") : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(fileOptions)}) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: qsTranslate("Scalar", "Diminuir zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1/1.2) }
         Item {
             id: zoomControl;objectName: "zoomControl"
             visible: root.width>900
@@ -484,28 +484,28 @@ Item {
             property bool editing: false
             function finish() {
                 if(!editing)return
-                if(zoomInput.acceptableInput)board.setZoom(Number(zoomInput.text)/100)
+                if(zoomInput.acceptableInput)board.setZoom(Theme.parseDecimal(zoomInput.text)/100)
                 editing=false
             }
-            Text { anchors.fill: parent;visible: !zoomControl.editing;text: Number((board.zoom*100).toFixed(1))+"%";color: Theme.secondary;font.pixelSize: Theme.caption;horizontalAlignment: Text.AlignHCenter;verticalAlignment: Text.AlignVCenter }
-            MouseArea { objectName: "zoomValueArea";anchors.fill: parent;visible: !zoomControl.editing;cursorShape: Qt.IBeamCursor;onClicked: { zoomInput.text=Number((board.zoom*100).toFixed(2)).toString();zoomControl.editing=true;zoomInput.forceActiveFocus();zoomInput.selectAll() } }
+            Text { anchors.fill: parent;visible: !zoomControl.editing;text: Theme.decimal(Number((board.zoom*100).toFixed(1)))+"%";color: Theme.secondary;font.pixelSize: Theme.caption;horizontalAlignment: Text.AlignHCenter;verticalAlignment: Text.AlignVCenter }
+            MouseArea { objectName: "zoomValueArea";anchors.fill: parent;visible: !zoomControl.editing;cursorShape: Qt.IBeamCursor;onClicked: { zoomInput.text=Theme.decimal(Number((board.zoom*100).toFixed(2)));zoomControl.editing=true;zoomInput.forceActiveFocus();zoomInput.selectAll() } }
             C.Field {
                 id: zoomInput;objectName: "zoomValueInput"
                 anchors.fill: parent;visible: zoomControl.editing
                 leftPadding: Theme.xs;rightPadding: Theme.xs
                 horizontalAlignment: Text.AlignHCenter
-                validator: DoubleValidator { bottom: 5;top: 800;decimals: 2;locale: "C";notation: DoubleValidator.StandardNotation }
-                Accessible.name: "Zoom em porcentagem, de 5 a 800"
+                validator: DoubleValidator { bottom: 5;top: 800;decimals: 2;locale: App.localeName;notation: DoubleValidator.StandardNotation }
+                Accessible.name: qsTranslate("Scalar", "Zoom em porcentagem, de 5 a 800")
                 onAccepted: { zoomControl.finish();board.forceActiveFocus() }
                 onActiveFocusChanged: if(!activeFocus)zoomControl.finish()
                 Keys.onEscapePressed: { zoomControl.editing=false;board.forceActiveFocus() }
             }
         }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "plus"; label: "Aumentar zoom"; visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1.2) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "fit"; label: "Ajustar página"; onClicked: board.fitPage() }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "fullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? "Sair da tela cheia" : "Tela cheia")+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: backgroundButton; visible: root.width>=700;objectName: "backgroundOptionsButton";iconName: "background"; label: "Personalizar fundo e grade da página"; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("background")}) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? "Fechar navegador lateral" : "Abrir navegador lateral"; selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleBrowser()}) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "plus"; label: qsTranslate("Scalar", "Aumentar zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1.2) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "fit"; label: qsTranslate("Scalar", "Ajustar página"); onClicked: board.fitPage() }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "fullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? qsTranslate("Scalar", "Sair da tela cheia") : qsTranslate("Scalar", "Tela cheia"))+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: backgroundButton; visible: root.width>=700;objectName: "backgroundOptionsButton";iconName: "background"; label: qsTranslate("Scalar", "Personalizar fundo e grade da página"); onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("background")}) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? qsTranslate("Scalar", "Fechar navegador lateral") : qsTranslate("Scalar", "Abrir navegador lateral"); selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleBrowser()}) }
         }
     }
     C.GlassPopover {
@@ -517,7 +517,7 @@ Item {
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
             Repeater {
-                model: [{tool:"line",label:"Linha"},{tool:"circle",label:"Círculo"},{tool:"ellipse",label:"Elipse"},{tool:"triangle",label:"Triângulo"},{tool:"rectangle",label:"Retângulo"}]
+                model: [{tool:"line",label:qsTranslate("Scalar", "Linha")},{tool:"circle",label:qsTranslate("Scalar", "Círculo")},{tool:"ellipse",label:qsTranslate("Scalar", "Elipse")},{tool:"triangle",label:qsTranslate("Scalar", "Triângulo")},{tool:"rectangle",label:qsTranslate("Scalar", "Retângulo")}]
                 C.MenuAction {
                     required property var modelData
                     objectName: "pickShape_"+modelData.tool
@@ -573,10 +573,10 @@ Item {
     FileDialog {
         id: constructionExport
         property string format: "mp4"
-        title: "Exportar construção"
+        title: qsTranslate("Scalar", "Exportar construção")
         fileMode: FileDialog.SaveFile
         defaultSuffix: format
-        nameFilters: format==="gif" ? ["Animação GIF (*.gif)"] : ["Vídeo MP4 (*.mp4)"]
+        nameFilters: format==="gif" ? [qsTranslate("Scalar", "Animação GIF (*.gif)")] : [qsTranslate("Scalar", "Vídeo MP4 (*.mp4)")]
         onAccepted: root.recorder.exportAnimation(selectedFile,format)
     }
     C.PageNavigator {

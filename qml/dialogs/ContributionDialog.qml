@@ -14,15 +14,15 @@ C.ModernDialog {
         clipboardText.text=payload ? data.pixPayload : data.pixKey
         clipboardText.selectAll()
         clipboardText.copy()
-        copyFeedback=payload ? "Pix copia e cola copiado." : "Chave Pix copiada."
+        copyFeedback=payload ? qsTranslate("Scalar", "Pix copia e cola copiado.") : qsTranslate("Scalar", "Chave Pix copiada.")
     }
     TextEdit { id: clipboardText; visible: false }
     contentItem: ColumnLayout {
         spacing: Theme.groupGap
         RowLayout {
             Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: "Contribuir com o projeto"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
-            C.IconButton { objectName: "closeContributionButton"; iconName: "close"; label: "Fechar"; onClicked: root.close() }
+            Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Contribuir com o projeto"); color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+            C.IconButton { objectName: "closeContributionButton"; iconName: "close"; label: qsTranslate("Scalar", "Fechar"); onClicked: root.close() }
         }
         Flickable {
             id: scroll
@@ -34,7 +34,7 @@ C.ModernDialog {
             ColumnLayout {
                 id: details
                 width: scroll.width; spacing: Theme.groupGap
-                Text { Layout.fillWidth: true; text: "Ajude a manter o Scalar em desenvolvimento. Sua contribuição é voluntária e pode ser de qualquer valor."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Ajude a manter o Scalar em desenvolvimento. Sua contribuição é voluntária e pode ser de qualquer valor."); color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: Math.min(232,details.width); Layout.preferredHeight: width
@@ -45,21 +45,21 @@ C.ModernDialog {
                         source: "qrc:/assets/donations/pix.png"
                         fillMode: Image.PreserveAspectFit; smooth: false; mipmap: false
                         Accessible.role: Accessible.Graphic
-                        Accessible.name: "QR Code Pix para contribuir com o projeto"
+                        Accessible.name: qsTranslate("Scalar", "QR Code Pix para contribuir com o projeto")
                     }
                 }
-                Text { Layout.fillWidth: true; text: "Escaneie com o aplicativo do seu banco e escolha o valor."; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+                Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Escaneie com o aplicativo do seu banco e escolha o valor."); color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
                 Text { Layout.fillWidth: true; text: data.receiverName; color: Theme.text; font.pixelSize: Theme.body; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
-                Text { text: "Chave Pix aleatória"; color: Theme.secondary; font.pixelSize: Theme.caption }
-                C.Field { objectName: "contributionPixKey"; Layout.fillWidth: true; text: data.pixKey; readOnly: true; font.pixelSize: Theme.caption; Accessible.name: "Chave Pix aleatória" }
+                Text { text: qsTranslate("Scalar", "Chave Pix aleatória"); color: Theme.secondary; font.pixelSize: Theme.caption }
+                C.Field { objectName: "contributionPixKey"; Layout.fillWidth: true; text: data.pixKey; readOnly: true; font.pixelSize: Theme.caption; Accessible.name: qsTranslate("Scalar", "Chave Pix aleatória") }
             }
             ScrollBar.vertical: C.OverlayScrollBar { x: scroll.width-width; height: scroll.height }
         }
         GridLayout {
             Layout.fillWidth: true; columns: root.width<400 ? 1 : 2
             columnSpacing: Theme.controlGap; rowSpacing: Theme.controlGap
-            C.ActionButton { objectName: "copyPixKeyButton"; Layout.fillWidth: true; text: "Copiar chave"; onClicked: root.copyPix(false) }
-            C.ActionButton { objectName: "copyPixPayloadButton"; Layout.fillWidth: true; primary: true; text: "Copiar Pix copia e cola"; onClicked: root.copyPix(true) }
+            C.ActionButton { objectName: "copyPixKeyButton"; Layout.fillWidth: true; text: qsTranslate("Scalar", "Copiar chave"); onClicked: root.copyPix(false) }
+            C.ActionButton { objectName: "copyPixPayloadButton"; Layout.fillWidth: true; primary: true; text: qsTranslate("Scalar", "Copiar Pix copia e cola"); onClicked: root.copyPix(true) }
         }
         Text { Layout.fillWidth: true; text: root.copyFeedback; color: Theme.secondary; font.pixelSize: Theme.caption; Accessible.role: Accessible.StaticText; Accessible.name: text; Layout.minimumHeight: Theme.lg }
     }

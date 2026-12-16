@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "AppController.h"
 #include "AppBackup.h"
 #include "input/NumericFieldCursor.h"
@@ -36,6 +37,38 @@
 Q_LOGGING_CATEGORY(appLog,"scalar.app")
 namespace scalar {
 namespace {
+// Imports receive a new library ID. All other persisted fields, including
+// page and object IDs, must match before an existing board may be reused.
+bool sameBoard(const Project& left,const Project& right){
+    if(left.name!=right.name||left.createdAt!=right.createdAt||left.updatedAt!=right.updatedAt
+       ||left.pages.size()!=right.pages.size())return false;
+    QSet<QString> comparedPdfs;
+    for(std::size_t i=0;i<left.pages.size();++i){
+        if(left.pages[i].id!=right.pages[i].id)return false;
+        auto a=ProjectStore::resolvePage(left.pages[i]);
+        auto b=ProjectStore::resolvePage(right.pages[i]);
+        if(!a||!b)return false;
+        auto& first=a.project.pages.front();
+        auto& second=b.project.pages.front();
+        if(first.pdf.has_value()!=second.pdf.has_value())return false;
+        if(first.pdf){
+            auto& x=*first.pdf;
+            auto& y=*second.pdf;
+            if(x.assetId!=y.assetId||!x.data||!y.data)return false;
+            const auto key=QString::fromStdString(x.assetId);
+            if(!comparedPdfs.contains(key)&&*x.data!=*y.data)return false;
+            comparedPdfs.insert(key);
+            // Compare PDF references without base64-encoding entire documents.
+            x.data.reset();
+            y.data.reset();
+        }
+        Project pageA{left.id,left.name,left.createdAt,left.updatedAt,{std::move(first)}};
+        Project pageB{left.id,left.name,left.createdAt,left.updatedAt,{std::move(second)}};
+        if(ProjectStore::serialize(pageA)!=ProjectStore::serialize(pageB))return false;
+    }
+    return true;
+}
+
 bool sameTextVisual(const TextObject& a,const TextObject& b){
     return a.source==b.source&&a.fontFamily==b.fontFamily&&a.style.rgba==b.style.rgba
         &&a.lineSpacing==b.lineSpacing&&a.fontSizePt==b.fontSizePt&&a.boxWidthMm==b.boxWidthMm&&a.boxHeightMm==b.boxHeightMm
@@ -54,6 +87,47 @@ OpenProjectResult prepareOpenedProject(LoadResult loaded,double scale){
         result.texts.insert(QString::fromStdString(text.id),textVisual(text,scale*gain,background));
     }
     return result;
+}
+std::optional<OpenProjectResult> matchingBoard(const Project& project,const QVariantList& candidates,double scale){
+    for(const auto& value:candidates){
+        const auto entry=value.toMap();
+        const auto path=entry.value("path").toString();
+        if(entry.value("name").toString()!=QString::fromStdString(project.name)||
+           entry.value("updated").toString()!=QString::fromStdString(project.updatedAt))continue;
+        auto stored=ProjectStore::load(path,ImageLoading::FirstPage);
+        if(!stored||QString::fromStdString(stored.project.id)!=entry.value("id").toString())continue;
+        if(!sameBoard(project,stored.project))continue;
+        auto opened=prepareOpenedProject(std::move(stored),scale);
+        opened.libraryPath=path;
+        opened.reused=true;
+        return opened;
+    }
+    return std::nullopt;
+}
+OpenProjectResult loadBoardFile(const QString& source,const QVariantList& candidates,
+                                const QString& projectsDir,double scale,bool importCopy){
+    auto result=ProjectStore::load(source,ImageLoading::FirstPage);
+    if(!result)return prepareOpenedProject(std::move(result),scale);
+
+    // Registered paths are already unambiguous when navigating the library.
+    const bool registered=!candidates.isEmpty()&&candidates.first().toMap()["path"].toString()==source;
+    if(!importCopy&&registered)return prepareOpenedProject(std::move(result),scale);
+    if(auto match=matchingBoard(result.project,candidates,scale))return std::move(*match);
+
+    // An edited external copy can still carry a registered board's ID.
+    // Never replace the existing library record with the other version.
+    const auto sourceId=QString::fromStdString(result.project.id);
+    const bool collision=std::any_of(candidates.cbegin(),candidates.cend(),[&](const QVariant& entry){
+        return entry.toMap()["id"].toString()==sourceId;
+    });
+    if(!importCopy&&!collision)return prepareOpenedProject(std::move(result),scale);
+    result.project.id=newId();
+    const auto path=projectsDir+"/"+QString::fromStdString(result.project.id)+".scalar";
+    result.error=ProjectStore::save(path,result.project);
+    if(result.error.isEmpty())saveThumbnail(result.project,path+".png");
+    auto opened=prepareOpenedProject(std::move(result),scale);
+    opened.libraryPath=path;
+    return opened;
 }
 void applyWindowTheme(QWindow* window,bool dark){
 #ifdef Q_OS_WIN
@@ -101,6 +175,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     dataDir_=dataDirectory.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppDataLocation):dataDirectory;
     if(const auto error=recoverInterruptedBackup(dataDir_);!error.isEmpty())qFatal("%s",qPrintable(error));
     QDir().mkpath(dataDir_+"/projects"); library_=std::make_unique<Library>(dataDir_+"/library.sqlite");
+    applyLanguage();
     commands_.load(library_.get());
     recognitionEnabled_=library_->setting("recognitionEnabled",true).toBool();holdDelay_=std::clamp(library_->setting("holdDelay",1000).toInt(),250,1500);
     shortenGuidedStroke_=library_->setting("shortenGuidedStroke",QSettings().value("pen/shortenGuidedStroke",false)).toBool();
@@ -111,7 +186,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
         const auto mode=theme();const bool dark=mode=="Dark"||(mode=="System"&&systemDark());
         for(auto* window:QGuiApplication::topLevelWindows())applyWindowTheme(window,dark);
     });
-    connect(&exportWatcher_,&QFutureWatcher<QString>::finished,this,[this]{exportPending_=false;const auto error=exportWatcher_.result();status_=error.isEmpty()?"Arquivo exportado":error;emit changed();});
+    connect(&exportWatcher_,&QFutureWatcher<QString>::finished,this,[this]{exportPending_=false;const auto error=exportWatcher_.result();status_=error.isEmpty()?QCoreApplication::translate("Scalar", "Arquivo exportado"):error;emit changed();});
     connect(&duplicateWatcher_,&QFutureWatcher<SaveResult>::finished,this,&AppController::finishDuplicate);
     thumbnailsTimer_.setSingleShot(true);thumbnailsTimer_.setInterval(700);
     connect(&thumbnailsTimer_,&QTimer::timeout,this,[this]{if(inkActive_)thumbnailsTimer_.start();else beginThumbnails();});
@@ -133,7 +208,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
         emit documentChanged();
     });
     connect(&pdfCache_,&PdfRenderCache::failed,this,[this](const QString& error){if(pendingPageId_.empty())pageOpening_=false;status_=error;emit changed();});
-    connect(&pdfWatcher_,&QFutureWatcher<PdfInfo>::finished,this,[this]{pdfPending_=false;pdfInfo_=pdfWatcher_.result();status_=pdfInfo_.error.isEmpty()?"Escolha as páginas para importar":pdfInfo_.error;emit changed();});
+    connect(&pdfWatcher_,&QFutureWatcher<PdfInfo>::finished,this,[this]{pdfPending_=false;pdfInfo_=pdfWatcher_.result();status_=pdfInfo_.error.isEmpty()?QCoreApplication::translate("Scalar", "Escolha as páginas para importar"):pdfInfo_.error;emit changed();});
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
     connect(qGuiApp->styleHints(),&QStyleHints::colorSchemeChanged,this,[this]{emit preferencesChanged();});
 #endif
@@ -162,7 +237,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
         if(!result.error.isEmpty()){status_=result.error;emit changed();return;}
         result.object.properties.zIndex=nextZIndex();images_.insert(QString::fromStdString(result.object.id),result.image);
         history().apply(current(),{{{},CanvasObject(result.object)}},CommandKind::AddObject);mutate();
-        status_="Região preenchida · Ctrl+Z para desfazer";emit changed();
+        status_=QCoreApplication::translate("Scalar", "Região preenchida · Ctrl+Z para desfazer");emit changed();
     });
     connect(&closedLinesWatcher_,&QFutureWatcher<std::optional<ClosedLines>>::finished,this,[this]{
         if(closeLinesRevision_!=revision_){if(active())closeLines(latestLineId_);return;}
@@ -179,7 +254,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
         if(r.action==TrashAction::Delete&&success)success=library_->forgetTrash(r.entry.value("id").toString(),true);
         for(const auto& entry:r.expired)if(!library_->forgetTrash(entry.toMap().value("id").toString(),true))success=false;
         const bool folder=r.entry.value("isFolder").toBool();
-        status_=!success?(!r.error.isEmpty()?r.error:QString("Não foi possível atualizar a lixeira.")):r.action==TrashAction::Move?(folder?"Pasta movida para a lixeira por 30 dias":"Quadro movido para a lixeira por 30 dias"):r.action==TrashAction::Restore?(folder?"Pasta restaurada":"Quadro restaurado"):r.action==TrashAction::Delete?(folder?"Pasta excluída permanentemente":"Quadro excluído permanentemente"):"Pronto para suas ideias";
+        status_=!success?(!r.error.isEmpty()?r.error:QCoreApplication::translate("Scalar", "Não foi possível atualizar a lixeira.")):r.action==TrashAction::Move?(folder?QCoreApplication::translate("Scalar", "Pasta movida para a lixeira por 30 dias"):QCoreApplication::translate("Scalar", "Quadro movido para a lixeira por 30 dias")):r.action==TrashAction::Restore?(folder?QCoreApplication::translate("Scalar", "Pasta restaurada"):QCoreApplication::translate("Scalar", "Quadro restaurado")):r.action==TrashAction::Delete?(folder?QCoreApplication::translate("Scalar", "Pasta excluída permanentemente"):QCoreApplication::translate("Scalar", "Quadro excluído permanentemente")):QCoreApplication::translate("Scalar", "Pronto para suas ideias");
         trashPending_=false;emit recentChanged();emit changed();
     });
     trashExpiry_.setInterval(60*60*1000);connect(&trashExpiry_,&QTimer::timeout,this,&AppController::maintainTrashedProjects);trashExpiry_.start();
@@ -215,7 +290,7 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     });
     recovery_=library_->setting("cleanShutdown","true").toString()=="false"&&QFile::exists(dataDir_+"/session.board");
     library_->setSetting("cleanShutdown","false");
-    status_=library_->error().isEmpty()?"Pronto para suas ideias":library_->error();
+    status_=library_->error().isEmpty()?QCoreApplication::translate("Scalar", "Pronto para suas ideias"):library_->error();
     autosave_.setSingleShot(true); autosave_.setInterval(1600);
     connect(&autosave_,&QTimer::timeout,this,[this]{if(inkActive_)autosave_.start();else beginSave();});
     connect(&saveWatcher_,&QFutureWatcher<SaveResult>::finished,this,&AppController::finishSave);
@@ -224,15 +299,16 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     connect(&renameWatcher_,&QFutureWatcher<SaveResult>::finished,this,&AppController::finishRename);
     connect(&loadWatcher_,&QFutureWatcher<OpenProjectResult>::finished,this,[this]{
         loading_=false;const auto opened=loadWatcher_.result();const auto& result=opened.document;
-        const bool imported=importingProject_;importingProject_=false;
+        const bool imported=importingProject_&&!opened.reused;importingProject_=false;
         if(result){
+            if(!opened.libraryPath.isEmpty())pendingOpenPath_=opened.libraryPath;
             const bool recovered=pendingOpenPath_==dataDir_+"/session.board";
             const auto target=recovered ? dataDir_+"/projects/"+QString::fromStdString(result.project.id)+".board" : pendingOpenPath_;
             if(!imported||openImportedProject_){install(result.project,target,&opened);refreshTextTextures(textRasterRequestedScale_);}
-            library_->remember(QString::fromStdString(result.project.id),QString::fromStdString(result.project.name),target,QString::fromStdString(result.project.updatedAt));
+            if(!opened.reused)library_->remember(QString::fromStdString(result.project.id),QString::fromStdString(result.project.name),target,QString::fromStdString(result.project.updatedAt));
             if(imported&&!pendingImportFolder_.isEmpty())library_->moveToFolder(QString::fromStdString(result.project.id),pendingImportFolder_);
-            emit recentChanged();status_=recovered?"Quadro recuperado":"Projeto aberto";
-            if(imported)status_="Projeto importado e salvo neste dispositivo";
+            emit recentChanged();status_=recovered?QCoreApplication::translate("Scalar", "Quadro recuperado"):QCoreApplication::translate("Scalar", "Projeto aberto");
+            if(imported)status_=QCoreApplication::translate("Scalar", "Projeto importado e salvo neste dispositivo");
             if(recovered||(!imported&&(result.compacted||result.legacyStorage))){
                 // Rewriting storage must preserve the board's last edit time.
                 dirty_=true;
@@ -359,14 +435,14 @@ void AppController::newProject(const QString& name,const QString& preset,double 
     if(loading_)return;
     PageSize size=preset=="A4"?PageSize::a4():preset=="Carta"?PageSize::letter():PageSize{width,height};
     if(preset=="Infinito"){size=PageSize::a4();size.infinite=true;}
-    if(!size.valid()){status_="Use dimensões entre 10 e 5000 mm.";emit changed();return;}
+    if(!size.valid()){status_=QCoreApplication::translate("Scalar", "Use dimensões entre 10 e 5000 mm.");emit changed();return;}
     if(landscape&&size.widthMm<size.heightMm)std::swap(size.widthMm,size.heightMm);
     if(!landscape&&size.widthMm>size.heightMm)std::swap(size.widthMm,size.heightMm);
     if(!flush())return;
-    Project p{newId(),(name.trimmed().isEmpty()?QString("Quadro sem título"):name.trimmed()).toStdString(),now().toStdString(),now().toStdString(),{}};
+    Project p{newId(),(name.trimmed().isEmpty()?QCoreApplication::translate("Scalar", "Quadro sem título"):name.trimmed()).toStdString(),now().toStdString(),now().toStdString(),{}};
     const bool dark=theme()=="Dark"||(theme()=="System"&&systemDark());
     const QColor chosen=pageColor.isEmpty()?QColor(dark?"#000000":"#ffffff"):QColor(pageColor);
-    if(!chosen.isValid()){status_="Cor de página inválida.";emit changed();return;}
+    if(!chosen.isValid()){status_=QCoreApplication::translate("Scalar", "Cor de página inválida.");emit changed();return;}
     const auto rgba=(std::uint32_t(chosen.red())<<24)|(std::uint32_t(chosen.green())<<16)|(std::uint32_t(chosen.blue())<<8)|255;
     p.pages.push_back({newId(),size,rgba,{}});
     for(const auto& preset:backgroundPresets())if(preset.toMap().value("name").toString()==background){std::uint32_t ignored;parseBackground(preset.toMap(),ignored,p.pages[0].backgroundStyle);}
@@ -374,7 +450,7 @@ void AppController::newProject(const QString& name,const QString& preset,double 
     const QString path=directory+"/"+QString::fromStdString(p.id)+".board";
     install(std::move(p),path); mutate(); beginSave();
 }
-void AppController::newDefault(){newProject("Novo quadro",defaultSize(),210,297,defaultLandscape(),defaultBackground());}
+void AppController::newDefault(){newProject(QCoreApplication::translate("Scalar", "Novo quadro"),defaultSize(),210,297,defaultLandscape(),defaultBackground());}
 bool AppController::renameProject(const QString& id,const QString& name){
     const auto label=name.trimmed();
     if(label.isEmpty()||label.size()>120||renamePending_||loading_)return false;
@@ -386,12 +462,12 @@ bool AppController::renameProject(const QString& id,const QString& name){
     const auto entry=library_->project(id);if(entry.isEmpty())return false;
     if(entry.value("name").toString()==label)return true;
     const auto path=entry.value("originalPath").toString(),updated=now();
-    renamePending_=true;status_="Salvando nome do quadro";emit changed();
+    renamePending_=true;status_=QCoreApplication::translate("Scalar", "Salvando nome do quadro");emit changed();
     renameWatcher_.setFuture(QtConcurrent::run([id,label,path,updated]{
         auto loaded=ProjectStore::load(path);
         QString error=loaded.error;
         if(loaded){
-            if(QString::fromStdString(loaded.project.id)!=id)error="O arquivo não corresponde ao quadro.";
+            if(QString::fromStdString(loaded.project.id)!=id)error=QCoreApplication::translate("Scalar", "O arquivo não corresponde ao quadro.");
             else {loaded.project.name=label.toStdString();loaded.project.updatedAt=updated.toStdString();error=ProjectStore::save(path,loaded.project);}
         }
         return SaveResult{error,id,label,path,updated,0};
@@ -401,8 +477,8 @@ bool AppController::renameProject(const QString& id,const QString& name){
 void AppController::finishRename(){
     if(!renamePending_||renameWatcher_.isRunning())return;
     const auto result=renameWatcher_.result();renamePending_=false;
-    if(result.error.isEmpty()){library_->remember(result.id,result.name,result.path,result.updated);emit recentChanged();status_="Nome do quadro atualizado";}
-    else status_="Não foi possível renomear: "+result.error;
+    if(result.error.isEmpty()){library_->remember(result.id,result.name,result.path,result.updated);emit recentChanged();status_=QCoreApplication::translate("Scalar", "Nome do quadro atualizado");}
+    else status_=QCoreApplication::translate("Scalar", "Não foi possível renomear: ")+result.error;
     emit changed();
 }
 QVariantList AppController::searchProjects(const QString& query,const QString& folderId,const QString& scope) const{
@@ -426,7 +502,7 @@ void AppController::newDefaultInFolder(const QString& folderId){
     if(folderId.isEmpty()) { newDefault(); return; }
     bool exists=false;
     for(const auto& entry:folders())if(entry.toMap().value("id").toString()==folderId){exists=true;break;}
-    if(!exists){status_="A pasta não está mais disponível.";emit changed();return;}
+    if(!exists){status_=QCoreApplication::translate("Scalar", "A pasta não está mais disponível.");emit changed();return;}
     pendingFolderId_=folderId;
     newDefault();
 }
@@ -434,7 +510,7 @@ void AppController::mutate(){if(active())recorder_.capture(current());dirty_=tru
 void AppController::addStroke(StrokeObject s){if(!active()||constructionPlayback()||loading_||s.samples.empty())return;s.properties.zIndex=nextZIndex();history().add(current(),std::move(s));mutate();}
 void AppController::fillRegion(Point seed,QColor color,double opacity){
     if(!active()||documentBusy())return;
-    fillPending_=true;fillRevision_=revision_;fillPageId_=current().id;status_="Identificando região fechada";emit changed();
+    fillPending_=true;fillRevision_=revision_;fillPageId_=current().id;status_=QCoreApplication::translate("Scalar", "Identificando região fechada");emit changed();
     const auto snapshot=current();fillWatcher_.setFuture(QtConcurrent::run([snapshot,seed,color,opacity]{return fillInkRegion(snapshot,seed,color,2.,opacity);}));
 }
 std::int64_t AppController::nextZIndex() const{
@@ -458,18 +534,18 @@ void AppController::importImages(const QVariantList& urls,QPointF center){
         if(url.isLocalFile()||url.scheme()=="http"||url.scheme()=="https"||url.scheme()=="data")sources.append(url);
         else if(QFileInfo(value.toString()).isAbsolute())sources.append(QUrl::fromLocalFile(value.toString()));
     }
-    if(sources.isEmpty()){status_="Nenhuma imagem local ou da web foi encontrada.";emit changed();return;}if(sources.size()>32){status_="Importe até 32 imagens por vez.";emit changed();return;}
+    if(sources.isEmpty()){status_=QCoreApplication::translate("Scalar", "Nenhuma imagem local ou da web foi encontrada.");emit changed();return;}if(sources.size()>32){status_=QCoreApplication::translate("Scalar", "Importe até 32 imagens por vez.");emit changed();return;}
     importProjectId_=QString::fromStdString(project_.id);importPageId_=QString::fromStdString(page()->id);const auto size=page()->size;
     imageImportPending_=true;imageWatcher_.setFuture(QtConcurrent::run([sources,center,size]{std::vector<ImportedImage> result;qint64 memory=0;int offset=0;
         for(const auto& source:sources){auto image=importImageUrl(source,{center.x()+offset,center.y()+offset},size);memory+=image.image.sizeInBytes();
-            if(memory>256*1024*1024){result.push_back({{},{},"O lote excede 256 MiB de imagens decodificadas."});break;}
+            if(memory>256*1024*1024){result.push_back({{},{},QCoreApplication::translate("Scalar", "O lote excede 256 MiB de imagens decodificadas.")});break;}
             if(image.error.isEmpty())offset+=3;result.push_back(std::move(image));}return result;
-    }));status_="Importando imagens";emit changed();
+    }));status_=QCoreApplication::translate("Scalar", "Importando imagens");emit changed();
 }
 void AppController::importImageData(QImage image,QPointF center){
     if(!active()||loading_||imageImportPending_||image.isNull())return;
     const auto size=page()->size;importProjectId_=QString::fromStdString(project_.id);importPageId_=QString::fromStdString(page()->id);
-    imageImportPending_=true;imageWatcher_.setFuture(QtConcurrent::run([image=std::move(image),center,size]{return std::vector<ImportedImage>{encodeImage(image,{center.x(),center.y()},size)};}));status_="Importando imagem";emit changed();
+    imageImportPending_=true;imageWatcher_.setFuture(QtConcurrent::run([image=std::move(image),center,size]{return std::vector<ImportedImage>{encodeImage(image,{center.x(),center.y()},size)};}));status_=QCoreApplication::translate("Scalar", "Importando imagem");emit changed();
 }
 void AppController::pasteImage(QPointF center){
     if(!active()||loading_||imageImportPending_)return;
@@ -477,7 +553,7 @@ void AppController::pasteImage(QPointF center){
     if(mime->hasImage())importImageData(QGuiApplication::clipboard()->image(),center);
     else if(mime->hasUrls()&&!mime->urls().isEmpty()){const auto url=mime->urls().first();if(QFileInfo(url.toLocalFile()).suffix().compare("pdf",Qt::CaseInsensitive)==0)inspectPdfFile(url);else {QVariantList urls;for(const auto& u:mime->urls())urls.append(u);importImages(urls,center);}}
     else if(mime->hasText())upsertText({},center,{{"source",mime->text()},{"color",pageColor().lightness()<128?"#f4f4f5":"#263345"}});
-    else {status_="A área de transferência não contém imagem ou texto.";emit changed();}
+    else {status_=QCoreApplication::translate("Scalar", "A área de transferência não contém imagem ou texto.");emit changed();}
 }
 void AppController::addShape(ShapeObject shape){const auto id=shape.id;const bool line=shape.kind==ShapeKind::Line;if(!active()||constructionPlayback()||loading_)return;shape.properties.zIndex=nextZIndex();history().apply(current(),{{{},CanvasObject(std::move(shape))}},CommandKind::AddObject);mutate();if(line)closeLines(id);}
 void AppController::changeObjects(std::vector<ObjectChange> changes,CommandKind kind){if(!active()||constructionPlayback()||loading_||changes.empty())return;history().apply(current(),std::move(changes),kind);mutate();}
@@ -507,7 +583,7 @@ void AppController::beginSave(){
     auto snapshot=project_;const auto path=path_;const auto recovery=dataDir_+"/session.board";const auto rev=revision_;
     const auto cover=library_->coverPath(QString::fromStdString(snapshot.id),path);
     const bool saveCover=coverDirty_||!QFileInfo::exists(cover);
-    status_="Salvando";
+    status_=QCoreApplication::translate("Scalar", "Salvando");
     savePending_=true;
     saveWatcher_.setFuture(QtConcurrent::run([snapshot=std::move(snapshot),path,recovery,rev,saveCover,cover]{
         const auto error=ProjectStore::saveCopies({recovery,path},snapshot);
@@ -526,8 +602,8 @@ void AppController::finishSave(){
             pendingFolderId_.clear();
         }
         emit recentChanged();
-        if(r.revision==revision_ && r.id==QString::fromStdString(project_.id)){dirty_=false;if(r.coverSaved)coverDirty_=false;status_="Salvo neste dispositivo";} else {status_="Alterações pendentes";autosave_.start();}
-    } else {status_="Falha ao salvar: "+r.error;qCWarning(appLog)<<status_;if(leaving()){leaveError_=status_;leaveTimer_.stop();}}
+        if(r.revision==revision_ && r.id==QString::fromStdString(project_.id)){dirty_=false;if(r.coverSaved)coverDirty_=false;status_=QCoreApplication::translate("Scalar", "Salvo neste dispositivo");} else {status_=QCoreApplication::translate("Scalar", "Alterações pendentes");autosave_.start();}
+    } else {status_=QCoreApplication::translate("Scalar", "Falha ao salvar: ")+r.error;qCWarning(appLog)<<status_;if(leaving()){leaveError_=status_;leaveTimer_.stop();}}
     if(!queuedSaveAs_.isEmpty()){
         const auto target=queuedSaveAs_;queuedSaveAs_.clear();saveAs(QUrl::fromLocalFile(target));return;
     }
@@ -538,9 +614,9 @@ void AppController::finishSave(){
 bool AppController::flush(){
     if(duplicatePending_){duplicateWatcher_.waitForFinished();finishDuplicate();}
     if(renamePending_){renameWatcher_.waitForFinished();finishRename();}
-    if(pdfPending_){status_="Aguarde a leitura do PDF.";emit changed();return false;}
-    if(textPending_){status_="Aguarde a conversão do texto.";emit changed();return false;}
-    if(imageImportPending_){status_="Aguarde a importação da imagem.";emit changed();return false;}
+    if(pdfPending_){status_=QCoreApplication::translate("Scalar", "Aguarde a leitura do PDF.");emit changed();return false;}
+    if(textPending_){status_=QCoreApplication::translate("Scalar", "Aguarde a conversão do texto.");emit changed();return false;}
+    if(imageImportPending_){status_=QCoreApplication::translate("Scalar", "Aguarde a importação da imagem.");emit changed();return false;}
     autosave_.stop();
     if(savePending_){saveWatcher_.waitForFinished();finishSave();}
     if(active()&&dirty_){beginSave();saveWatcher_.waitForFinished();finishSave();}
@@ -563,24 +639,25 @@ void AppController::requestImportProject(const QUrl& url,const QString& folderId
 }
 void AppController::beginProjectImport(){
     const auto source=pendingImportSource_;pendingImportSource_.clear();
-    const auto id=newId();const auto target=dataDir_+"/projects/"+QString::fromStdString(id)+".scalar";
-    loading_=true;importingProject_=true;pendingOpenPath_=target;pendingFolderId_.clear();status_="Importando projeto";
+    const auto projectsDir=dataDir_+"/projects";
+    loading_=true;importingProject_=true;pendingOpenPath_.clear();pendingFolderId_.clear();status_=QCoreApplication::translate("Scalar", "Importando quadro");
     const double scale=std::pow(2.,std::ceil(std::log2(std::clamp(textRasterRequestedScale_*1.5,1.,64.))));
-    loadWatcher_.setFuture(QtConcurrent::run([source,target,id,scale]{
-        auto result=ProjectStore::load(source,ImageLoading::FirstPage);if(!result)return prepareOpenedProject(std::move(result),scale);
-        // Keep all document metadata and assets, with an independent library identity.
-        result.project.id=id;result.error=ProjectStore::save(target,result.project);
-        if(result.error.isEmpty())saveThumbnail(result.project,target+".png");
-        return prepareOpenedProject(std::move(result),scale);
-    }));emit changed();
+    // Snapshot on the SQLite owner thread. Explicit drops into library
+    // folders remain copy operations. File reads run on the worker.
+    const auto candidates=openImportedProject_&&source.endsWith(".scalar",Qt::CaseInsensitive)
+        ?library_->importCandidates(source):QVariantList{};
+    loadWatcher_.setFuture(QtConcurrent::run(loadBoardFile,source,candidates,projectsDir,scale,true));
+    emit changed();
 }
 void AppController::openPath(const QString& path){
-    for(const auto& value:library_->trash()){const auto e=value.toMap();if(QFileInfo(e["originalPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()||QFileInfo(e["trashPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){status_="Restaure o quadro na lixeira antes de abri-lo.";emit changed();return;}}
+    for(const auto& value:library_->trash()){const auto e=value.toMap();if(QFileInfo(e["originalPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()||QFileInfo(e["trashPath"].toString()).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){status_=QCoreApplication::translate("Scalar", "Restaure o quadro na lixeira antes de abri-lo.");emit changed();return;}}
     if(leaving()||trashPending_||loading_||pageLoading())return;
     if(active()&&(dirty_||savePending_)){pendingOpenPath_=path;beginLeaving(LeaveAction::OpenProject);return;}
-    if(!flush())return;loading_=true;pendingOpenPath_=path;status_="Abrindo projeto";
+    if(!flush())return;loading_=true;pendingOpenPath_=path;status_=QCoreApplication::translate("Scalar", "Abrindo projeto");
     const double scale=std::pow(2.,std::ceil(std::log2(std::clamp(textRasterRequestedScale_*1.5,1.,64.))));
-    loadWatcher_.setFuture(QtConcurrent::run([path,scale]{return prepareOpenedProject(ProjectStore::load(path,ImageLoading::FirstPage),scale);}));emit changed();
+    const auto candidates=path.endsWith(".scalar",Qt::CaseInsensitive)?library_->importCandidates(path):QVariantList{};
+    loadWatcher_.setFuture(QtConcurrent::run(loadBoardFile,path,candidates,dataDir_+"/projects",scale,false));
+    emit changed();
 }
 void AppController::home(){if(loading_||pageLoading()||!flush())return;++projectGeneration_;preparedPages_.clear();project_={};status_.clear();currentPage_=0;images_.clear();preparedImages_.clear();textRasterInputs_.clear();textMeshes_.clear();textMathColors_.clear();textSizes_.clear();histories_.clear();thumbnails_.clear();dirtyThumbnails_.clear();requestedThumbnails_.clear();renderingThumbnails_.clear();pdfCache_.clear();thumbnailsTimer_.stop();++revision_;emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();}
 void AppController::requestNewInCurrentFolder(){if(active()&&!loading_&&!leaving())beginLeaving(LeaveAction::NewProject);}
@@ -640,7 +717,7 @@ void AppController::applyBackgroundPreset(const QString& name){for(const auto& p
 void AppController::saveBackgroundPreset(const QString& name,const QVariantMap& values){
     std::uint32_t color;BackgroundStyle style;const auto label=name.trimmed();
     if(label.isEmpty()||label.size()>80||!parseBackground(values,color,style))return;
-    for(const auto& builtin:builtinBackgrounds())if(builtin.toMap().value("name").toString()==label){status_="Escolha um nome diferente dos presets padrão.";emit changed();return;}
+    for(const auto& builtin:builtinBackgrounds())if(builtin.toMap().value("name").toString()==label){status_=QCoreApplication::translate("Scalar", "Escolha um nome diferente dos presets padrão.");emit changed();return;}
     if(library_->saveBackgroundPreset(label,backgroundValues(color,style)))emit preferencesChanged();
 }
 
@@ -690,26 +767,26 @@ void AppController::upsertText(const QString& id,QPointF position,const QVariant
     t.source=source.toStdString();t.fontFamily=v.value("fontFamily",defaultTextFont()).toString().toStdString();t.fontSizePt=v.value("fontSizePt",16).toDouble();t.lineSpacing=v.value("lineSpacing",1).toDouble();t.bold=v.value("bold",false).toBool();t.italic=v.value("italic",false).toBool();t.alignment=v.value("alignment",0).toInt();
     t.boxWidthMm=v.value("boxWidthMm",t.boxWidthMm).toDouble();t.boxHeightMm=v.value("boxHeightMm",t.boxHeightMm).toDouble();
     if(t.fontFamily.empty())t.fontFamily=defaultTextFont().toStdString();
-    if(!std::isfinite(t.boxWidthMm)||!std::isfinite(t.boxHeightMm)||t.boxWidthMm<0||t.boxWidthMm>10000||t.boxHeightMm<0||t.boxHeightMm>10000){textError_="Dimensões da caixa de texto inválidas.";emit changed();return;}
-    if(source.trimmed().isEmpty()||t.source.size()>32768||!c.isValid()||!std::isfinite(t.fontSizePt)||!std::isfinite(t.lineSpacing)||t.lineSpacing<.5||t.lineSpacing>3||t.fontSizePt<6||t.fontSizePt>144||t.alignment<0||t.alignment>3){textError_="Use texto de até 32 KiB e tamanho de 6 a 144 pt.";emit changed();return;}
+    if(!std::isfinite(t.boxWidthMm)||!std::isfinite(t.boxHeightMm)||t.boxWidthMm<0||t.boxWidthMm>10000||t.boxHeightMm<0||t.boxHeightMm>10000){textError_=QCoreApplication::translate("Scalar", "Dimensões da caixa de texto inválidas.");emit changed();return;}
+    if(source.trimmed().isEmpty()||t.source.size()>32768||!c.isValid()||!std::isfinite(t.fontSizePt)||!std::isfinite(t.lineSpacing)||t.lineSpacing<.5||t.lineSpacing>3||t.fontSizePt<6||t.fontSizePt>144||t.alignment<0||t.alignment>3){textError_=QCoreApplication::translate("Scalar", "Use texto de até 32 KiB e tamanho de 6 a 144 pt.");emit changed();return;}
     if(v.contains("paragraphs")){
         t.paragraphs.clear();int previous=-1;
         for(const auto& value:v["paragraphs"].toList()){
             const auto p=value.toMap();const int start=p.value("start",-1).toInt(),alignment=p.value("alignment",-1).toInt();
-            if(start<=previous||start>source.size()||alignment<0||alignment>3||(start>0&&source[start-1]!='\n')){textError_="Alinhamento de parágrafo inválido.";emit changed();return;}
+            if(start<=previous||start>source.size()||alignment<0||alignment>3||(start>0&&source[start-1]!='\n')){textError_=QCoreApplication::translate("Scalar", "Alinhamento de parágrafo inválido.");emit changed();return;}
             const double spacing=p["lineSpacing"].toDouble();
-            if(spacing && !(spacing>=.5 && spacing<=3)){textError_="Espaçamento inválido.";emit changed();return;}
+            if(spacing && !(spacing>=.5 && spacing<=3)){textError_=QCoreApplication::translate("Scalar", "Espaçamento inválido.");emit changed();return;}
             t.paragraphs.push_back({std::size_t(start),alignment,spacing});previous=start;
         }
     }
     if(v.contains("formats")){
         t.formats.clear();int previous=0;
         for(const auto& value:v["formats"].toList()){const auto f=value.toMap();const int start=f["start"].toInt(),length=f["length"].toInt();
-            if(start<previous||length<=0||start>source.size()||length>source.size()-start){textError_="Formatação de texto inválida.";emit changed();return;}
+            if(start<previous||length<=0||start>source.size()||length>source.size()-start){textError_=QCoreApplication::translate("Scalar", "Formatação de texto inválida.");emit changed();return;}
             TextFormat span{std::size_t(start),std::size_t(length),f["bold"].toBool(),f["italic"].toBool()};
             span.fontSizePt=f["fontSizePt"].toDouble();
-            if(span.fontSizePt && !(span.fontSizePt>=6 && span.fontSizePt<=144)){textError_="Tamanho de fonte inválido.";emit changed();return;}
-            if(f.contains("color")){const QColor color(f["color"].toString());if(!color.isValid()){textError_="Cor de texto inválida.";emit changed();return;}
+            if(span.fontSizePt && !(span.fontSizePt>=6 && span.fontSizePt<=144)){textError_=QCoreApplication::translate("Scalar", "Tamanho de fonte inválido.");emit changed();return;}
+            if(f.contains("color")){const QColor color(f["color"].toString());if(!color.isValid()){textError_=QCoreApplication::translate("Scalar", "Cor de texto inválida.");emit changed();return;}
                 span.rgba=(std::uint32_t(color.red())<<24)|(std::uint32_t(color.green())<<16)|(std::uint32_t(color.blue())<<8)|color.alpha();}
             t.formats.push_back(span);previous=start+length;
         }
@@ -762,18 +839,18 @@ void AppController::trashProject(const QString& id,bool referenceOnly){
     if(active()||busy())return;auto entry=library_->project(id);if(entry.isEmpty())return;
     if(!QFileInfo::exists(entry.value("originalPath").toString())){
         const bool removed=library_->forgetMissingProject(id);
-        status_=removed ? "Quadro removido da biblioteca" : "Não foi possível remover o quadro da biblioteca.";
+        status_=removed ? QCoreApplication::translate("Scalar", "Quadro removido da biblioteca") : QCoreApplication::translate("Scalar", "Não foi possível remover o quadro da biblioteca.");
         if(removed)emit recentChanged();
         emit changed();
         return;
     }
     if(referenceOnly){
-        status_="O arquivo está disponível novamente. Abra o menu do quadro para tentar outra vez.";
+        status_=QCoreApplication::translate("Scalar", "O arquivo está disponível novamente. Abra o menu do quadro para tentar outra vez.");
         emit changed();
         return;
     }
     entry["trashPath"]=dataDir_+"/trash/"+QUuid::createUuid().toString(QUuid::WithoutBraces)+".board";entry["deletedAt"]=now();
-    if(!library_->recordTrash(entry)){status_="Não foi possível registrar o quadro na lixeira.";emit changed();return;}
+    if(!library_->recordTrash(entry)){status_=QCoreApplication::translate("Scalar", "Não foi possível registrar o quadro na lixeira.");emit changed();return;}
     trashPending_=true;trashWatcher_.setFuture(QtConcurrent::run([entry]{return moveProjectToTrash(entry);}));emit changed();emit recentChanged();
 }
 void AppController::restoreProject(const QString& id){

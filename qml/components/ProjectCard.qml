@@ -16,7 +16,7 @@ AbstractButton {
     implicitWidth: Theme.cardWidth
     implicitHeight: Theme.cardHeight
     hoverEnabled: true
-    Accessible.name: "Abrir " + projectName
+    Accessible.name: qsTranslate("Scalar", "Abrir ") + projectName
     background: Rectangle {
         color: root.hovered ? Theme.hover : Theme.surface
         radius: Theme.radiusLarge
@@ -42,9 +42,9 @@ AbstractButton {
                     Layout.fillWidth: true
                     text: root.projectName
                 }
-                Text { text: Qt.formatDateTime(new Date(root.updated), "dd MMM · hh:mm"); color: Theme.secondary; font.pixelSize: Theme.caption }
+                Text { text: new Date(root.updated).toLocaleString(Qt.locale(App.localeName), App.localeName === "en_US" ? "MMM d · h:mm AP" : "dd MMM · hh:mm"); color: Theme.secondary; font.pixelSize: Theme.caption }
             }
-            IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "pen"; label: "Editar " + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
+            IconButton { objectName: "editProjectButton_"+root.projectId; iconName: "pen"; label: qsTranslate("Scalar", "Editar ") + root.projectName; enabled: !App.busy; onClicked: root.editRequested() }
         }
     }
     padding: Theme.lg

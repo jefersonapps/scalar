@@ -121,8 +121,9 @@ try {
 $priRoot = "$stage.priroot"
 New-Item -ItemType Directory -Path $priRoot | Out-Null
 Copy-Item -LiteralPath $assets -Destination $priRoot -Recurse
+Copy-Item -LiteralPath (Join-Path $rootDir 'packaging\msix\Strings') -Destination $priRoot -Recurse
 $priConfig = "$stage.priconfig.xml"
-Invoke-Checked $makePri @('createconfig','/cf',$priConfig,'/dq',[string]$xml.Package.Resources.Resource.Language)
+Invoke-Checked $makePri @('createconfig','/cf',$priConfig,'/dq','en-US')
 [xml]$priOptions = Get-Content -LiteralPath $priConfig -Raw
 $priOptions.resources.index.SetAttribute('startIndexAt','\')
 $priOptions.resources.RemoveChild($priOptions.resources.packaging) | Out-Null

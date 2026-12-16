@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "TextRenderer.h"
 #include "CodeHighlighting.h"
 #include "geometry/Geometry.h"
@@ -288,7 +289,7 @@ TextVisual textVisual(const TextObject& t,double scale,const QColor& background)
 }
 PreparedText prepareText(TextObject t,const QColor& background){
     auto fragments=t.latexEnabled?mathFragments(maskCodeForMath(t.source)):std::vector<MathFragment>{};
-    if(!fragments.empty()&&!svgRenderingAvailable())return {t,{},"O pacote Scalar precisa de um renderizador SVG para matemática."};
+    if(!fragments.empty()&&!svgRenderingAvailable())return {t,{},QCoreApplication::translate("Scalar", "O pacote Scalar precisa de um renderizador SVG para matemática.")};
     const auto error=renderMath(fragments);if(!error.isEmpty())return {t,{},error};t.math=std::move(fragments);
     const auto size=textNaturalSize(t);const auto origin=t.corners.empty()?Point{20,20}:t.corners[0];
     const auto edge=t.corners.size()==4?t.corners[1]-origin:Point{1,0};const auto angle=std::atan2(edge.y,edge.x);

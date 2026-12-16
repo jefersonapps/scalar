@@ -59,7 +59,7 @@ Rectangle {
         }
         Repeater {
             id: sections
-            model: [{label:"Início",icon:"home",mode:"folder"},{label:"Recentes",icon:"page",mode:"recent"},{label:"Todos os quadros",icon:"background",mode:"all"},{label:"Configurações",icon:"settings",mode:"settings"},{label:"Backup",icon:"save",mode:"backup"},{label:"Lixeira",icon:"trash",mode:"trash"}]
+            model: [{label:qsTranslate("Scalar", "Início"),icon:"home",mode:"folder"},{label:qsTranslate("Scalar", "Recentes"),icon:"page",mode:"recent"},{label:qsTranslate("Scalar", "Todos os quadros"),icon:"background",mode:"all"},{label:qsTranslate("Scalar", "Configurações"),icon:"settings",mode:"settings"},{label:"Backup",icon:"save",mode:"backup"},{label:qsTranslate("Scalar", "Lixeira"),icon:"trash",mode:"trash"}]
             SidebarButton {
                 required property var modelData
                 objectName: "sidebarSection_"+modelData.mode
@@ -71,7 +71,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true; Layout.topMargin: Theme.lg; Layout.bottomMargin: Theme.xs; Layout.leftMargin: Theme.panelPadding
-            Text { text: "Pastas"; color: Theme.secondary; font.pixelSize: Theme.caption; font.weight: Font.Medium }
+            Text { text: qsTranslate("Scalar", "Pastas"); color: Theme.secondary; font.pixelSize: Theme.caption; font.weight: Font.Medium }
             Item { Layout.fillWidth: true }
         }
         Flickable {
@@ -105,7 +105,7 @@ Rectangle {
                         expandable: modelData.folder.childCount>0
                         expanded: !!root.expanded[modelData.folder.id]
                         onExpansionRequested: { const next=Object.assign({},root.expanded); next[modelData.folder.id]=!next[modelData.folder.id]; root.expanded=next }
-                        Accessible.name: "Abrir pasta "+modelData.folder.name
+                        Accessible.name: qsTranslate("Scalar", "Abrir pasta ")+modelData.folder.name
                         onClicked: { root.revealFolder(modelData.folder.id); root.folderRequested(modelData.folder.id) }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
@@ -120,10 +120,10 @@ Rectangle {
                         }
                     }
                 }
-                Text { visible: App.folders.length===0; text: "Organize seus quadros\ncriando uma pasta."; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.leftMargin: Theme.panelPadding; Layout.rightMargin: Theme.panelPadding }
+                Text { visible: App.folders.length===0; text: qsTranslate("Scalar", "Organize seus quadros\ncriando uma pasta."); color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.leftMargin: Theme.panelPadding; Layout.rightMargin: Theme.panelPadding }
             }
         }
-        Text { text: "Salvo neste dispositivo"; color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.leftMargin: Theme.panelPadding; Layout.rightMargin: Theme.panelPadding; Layout.topMargin: Theme.sm; Layout.bottomMargin: Theme.sm }
+        Text { text: qsTranslate("Scalar", "Salvo neste dispositivo"); color: Theme.secondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.leftMargin: Theme.panelPadding; Layout.rightMargin: Theme.panelPadding; Layout.topMargin: Theme.sm; Layout.bottomMargin: Theme.sm }
     }
     Rectangle { anchors.right: parent.right; width: Theme.hairline; height: parent.height; color: Theme.border }
 }

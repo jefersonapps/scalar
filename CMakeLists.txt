@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Scalar VERSION 1.4.1 LANGUAGES CXX)
+project(Scalar VERSION 1.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -28,7 +28,7 @@ if(SCALAR_BUILD_DESKTOP)
     else()
         set(_scalar_min_qt_version 6.4)
     endif()
-    find_package(Qt6 ${_scalar_min_qt_version} REQUIRED COMPONENTS Core Gui Quick QuickControls2 Sql Concurrent Pdf Svg Network)
+    find_package(Qt6 ${_scalar_min_qt_version} REQUIRED COMPONENTS LinguistTools Core Gui Quick QuickControls2 Sql Concurrent Pdf Svg Network)
     qt_standard_project_setup()
     add_library(scalar_desktop STATIC src/app/AppController.cpp src/app/AppController.h
         src/canvas/CanvasItem.cpp src/canvas/CanvasItem.h src/canvas/CanvasSelection.cpp src/rendering/CanvasScene.cpp src/input/InputManager.cpp src/input/InputManager.h
@@ -39,7 +39,9 @@ if(SCALAR_BUILD_DESKTOP)
     target_sources(scalar_desktop PRIVATE src/browser/BrowserResizePreview.cpp)
     target_sources(scalar_desktop PRIVATE src/clipboard/SelectionClipboard.cpp)
     target_sources(scalar_desktop PRIVATE src/input/CanvasCursor.cpp)
-    target_sources(scalar_desktop PRIVATE src/app/AppBackup.cpp)
+    target_sources(scalar_desktop PRIVATE src/app/AppBackup.cpp src/app/Language.cpp)
+    qt_add_lrelease(scalar_desktop TS_FILES translations/scalar_en.ts QM_FILES_OUTPUT_VARIABLE scalar_qm)
+    qt_add_resources(scalar_desktop languages PREFIX "/translations" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${scalar_qm})
     target_sources(scalar_desktop PRIVATE src/input/NumericFieldCursor.cpp)
     target_link_libraries(scalar_desktop PUBLIC scalar_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Concurrent)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -233,9 +235,9 @@ if(SCALAR_BUILD_DESKTOP)
         # Use Modern UI's second finish-page checkbox for the desktop shortcut.
         set(CPACK_NSIS_DEFINES [=[
 Unicode True
-!define MUI_FINISHPAGE_RUN_TEXT "Executar o Scalar"
+!define MUI_FINISHPAGE_RUN_TEXT "$(ScalarLaunch)"
 !define MUI_FINISHPAGE_SHOWREADME ""
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "Criar atalho na área de trabalho"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(ScalarShortcut)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION ScalarCreateDesktopShortcut
 Function ScalarCreateDesktopShortcut
   CreateShortCut "$DESKTOP\Scalar.lnk" "$INSTDIR\bin\scalar.exe" "" "$INSTDIR\bin\scalar.exe" 0
@@ -244,7 +246,7 @@ Function ScalarCreateDesktopShortcut
 FunctionEnd
 ]=])
         set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [=[
-  WriteRegStr SHCTX "Software\Classes\Scalar.Board" "" "Quadro do Scalar"
+  WriteRegStr SHCTX "Software\Classes\Scalar.Board" "" "$(ScalarBoard)"
   WriteRegStr SHCTX "Software\Classes\Scalar.Board\DefaultIcon" "" '"$INSTDIR\bin\scalar.exe",0'
   WriteRegStr SHCTX "Software\Classes\Scalar.Board\shell\open\command" "" '"$INSTDIR\bin\scalar.exe" "%1"'
   WriteRegStr SHCTX "Software\Classes\.scalar\OpenWithProgids" "Scalar.Board" ""

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="AppDescription" xml:space="preserve"><value>Whiteboard for notes, geometry, PDFs and equations.</value></data>
+  <data name="BoardType" xml:space="preserve"><value>Scalar board</value></data>
+</root>

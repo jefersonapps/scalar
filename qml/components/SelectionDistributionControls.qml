@@ -8,7 +8,7 @@ RowLayout {
     visible: canvas && canvas.selectedCount>=3 && !canvas.imageCropping
     spacing: 2
     Repeater {
-        model: [{axis:"horizontal",icon:"distributeHorizontal",hint:"Distribuir com espaços iguais na horizontal"},{axis:"vertical",icon:"distributeVertical",hint:"Distribuir com espaços iguais na vertical"}]
+        model: [{axis:"horizontal",icon:"distributeHorizontal",hint:qsTranslate("Scalar", "Distribuir com espaços iguais na horizontal")},{axis:"vertical",icon:"distributeVertical",hint:qsTranslate("Scalar", "Distribuir com espaços iguais na vertical")}]
         IconButton {
             required property var modelData
             objectName: "distributeSelection_"+modelData.axis

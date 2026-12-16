@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "Library.h"
 #include <QSqlQuery>
 #include <QSqlError>
@@ -35,17 +36,22 @@ QVariantMap Library::backupTables(QString& error) const {
 }
 QString Library::loadBackupTables(const QVariantMap& tables){
     if(!db_.transaction())return db_.lastError().text();
+    // Replace the fresh profile default in the same transaction as the backup.
+    QSqlQuery clearLanguage(db_);
+    if(!clearLanguage.exec("DELETE FROM settings WHERE key='language'")){
+        db_.rollback();return clearLanguage.lastError().text();
+    }
     for(const auto& name:backupTableNames){
         const auto schema=db_.record(name);
         QStringList columns,parameters;
         for(int i=0;i<schema.count();++i){columns<<schema.fieldName(i);parameters<<"?";}
-        if(tables.value(name).metaType().id()!=QMetaType::QVariantList){db_.rollback();return "Tabela ausente no backup: "+name;}
+        if(tables.value(name).metaType().id()!=QMetaType::QVariantList){db_.rollback();return QCoreApplication::translate("Scalar", "Tabela ausente no backup: ")+name;}
         QSqlQuery insert(db_);
         if(!insert.prepare("INSERT INTO "+name+" ("+columns.join(',')+") VALUES ("+parameters.join(',')+")")){db_.rollback();return insert.lastError().text();}
         for(const auto& entry:tables.value(name).toList()){
             const auto row=entry.toMap();
             for(int i=0;i<columns.size();++i){
-                if(!row.contains(columns[i])){db_.rollback();return "Registro incompleto no backup.";}
+                if(!row.contains(columns[i])){db_.rollback();return QCoreApplication::translate("Scalar", "Registro incompleto no backup.");}
                 insert.bindValue(i,row.value(columns[i]));
             }
             if(!insert.exec()){db_.rollback();return insert.lastError().text();}
@@ -57,8 +63,10 @@ Library::Library(const QString& path):connection_(QUuid::createUuid().toString()
     db_=QSqlDatabase::addDatabase("QSQLITE",connection_); db_.setDatabaseName(path);
     if(!db_.open()){error_=db_.lastError().text();return;}
     QSqlQuery q(db_);
+    const bool existingProfile=db_.tables().contains("settings");
     for(const auto& sql:{"PRAGMA journal_mode=WAL","CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,path TEXT NOT NULL,updated TEXT NOT NULL)","CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)","CREATE TABLE IF NOT EXISTS background_presets(name TEXT PRIMARY KEY,settings TEXT NOT NULL)","CREATE TABLE IF NOT EXISTS trash(id TEXT PRIMARY KEY,name TEXT NOT NULL,originalPath TEXT NOT NULL,trashPath TEXT NOT NULL,deletedAt TEXT NOT NULL)"})
         if(!q.exec(QString::fromUtf8(sql))){error_=q.lastError().text();qCWarning(libraryLog)<<error_;}
+    if(!setting("language").isValid())setSetting("language",existingProfile?"pt-BR":"system");
     if(!q.exec("PRAGMA user_version")||!q.next()){error_=q.lastError().text();return;}
     if(q.value(0).toInt()<1){
         if(!db_.transaction()){error_=db_.lastError().text();return;}
@@ -88,6 +96,20 @@ QString Library::coverPath(const QString& id,const QString& projectPath) const {
        && (QFile::exists(projectPath+".png") || !QFile::exists(privateCover)))return projectPath+".png";
     return privateCover;
 }
+QVariantList Library::importCandidates(const QString& source) const {
+    // Avoid probing every file and thumbnail on the UI thread.
+    QSqlQuery query(db_);
+    query.prepare("SELECT id,name,path,updated FROM projects WHERE id NOT IN (SELECT id FROM trash) "
+                  "ORDER BY path=? DESC, updated DESC, id");
+    query.addBindValue(source);
+    QVariantList result;
+    if(query.exec())while(query.next()){
+        result.append(QVariantMap{{"id",query.value(0)},{"name",query.value(1)},
+                                  {"path",query.value(2)},{"updated",query.value(3)}});
+    }
+    return result;
+}
+
 QVariantList Library::recent() const {
     QVariantList result; QSqlQuery q(db_);
     if(q.exec("SELECT p.id,p.name,p.path,p.updated,COALESCE(f.folder_id,'') FROM projects p LEFT JOIN project_folders f ON f.project_id=p.id WHERE p.id NOT IN (SELECT id FROM trash) ORDER BY p.updated DESC"))while(q.next()){

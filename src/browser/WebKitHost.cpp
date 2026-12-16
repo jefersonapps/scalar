@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 // Small GTK host. WebKit itself is supplied by the Linux distribution.
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -71,7 +72,7 @@ int main(int argc,char** argv){
     g_signal_connect(h.view,"load-failed",G_CALLBACK(+[](WebKitWebView*,WebKitLoadEvent,const gchar*,GError* error,gpointer)->gboolean{
         if(!g_error_matches(error,WEBKIT_NETWORK_ERROR,WEBKIT_NETWORK_ERROR_CANCELLED))send({{"event","error"},{"message",QString::fromUtf8(error->message)}});return TRUE;
     }),nullptr);
-    g_signal_connect(h.view,"web-process-terminated",G_CALLBACK(+[](WebKitWebView*,WebKitWebProcessTerminationReason,gpointer){send({{"event","error"},{"message","O processo do navegador foi interrompido. Tente recarregar a página."}});}),nullptr);
+    g_signal_connect(h.view,"web-process-terminated",G_CALLBACK(+[](WebKitWebView*,WebKitWebProcessTerminationReason,gpointer){send({{"event","error"},{"message",QCoreApplication::translate("Scalar", "O processo do navegador foi interrompido. Tente recarregar a página.")}});}),nullptr);
     g_signal_connect(h.view,"decide-policy",G_CALLBACK(+[](WebKitWebView* view,WebKitPolicyDecision* decision,WebKitPolicyDecisionType type,gpointer)->gboolean{
         if(type!=WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION)return FALSE;
         auto* action=webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));

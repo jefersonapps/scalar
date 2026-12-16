@@ -16,7 +16,7 @@ Item {
     readonly property var displayedProjects: { const projects=App.recentProjects; return App.searchProjects(searchField.text,activeFolder,viewMode) }
     property string activeFolder: ""
     property string initialFolder: ""
-    readonly property string folderTitle: { const entry=App.folders.find(folder=>folder.id===activeFolder); return entry ? entry.name : "Seus quadros" }
+    readonly property string folderTitle: { const entry=App.folders.find(folder=>folder.id===activeFolder); return entry ? entry.name : qsTranslate("Scalar", "Seus quadros") }
     readonly property string parentFolder: { const entry=App.folders.find(folder=>folder.id===activeFolder); return entry ? entry.parentId : "" }
     readonly property var childFolders: App.folders.filter(folder => folder.parentId===activeFolder)
     signal createRequested()
@@ -53,10 +53,10 @@ Item {
         objectName: "libraryExportFileDialog"
         property string projectId: ""
         property bool pdf: false
-        title: pdf ? "Exportar quadro como PDF" : "Exportar quadro Scalar"
+        title: pdf ? qsTranslate("Scalar", "Exportar quadro como PDF") : qsTranslate("Scalar", "Exportar quadro Scalar")
         fileMode: FileDialog.SaveFile
         defaultSuffix: pdf ? "pdf" : "scalar"
-        nameFilters: pdf ? ["PDF (*.pdf)"] : ["Quadro Scalar (*.scalar)"]
+        nameFilters: pdf ? ["PDF (*.pdf)"] : [qsTranslate("Scalar", "Quadro Scalar (*.scalar)")]
         onAccepted: App.exportLibraryProject(projectId,selectedFile,pdf)
     }
     C.GlassPopover {
@@ -72,10 +72,10 @@ Item {
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
             enabled: !App.busy && !App.exporting
-            C.MenuAction { objectName: "contextExportProjectPdfButton"; text: "Exportar como PDF"; iconName: "pdfExport"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(true) }
-            C.MenuAction { objectName: "contextExportProjectScalarButton"; text: "Exportar quadro Scalar"; iconName: "scalar"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(false) }
-            C.MenuAction { objectName: "contextDuplicateProjectButton"; text: "Duplicar quadro"; iconName: "duplicate"; Layout.fillWidth: true; onClicked: { const id=projectMenu.entry.id;projectMenu.close();App.duplicateProject(id) } }
-            C.MenuAction { objectName: "contextDeleteProjectButton"; text: "Excluir quadro"; iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=projectMenu.entry;projectMenu.close();deletion.ask(entry,false) } }
+            C.MenuAction { objectName: "contextExportProjectPdfButton"; text: qsTranslate("Scalar", "Exportar como PDF"); iconName: "pdfExport"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(true) }
+            C.MenuAction { objectName: "contextExportProjectScalarButton"; text: qsTranslate("Scalar", "Exportar quadro Scalar"); iconName: "scalar"; Layout.fillWidth: true; onClicked: projectMenu.exportProject(false) }
+            C.MenuAction { objectName: "contextDuplicateProjectButton"; text: qsTranslate("Scalar", "Duplicar quadro"); iconName: "duplicate"; Layout.fillWidth: true; onClicked: { const id=projectMenu.entry.id;projectMenu.close();App.duplicateProject(id) } }
+            C.MenuAction { objectName: "contextDeleteProjectButton"; text: qsTranslate("Scalar", "Excluir quadro"); iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=projectMenu.entry;projectMenu.close();deletion.ask(entry,false) } }
         }
     }
     EditProjectDialog { id: projectEditor }
@@ -88,8 +88,8 @@ Item {
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
             enabled: !App.busy
-            C.MenuAction { objectName: "contextEditFolderButton"; text: "Editar pasta"; iconName: "pen"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDialog.edit(entry) } }
-            C.MenuAction { objectName: "contextDeleteFolderButton"; text: "Excluir pasta"; iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDeletion.ask(entry) } }
+            C.MenuAction { objectName: "contextEditFolderButton"; text: qsTranslate("Scalar", "Editar pasta"); iconName: "pen"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDialog.edit(entry) } }
+            C.MenuAction { objectName: "contextDeleteFolderButton"; text: qsTranslate("Scalar", "Excluir pasta"); iconName: "trash"; Layout.fillWidth: true; onClicked: { const entry=folderMenu.entry;folderMenu.close();folderDeletion.ask(entry) } }
         }
     }
     DeleteFolderDialog { id: folderDeletion; onDeletionConfirmed: (folderId,parentId) => { if(App.deleteFolder(folderId) && !App.folders.some(folder => folder.id===root.activeFolder))root.activeFolder=parentId } }
@@ -127,7 +127,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.controlGap
                 ApplicationLogo { objectName: "applicationLogo"; visible: !root.hasSidebar; Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch }
-                Text { text: root.hasSidebar ? "Sua biblioteca" : "Scalar"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+                Text { text: root.hasSidebar ? qsTranslate("Scalar", "Sua biblioteca") : "Scalar"; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
             }
             RowLayout {
                 anchors.right: parent.right
@@ -136,13 +136,13 @@ Item {
                 C.Field {
                     id: searchField; objectName: "boardSearchField"
                     Layout.preferredWidth: Math.min(360,contentArea.width-(root.hasSidebar?380:360))
-                    placeholderText: "Buscar quadros"; leftPadding: Theme.icon+Theme.xl; rightPadding: Theme.touch
+                    placeholderText: qsTranslate("Scalar", "Buscar quadros"); leftPadding: Theme.icon+Theme.xl; rightPadding: Theme.touch
                     C.Icon { name: "search"; color: Theme.secondary; anchors.left: parent.left; anchors.leftMargin: Theme.md; anchors.verticalCenter: parent.verticalCenter }
-                    C.IconButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "close"; visible: searchField.text!==""; label: "Limpar busca"; onClicked: searchField.clear() }
+                    C.IconButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "close"; visible: searchField.text!==""; label: qsTranslate("Scalar", "Limpar busca"); onClicked: searchField.clear() }
                 }
-                C.ActionButton { visible: !root.hasSidebar; iconName: "trash"; text: "Lixeira"; onClicked: { root.activeFolder="";root.viewMode="trash" } }
-                C.IconButton { objectName: "homeFullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? "Sair da tela cheia" : "Tela cheia")+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
-                C.ActionButton { visible: !root.hasSidebar; text: "Configurações"; onClicked: { root.activeFolder=""; root.viewMode="settings" } }
+                C.ActionButton { visible: !root.hasSidebar; iconName: "trash"; text: qsTranslate("Scalar", "Lixeira"); onClicked: { root.activeFolder="";root.viewMode="trash" } }
+                C.IconButton { objectName: "homeFullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? qsTranslate("Scalar", "Sair da tela cheia") : qsTranslate("Scalar", "Tela cheia"))+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
+                C.ActionButton { visible: !root.hasSidebar; text: qsTranslate("Scalar", "Configurações"); onClicked: { root.activeFolder=""; root.viewMode="settings" } }
                 C.IconButton { visible: !root.hasSidebar; label: "Backup"; iconName: "save"; onClicked: {root.activeFolder="";root.viewMode="backup"} }
             }
         }
@@ -188,18 +188,18 @@ Item {
                 ColumnLayout {
                     id: heroCopy
                     Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; spacing: Theme.controlGap
-                    Text { visible: !root.compactHome; text: "ESCREVER · DESENHAR · EXPLORAR"; color: Theme.secondary; font.pixelSize: Theme.caption; font.letterSpacing: 1.5 }
+                    Text { visible: !root.compactHome; text: qsTranslate("Scalar", "ESCREVER · DESENHAR · EXPLORAR"); color: Theme.secondary; font.pixelSize: Theme.caption; font.letterSpacing: 1.5 }
                     Text {
                         Layout.fillWidth: true
-                        text: "Dê espaço às<br>suas próximas <font color=\"" + heroPanel.accentInk + "\">ideias.</font>"
+                        text: qsTranslate("Scalar", "Dê espaço às<br>suas próximas <font color=\"%1\">ideias.</font>").arg(heroPanel.accentInk)
                         textFormat: Text.StyledText
                         color: Theme.text
                         font.pixelSize: root.compactHome ? Theme.heading : root.height<Theme.windowHeight+Theme.section*2 ? Theme.heading+8 : Theme.title
                         font.weight: Font.DemiBold
                         wrapMode: Text.WordWrap
                     }
-                    Text { Layout.fillWidth: true; text: "Um quadro para anotar, desenhar e organizar o que você imagina."; color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
-                    C.ActionButton { objectName: "newProjectButton"; text: "Criar novo quadro"; iconName: "pen"; centerIconWithText: true; primary: true; onClicked: root.createRequested() }
+                    Text { Layout.fillWidth: true; text: qsTranslate("Scalar", "Um quadro para anotar, desenhar e organizar o que você imagina."); color: Theme.secondary; font.pixelSize: Theme.body; wrapMode: Text.WordWrap }
+                    C.ActionButton { objectName: "newProjectButton"; text: qsTranslate("Scalar", "Criar novo quadro"); iconName: "pen"; centerIconWithText: true; primary: true; onClicked: root.createRequested() }
                 }
                 Item {
                     id: heroIllustration
@@ -242,7 +242,7 @@ Item {
                             id: artLabel
                             anchors.centerIn: parent; spacing: Theme.sm
                             C.Icon { name: "shapes"; Layout.preferredWidth: 16; Layout.preferredHeight: 16; color: heroPanel.accentInk }
-                            Text { text: "Ideias tomam forma."; color: Theme.text; font.pixelSize: Theme.caption }
+                            Text { text: qsTranslate("Scalar", "Ideias tomam forma."); color: Theme.text; font.pixelSize: Theme.caption }
                         }
                     }
                 }
@@ -252,7 +252,7 @@ Item {
             Layout.fillWidth: true; spacing: Theme.controlGap
             visible: root.activeFolder==="" && root.viewMode==="folder" && searchField.text==="" && (!root.compactHome || App.folders.length===0)
             Repeater {
-                model: [{icon:"pen",iconColor:Theme.folderColors[0],title:"Começar agora",detail:"Um quadro com seu padrão",action:"quick"},{icon:"folder",iconColor:Theme.folderColors[1],title:"Importar quadro",detail:"Abra um arquivo .scalar",action:"open"},{icon:"page",iconColor:Theme.folderColors[3],title:"Importar PDF",detail:"Anote sobre suas páginas",action:"pdf"}]
+                model: [{icon:"pen",iconColor:Theme.folderColors[0],title:qsTranslate("Scalar", "Começar agora"),detail:qsTranslate("Scalar", "Um quadro com seu padrão"),action:"quick"},{icon:"folder",iconColor:Theme.folderColors[1],title:qsTranslate("Scalar", "Importar quadro"),detail:qsTranslate("Scalar", "Abra um arquivo .scalar"),action:"open"},{icon:"page",iconColor:Theme.folderColors[3],title:qsTranslate("Scalar", "Importar PDF"),detail:qsTranslate("Scalar", "Anote sobre suas páginas"),action:"pdf"}]
                 AbstractButton {
                     required property var modelData
                     implicitHeight: Math.max(root.height<Theme.windowHeight+Theme.section*2 ? Theme.touch+Theme.lg : Theme.homeActionHeight, implicitContentHeight + topPadding + bottomPadding)
@@ -290,7 +290,7 @@ Item {
             C.IconButton {
                 objectName: "backToProjectsButton"
                 visible: root.activeFolder!==""; iconName: "back"
-                label: root.parentFolder ? "Voltar para a pasta anterior" : "Voltar aos seus quadros"
+                label: root.parentFolder ? qsTranslate("Scalar", "Voltar para a pasta anterior") : qsTranslate("Scalar", "Voltar aos seus quadros")
                 onClicked: root.activeFolder=root.parentFolder
                 DropArea {
                     anchors.fill: parent; keys: ["scalar-project"]
@@ -302,7 +302,7 @@ Item {
                     }
                 }
             }
-            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: searchField.text ? "Resultados da busca" : root.viewMode==="recent" ? "Quadros recentes" : root.viewMode==="all" ? "Todos os quadros" : root.folderTitle; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
+            Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: searchField.text ? qsTranslate("Scalar", "Resultados da busca") : root.viewMode==="recent" ? qsTranslate("Scalar", "Quadros recentes") : root.viewMode==="all" ? qsTranslate("Scalar", "Todos os quadros") : root.folderTitle; elide: Text.ElideNone; color: Theme.text; font.pixelSize: Theme.heading; font.weight: Font.DemiBold }
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
@@ -310,12 +310,12 @@ Item {
             C.ActionButton {
                 objectName: "newProjectInFolderButton"
                 visible: root.activeFolder!==""
-                text: "Novo quadro"
+                text: qsTranslate("Scalar", "Novo quadro")
                 iconName: "pen"
                 primary: true
                 onClicked: { root.folderProjectCreated(root.activeFolder); App.newDefaultInFolder(root.activeFolder) }
             }
-            C.ActionButton { objectName: "newFolderButton"; text: "Nova pasta"; iconName: "folder"; onClicked: folderDialog.create(root.activeFolder) }
+            C.ActionButton { objectName: "newFolderButton"; text: qsTranslate("Scalar", "Nova pasta"); iconName: "folder"; onClicked: folderDialog.create(root.activeFolder) }
             }
         }
         Flickable {
@@ -388,15 +388,15 @@ Item {
                     searching: searchField.text!==""
                     visible: grid.height>=160
                 }
-                Text { Layout.fillWidth: true; text: searchField.text ? "Nenhum quadro encontrado" : App.folders.length && !root.activeFolder && root.viewMode==="folder" ? "Cada ideia no seu lugar" : "Espaço para suas próximas ideias"; color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
-                Text { text: searchField.text ? "Tente buscar por outro nome." : root.activeFolder ? "Crie um quadro ou arraste um para esta pasta." : root.viewMode!=="folder" ? "Seus quadros aparecerão aqui." : App.folders.length ? "Seus quadros estão nas pastas acima." : "Seu primeiro quadro está esperando."; color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+                Text { Layout.fillWidth: true; text: searchField.text ? qsTranslate("Scalar", "Nenhum quadro encontrado") : App.folders.length && !root.activeFolder && root.viewMode==="folder" ? qsTranslate("Scalar", "Cada ideia no seu lugar") : qsTranslate("Scalar", "Espaço para suas próximas ideias"); color: Theme.text; font.pixelSize: Theme.lg; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+                Text { text: searchField.text ? qsTranslate("Scalar", "Tente buscar por outro nome.") : root.activeFolder ? qsTranslate("Scalar", "Crie um quadro ou arraste um para esta pasta.") : root.viewMode!=="folder" ? qsTranslate("Scalar", "Seus quadros aparecerão aqui.") : App.folders.length ? qsTranslate("Scalar", "Seus quadros estão nas pastas acima.") : qsTranslate("Scalar", "Seu primeiro quadro está esperando."); color: Theme.secondary; font.pixelSize: Theme.body; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
             }
         }
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.controlGap
             Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true; text: App.status; color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone }
-            Text { objectName: "libraryProjectCount"; text: root.displayedProjects.length + (root.displayedProjects.length===1 ? " quadro" : " quadros"); color: Theme.secondary; font.pixelSize: Theme.caption }
+            Text { objectName: "libraryProjectCount"; text: root.displayedProjects.length + (root.displayedProjects.length===1 ? qsTranslate("Scalar", " quadro") : qsTranslate("Scalar", " quadros")); color: Theme.secondary; font.pixelSize: Theme.caption }
         }
     }
     }

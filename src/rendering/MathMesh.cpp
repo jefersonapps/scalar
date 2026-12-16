@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "MathMesh.h"
 #include "math/SvgValidation.h"
 #include <QPainterPath>
@@ -71,7 +72,7 @@ bool tessellate(const QPainterPath& path,std::vector<Point>& mesh){
 }
 }
 MathMesh svgMathMesh(const std::string& svg){
-    MathMesh result;if(!validMathSvg(svg)){result.error="SVG matemático inválido.";return result;}
+    MathMesh result;if(!validMathSvg(svg)){result.error=QCoreApplication::translate("Scalar", "SVG matemático inválido.");return result;}
     QXmlStreamReader xml(QString::fromStdString(svg));
     struct State {QTransform matrix;bool fill=true;double strokeWidth=0;Qt::FillRule rule=Qt::WindingFill;};State state;std::vector<State> stack;double viewX=0,viewY=0;
     while(!xml.atEnd()){
@@ -82,7 +83,7 @@ MathMesh svgMathMesh(const std::string& svg){
         if(attrs.hasAttribute("fill-rule"))state.rule=attrs.value("fill-rule").toString()=="evenodd"?Qt::OddEvenFill:Qt::WindingFill;
         const auto name=xml.name().toString();QPainterPath path;bool consumedText=false;
         if(name=="svg"){const auto v=attrs.value("viewBox").toString().split(QRegularExpression("[\\s,]+"),Qt::SkipEmptyParts);if(v.size()==4){viewX=v[0].toDouble();viewY=v[1].toDouble();}}
-        else if(name=="path"){const auto bytes=attrs.value("d").toUtf8();auto parsed=PathReader(bytes).read();if(!parsed){result.error="Caminho SVG matemático não suportado.";return result;}path=*parsed;}
+        else if(name=="path"){const auto bytes=attrs.value("d").toUtf8();auto parsed=PathReader(bytes).read();if(!parsed){result.error=QCoreApplication::translate("Scalar", "Caminho SVG matemático não suportado.");return result;}path=*parsed;}
         else if(name=="rect")path.addRect(attrs.value("x").toDouble(),attrs.value("y").toDouble(),attrs.value("width").toDouble(),attrs.value("height").toDouble());
         else if(name=="line"){path.moveTo(attrs.value("x1").toDouble(),attrs.value("y1").toDouble());path.lineTo(attrs.value("x2").toDouble(),attrs.value("y2").toDouble());}
         else if(name=="circle"||name=="ellipse"){const auto rx=attrs.value(name=="circle"?"r":"rx").toDouble(),ry=attrs.value(name=="circle"?"r":"ry").toDouble();path.addEllipse(QPointF(attrs.value("cx").toDouble(),attrs.value("cy").toDouble()),rx,ry);}
@@ -92,14 +93,14 @@ MathMesh svgMathMesh(const std::string& svg){
         }else if(name=="polygon"||name=="polyline"){
             const auto fields=attrs.value("points").toString().split(QRegularExpression("[\\s,]+"),Qt::SkipEmptyParts);
             for(int i=0;i+1<fields.size();i+=2){const QPointF p(fields[i].toDouble(),fields[i+1].toDouble());if(i==0)path.moveTo(p);else path.lineTo(p);}if(name=="polygon")path.closeSubpath();
-        }else if(name=="use"){result.error="O SVG precisa incorporar os caminhos dos caracteres.";return result;}
+        }else if(name=="use"){result.error=QCoreApplication::translate("Scalar", "O SVG precisa incorporar os caminhos dos caracteres.");return result;}
         if(path.isEmpty()){if(consumedText){state=stack.back();stack.pop_back();}continue;}path.setFillRule(state.rule);
         const auto original=path;
         if(!state.fill)path=QPainterPath();
         if(state.strokeWidth>0){QPainterPathStroker stroker;stroker.setWidth(state.strokeWidth);auto outline=stroker.createStroke(original);path.addPath(outline);}
-        path=state.matrix.map(path);if(consumedText){state=stack.back();stack.pop_back();}if(!tessellate(path,result.vertices)){result.error="A fórmula excede o limite de geometria vetorial.";return result;}
+        path=state.matrix.map(path);if(consumedText){state=stack.back();stack.pop_back();}if(!tessellate(path,result.vertices)){result.error=QCoreApplication::translate("Scalar", "A fórmula excede o limite de geometria vetorial.");return result;}
     }
-    for(auto& p:result.vertices){p.x=(p.x-viewX)/1000;p.y=(p.y-viewY)/1000;if(!std::isfinite(p.x)||!std::isfinite(p.y)){result.error="Coordenadas SVG inválidas.";result.vertices.clear();break;}}
+    for(auto& p:result.vertices){p.x=(p.x-viewX)/1000;p.y=(p.y-viewY)/1000;if(!std::isfinite(p.x)||!std::isfinite(p.y)){result.error=QCoreApplication::translate("Scalar", "Coordenadas SVG inválidas.");result.vertices.clear();break;}}
     return result;
 }
 }

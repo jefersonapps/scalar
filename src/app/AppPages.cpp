@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "AppController.h"
 #include "persistence/Thumbnail.h"
 #include "documents/Backgrounds.h"
@@ -16,8 +17,8 @@ void AppController::finishDuplicate(){
     if(result.error.isEmpty()){
         library_->remember(result.id,result.name,result.path,result.updated);
         library_->moveToFolder(result.id,duplicateFolderId_);
-        status_="Quadro duplicado";emit recentChanged();
-    }else status_="Não foi possível duplicar: "+result.error;
+        status_=QCoreApplication::translate("Scalar", "Quadro duplicado");emit recentChanged();
+    }else status_=QCoreApplication::translate("Scalar", "Não foi possível duplicar: ")+result.error;
     emit changed();
 }
 void AppController::duplicateProject(const QString& id){
@@ -28,14 +29,14 @@ void AppController::duplicateProject(const QString& id){
     const auto source=entry.value("originalPath").toString();
     const auto copyId=QString::fromStdString(newId());
     const auto path=dataDir_+"/projects/"+copyId+".board";
-    duplicatePending_=true;status_="Duplicando quadro";emit changed();
+    duplicatePending_=true;status_=QCoreApplication::translate("Scalar", "Duplicando quadro");emit changed();
     duplicateWatcher_.setFuture(QtConcurrent::run([source,path,copyId,id]{
         auto loaded=ProjectStore::load(source);
         SaveResult result;result.path=path;result.id=copyId;result.error=loaded.error;
         if(!loaded)return result;
-        if(QString::fromStdString(loaded.project.id)!=id){result.error="O arquivo não corresponde ao quadro.";return result;}
+        if(QString::fromStdString(loaded.project.id)!=id){result.error=QCoreApplication::translate("Scalar", "O arquivo não corresponde ao quadro.");return result;}
         auto& copy=loaded.project;copy.id=copyId.toStdString();
-        result.name="(Cópia) "+QString::fromStdString(copy.name);copy.name=result.name.toStdString();
+        result.name=QCoreApplication::translate("Scalar", "(Cópia) ")+QString::fromStdString(copy.name);copy.name=result.name.toStdString();
         result.updated=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
         copy.createdAt=copy.updatedAt=result.updated.toStdString();
         result.error=ProjectStore::save(path,copy);
@@ -49,12 +50,12 @@ void AppController::exportLibraryProject(const QString& id,const QUrl& url,bool 
     const auto source=entry.value("originalPath").toString();auto path=url.toLocalFile();
     const QString suffix=pdf?".pdf":".scalar";if(!path.endsWith(suffix,Qt::CaseInsensitive))path+=suffix;
     if(QFileInfo(source).absoluteFilePath()==QFileInfo(path).absoluteFilePath()){
-        status_="Escolha um destino diferente do quadro original.";emit changed();return;
+        status_=QCoreApplication::translate("Scalar", "Escolha um destino diferente do quadro original.");emit changed();return;
     }
-    exportPending_=true;status_="Exportando quadro";emit changed();
+    exportPending_=true;status_=QCoreApplication::translate("Scalar", "Exportando quadro");emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([source,path,pdf,id]{
         const auto loaded=ProjectStore::load(source);if(!loaded)return loaded.error;
-        if(QString::fromStdString(loaded.project.id)!=id)return QString("O arquivo não corresponde ao quadro.");
+        if(QString::fromStdString(loaded.project.id)!=id)return QCoreApplication::translate("Scalar", "O arquivo não corresponde ao quadro.");
         return pdf?exportProjectPdf(loaded.project,path):ProjectStore::save(path,loaded.project);
     }));
 }
@@ -65,7 +66,7 @@ QUrl AppController::suggestedSaveFile(const QUrl& folder,QString name,const QStr
     name=name.trimmed();
     name.replace(QRegularExpression("[<>:\"/\\\\|?*\\x00-\\x1f]"),"_");
     while(name.endsWith('.')||name.endsWith(' '))name.chop(1);
-    if(name.isEmpty())name="Quadro";
+    if(name.isEmpty())name=QCoreApplication::translate("Scalar", "Quadro");
     if(QRegularExpression("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\.|$)",QRegularExpression::CaseInsensitiveOption).match(name).hasMatch())name.prepend('_');
     const QString suffix="."+extension;
     if(!name.endsWith(suffix,Qt::CaseInsensitive))name+=suffix;
@@ -75,17 +76,17 @@ QUrl AppController::suggestedSaveFile(const QUrl& folder,QString name,const QStr
 void AppController::exportSelection(std::vector<CanvasObject> selected,const QUrl& url,bool svg){
     if(documentBusy()||exportPending_||selected.empty()||!url.isLocalFile())return;
     auto path=url.toLocalFile();const QString suffix=svg?".svg":".pdf";if(!path.endsWith(suffix,Qt::CaseInsensitive))path+=suffix;
-    exportPending_=true;status_="Exportando seleção";emit changed();
+    exportPending_=true;status_=QCoreApplication::translate("Scalar", "Exportando seleção");emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([selected=std::move(selected),path,svg]{return exportSelectedObjects(selected,path,svg);}));
 }
 void AppController::exportPdf(const QUrl& url){
     if(!active()||loading_||imageImportPending_||textPending_||pdfPending_||exportPending_||!url.isLocalFile())return;
     auto path=url.toLocalFile();if(!path.endsWith(".pdf",Qt::CaseInsensitive))path+=".pdf";
-    const auto snapshot=project_;exportPending_=true;status_="Exportando todas as páginas";emit changed();
+    const auto snapshot=project_;exportPending_=true;status_=QCoreApplication::translate("Scalar", "Exportando todas as páginas");emit changed();
     exportWatcher_.setFuture(QtConcurrent::run([snapshot,path]{return exportProjectPdf(snapshot,path);}));
 }
 QVariantList AppController::gridPresets() const {
-    QVariantList result;auto none=backgroundValues(0xffffffff,BackgroundStyle{});none["name"]="Sem grade";none.remove("color");result.append(none);
+    QVariantList result;auto none=backgroundValues(0xffffffff,BackgroundStyle{});none["name"]="Sem grade";none["builtin"]=true;none.remove("color");result.append(none);
     for(const auto& value:backgroundPresets()){auto preset=value.toMap();const auto name=preset["name"].toString();if(name=="Branco"||name=="Preto"||name=="Verde")continue;preset.remove("color");result.append(preset);}return result;
 }
 QVariantList AppController::pages() const {
@@ -148,7 +149,7 @@ void AppController::duplicatePage(){
 void AppController::inspectPdfFile(const QUrl& url){
     if(loading_||imageImportPending_||textPending_||pdfPending_||!url.isLocalFile())return;
     pdfInfo_={};pdfPending_=true;const auto path=url.toLocalFile();
-    pdfWatcher_.setFuture(QtConcurrent::run([path]{return inspectPdf(path);}));status_="Lendo PDF";emit changed();emit pdfImportRequested();
+    pdfWatcher_.setFuture(QtConcurrent::run([path]{return inspectPdf(path);}));status_=QCoreApplication::translate("Scalar", "Lendo PDF");emit changed();emit pdfImportRequested();
 }
 void AppController::cancelPdfImport(){if(pdfPending_)return;pdfInfo_={};emit changed();}
 void AppController::importPdfPages(const QString& range){
@@ -156,9 +157,9 @@ void AppController::importPdfPages(const QString& range){
     if(!error.isEmpty()){pdfInfo_.error=error;emit changed();return;}
     std::vector<Page> imported;for(int index:selected){Page p;p.id=newId();p.size=pdfInfo_.sizes[index];p.pdf=PdfPageObject{pdfInfo_.assetId,pdfInfo_.data,index,pdfPageCount(),p.size};imported.push_back(std::move(p));}
     const bool fresh=!active();const int first=pageCount();
-    if(fresh){Project p;p.id=newId();p.name=pdfInfo_.name.toStdString();if(p.name.empty())p.name="PDF importado";p.createdAt=p.updatedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();p.pages=std::move(imported);const auto path=dataDir_+"/projects/"+QString::fromStdString(p.id)+".board";install(std::move(p),path);}
+    if(fresh){Project p;p.id=newId();p.name=pdfInfo_.name.toStdString();if(p.name.empty())p.name=QCoreApplication::translate("Scalar", "PDF importado").toStdString();p.createdAt=p.updatedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();p.pages=std::move(imported);const auto path=dataDir_+"/projects/"+QString::fromStdString(p.id)+".board";install(std::move(p),path);}
     else {for(auto& p:imported){dirtyThumbnails_.insert(QString::fromStdString(p.id));project_.pages.push_back(std::move(p));}selectPage(first);}
-    mutate();refreshPdf(textRasterScale_);emit pagesChanged();pdfInfo_={};status_="PDF importado · anote sobre as páginas";emit changed();emit pdfImported();
+    mutate();refreshPdf(textRasterScale_);emit pagesChanged();pdfInfo_={};status_=QCoreApplication::translate("Scalar", "PDF importado · anote sobre as páginas");emit changed();emit pdfImported();
 }
 void AppController::refreshPageImages(){
     if(!page()||pageImagesPending_)return;

@@ -72,7 +72,7 @@ AbstractButton {
             visible: root.expandable
             implicitWidth: Theme.xl; implicitHeight: Theme.xl
             iconName: root.expanded ? "minus" : "plus"
-            label: root.expanded ? "Recolher subpastas" : "Mostrar subpastas"
+            label: root.expanded ? qsTranslate("Scalar", "Recolher subpastas") : qsTranslate("Scalar", "Mostrar subpastas")
             onClicked: root.expansionRequested()
         }
     }

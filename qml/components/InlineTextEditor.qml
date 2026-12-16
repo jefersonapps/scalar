@@ -158,7 +158,7 @@ Item {
             color: root.draft.color || Theme.text
             property bool latexEnabled: root.draft.latexEnabled !== false
             property color syntaxBackground: App.pageColor
-            placeholderText: "Escreva aqui"
+            placeholderText: qsTranslate("Scalar", "Escreva aqui")
             placeholderTextColor: App.pageColor.hslLightness<0.5 ? "#a1a1aa" : "#66798b"
             font: App.textFont(root.draft.fontFamily || App.defaultTextFont,Math.max(1,Math.round(root.draft.fontSizePt*96/72)),root.draft.bold || false,root.draft.italic || false)
             horizontalAlignment: TextEdit.AlignLeft
@@ -189,7 +189,7 @@ Item {
                     id: busyLabel
                     objectName: "inlineTextBusyLabel"
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.draft.latexEnabled !== false ? "Compilando LaTeX" : "Salvando texto"
+                    text: root.draft.latexEnabled !== false ? qsTranslate("Scalar", "Compilando LaTeX") : qsTranslate("Scalar", "Salvando texto")
                     color: Theme.text; font.pixelSize: Theme.caption
                 }
             }

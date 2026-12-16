@@ -33,25 +33,25 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.controlGap
             C.Icon { name: "planet"; color: Theme.accent; Layout.preferredWidth: Theme.icon; Layout.preferredHeight: Theme.icon }
-            Text { text: "Navegador"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
-            C.IconButton { compact: true; iconName: "export"; label: "Abrir no navegador padrão"; onClicked: web.openExternal() }
-            C.IconButton { objectName: "closeBrowserButton"; compact: true; iconName: "close"; label: "Fechar navegador"; onClicked: root.closeRequested() }
+            Text { text: qsTranslate("Scalar", "Navegador"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            C.IconButton { compact: true; iconName: "export"; label: qsTranslate("Scalar", "Abrir no navegador padrão"); onClicked: web.openExternal() }
+            C.IconButton { objectName: "closeBrowserButton"; compact: true; iconName: "close"; label: qsTranslate("Scalar", "Fechar navegador"); onClicked: root.closeRequested() }
         }
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.xs
-            C.IconButton { objectName: "browserBackButton"; compact: true; iconName: "back"; label: "Voltar"; enabled: web.canGoBack; onClicked: web.goBack() }
-            C.IconButton { objectName: "browserForwardButton"; compact: true; iconName: "arrow"; label: "Avançar"; enabled: web.canGoForward; onClicked: web.goForward() }
-            C.IconButton { objectName: "browserReloadButton"; compact: true; iconName: web.loading ? "close" : "rotate"; label: web.loading ? "Parar carregamento" : "Recarregar"; onClicked: web.loading ? web.stop() : web.reload() }
+            C.IconButton { objectName: "browserBackButton"; compact: true; iconName: "back"; label: qsTranslate("Scalar", "Voltar"); enabled: web.canGoBack; onClicked: web.goBack() }
+            C.IconButton { objectName: "browserForwardButton"; compact: true; iconName: "arrow"; label: qsTranslate("Scalar", "Avançar"); enabled: web.canGoForward; onClicked: web.goForward() }
+            C.IconButton { objectName: "browserReloadButton"; compact: true; iconName: web.loading ? "close" : "rotate"; label: web.loading ? qsTranslate("Scalar", "Parar carregamento") : qsTranslate("Scalar", "Recarregar"); onClicked: web.loading ? web.stop() : web.reload() }
             C.Field {
                 id: address; objectName: "browserAddressField"
-                Layout.fillWidth: true; placeholderText: "Pesquisar ou digitar endereço"
-                Accessible.name: "Endereço ou pesquisa na web"
+                Layout.fillWidth: true; placeholderText: qsTranslate("Scalar", "Pesquisar ou digitar endereço")
+                Accessible.name: qsTranslate("Scalar", "Endereço ou pesquisa na web")
                 text: "https://www.google.com"
                 selectByMouse: true
                 onAccepted: { web.navigate(text); focus=false }
             }
         }
-        Text { text: "Arraste imagens para o quadro · Arraste a divisória para redimensionar"; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption }
+        Text { text: qsTranslate("Scalar", "Arraste imagens para o quadro · Arraste a divisória para redimensionar"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption }
         Item {
             Layout.fillWidth: true; Layout.fillHeight: true
             SystemBrowser {
@@ -80,8 +80,8 @@ FocusScope {
                 spacing: Theme.controlGap
                 visible: web.error.length>0
                 Text { text: web.error; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.body }
-                C.ActionButton { text: "Tentar novamente"; Layout.alignment: Qt.AlignHCenter; onClicked: web.reload() }
-                C.ActionButton { text: "Abrir externamente"; Layout.alignment: Qt.AlignHCenter; iconName: "export"; onClicked: web.openExternal() }
+                C.ActionButton { text: qsTranslate("Scalar", "Tentar novamente"); Layout.alignment: Qt.AlignHCenter; onClicked: web.reload() }
+                C.ActionButton { text: qsTranslate("Scalar", "Abrir externamente"); Layout.alignment: Qt.AlignHCenter; iconName: "export"; onClicked: web.openExternal() }
             }
         }
     }
@@ -92,7 +92,7 @@ FocusScope {
         height: 3; clip: true
         visible: web.loading
         Accessible.role: Accessible.ProgressBar
-        Accessible.name: "Carregando página"
+        Accessible.name: qsTranslate("Scalar", "Carregando página")
         Accessible.ignored: !visible
         property real phase: 0
         Rectangle {

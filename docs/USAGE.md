@@ -1,5 +1,11 @@
 # Guia de uso
 
+## Abrir um arquivo .scalar
+
+Ao abrir um arquivo pelo Windows ou pelo comando Importar quadro, o Scalar procura uma versão idêntica na biblioteca, inclusive dentro de pastas. Se encontrar, abre o quadro existente na pasta original e mantém a data da última edição. O nome do arquivo pode ser diferente.
+
+Se o conteúdo ou os metadados do quadro forem diferentes, o Scalar importa uma cópia independente. Quadros na lixeira ficam fora da busca. Para criar outra cópia de propósito, arraste o arquivo para uma pasta na biblioteca.
+
 ## Uso previsto
 
 Cada página mantém seu zoom e posição durante a sessão. Páginas novas herdam o zoom anterior e começam no topo; ao reiniciar o aplicativo, a vista volta ao ajuste padrão. A escrita livre usa curvas adaptativas já durante o desenho, com transições suaves de pressão, incluindo no PDF exportado. O zoom reutiliza a geometria da caneta e as imagens dos marcadores; o refinamento dos marcadores é preparado em segundo plano.

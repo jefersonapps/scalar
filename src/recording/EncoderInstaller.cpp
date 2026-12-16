@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "EncoderInstaller.h"
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -91,62 +92,62 @@ QString constructionEncoder(){
 
 QString installConstructionEncoder(std::atomic<int>& progress,const std::atomic<bool>& cancelled){
     const auto asset=archiveName();
-    if(asset.isEmpty())return "A instalação automática exige Windows ou Linux x64 ou ARM64.";
+    if(asset.isEmpty())return QCoreApplication::translate("Scalar", "A instalação automática exige Windows ou Linux x64 ou ARM64.");
     const auto tar=QStandardPaths::findExecutable("tar");
-    if(tar.isEmpty())return "O utilitário tar é necessário para extrair o FFmpeg.";
+    if(tar.isEmpty())return QCoreApplication::translate("Scalar", "O utilitário tar é necessário para extrair o FFmpeg.");
     const auto destination=encoderPath();
     const auto parent=QFileInfo(destination).absolutePath();
-    if(!QDir().mkpath(parent))return "Não foi possível preparar a pasta do FFmpeg.";
+    if(!QDir().mkpath(parent))return QCoreApplication::translate("Scalar", "Não foi possível preparar a pasta do FFmpeg.");
     QTemporaryDir staging(parent+"/download-XXXXXX");
-    if(!staging.isValid())return "Não foi possível preparar o download do FFmpeg.";
+    if(!staging.isValid())return QCoreApplication::translate("Scalar", "Não foi possível preparar o download do FFmpeg.");
     const auto archive=staging.filePath("package");
     const auto stagedProgram=staging.filePath(program);
     QNetworkAccessManager network;
     QByteArray manifest;
     QBuffer checksums(&manifest);
     checksums.open(QIODevice::WriteOnly);
-    if(!download(network,"checksums.sha256",checksums,128*1024,cancelled))return "Não foi possível baixar a verificação do FFmpeg. Verifique a conexão.";
+    if(!download(network,"checksums.sha256",checksums,128*1024,cancelled))return QCoreApplication::translate("Scalar", "Não foi possível baixar a verificação do FFmpeg. Verifique a conexão.");
     const QRegularExpression entry("(?m)^([0-9a-fA-F]{64})[ \\t]+\\*?"+QRegularExpression::escape(asset)+"\\s*$");
     const auto match=entry.match(QString::fromUtf8(manifest));
-    if(!match.hasMatch())return "Não foi possível verificar a versão do FFmpeg disponível.";
+    if(!match.hasMatch())return QCoreApplication::translate("Scalar", "Não foi possível verificar a versão do FFmpeg disponível.");
     QFile package(archive);
     if(!package.open(QIODevice::WriteOnly)||!download(network,asset,package,512*1024*1024,cancelled,&progress)||!package.flush())
-        return "Não foi possível concluir o download do FFmpeg. Verifique a conexão e o espaço disponível.";
+        return QCoreApplication::translate("Scalar", "Não foi possível concluir o download do FFmpeg. Verifique a conexão e o espaço disponível.");
     package.close();
     progress=91;
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if(!package.open(QIODevice::ReadOnly)||!hash.addData(&package)||hash.result().toHex()!=match.captured(1).toLatin1().toLower())
-        return "O download do FFmpeg não passou na verificação. Tente novamente.";
+        return QCoreApplication::translate("Scalar", "O download do FFmpeg não passou na verificação. Tente novamente.");
     package.close();
     QProcess list;
-    if(!run(list,tar,{"-tf",archive},60000))return "Não foi possível ler o pacote do FFmpeg.";
+    if(!run(list,tar,{"-tf",archive},60000))return QCoreApplication::translate("Scalar", "Não foi possível ler o pacote do FFmpeg.");
     const QRegularExpression bin("^(?:\\./)?[A-Za-z0-9_-][A-Za-z0-9_.-]*/bin/"+QRegularExpression::escape(program)+"$");
     QString member;
     for(const auto& line:QString::fromUtf8(list.readAllStandardOutput()).split('\n')){
         const auto path=line.trimmed();
         if(bin.match(path).hasMatch()){member=path;break;}
     }
-    if(member.isEmpty())return "O executável do FFmpeg não foi encontrado no pacote.";
+    if(member.isEmpty())return QCoreApplication::translate("Scalar", "O executável do FFmpeg não foi encontrado no pacote.");
     progress=95;
     QProcess extract;
     extract.setStandardOutputFile(stagedProgram);
     if(!run(extract,tar,{"-xOf",archive,member},120000)||!QFileInfo(stagedProgram).size())
-        return "Não foi possível extrair o FFmpeg.";
+        return QCoreApplication::translate("Scalar", "Não foi possível extrair o FFmpeg.");
     const auto executablePermissions=QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner;
-    if(!QFile::setPermissions(stagedProgram,executablePermissions))return "Não foi possível tornar o FFmpeg executável.";
+    if(!QFile::setPermissions(stagedProgram,executablePermissions))return QCoreApplication::translate("Scalar", "Não foi possível tornar o FFmpeg executável.");
     QProcess verify;
-    if(!run(verify,stagedProgram,{"-version"},10000))return "Esta versão do FFmpeg não pôde ser executada neste computador.";
+    if(!run(verify,stagedProgram,{"-version"},10000))return QCoreApplication::translate("Scalar", "Esta versão do FFmpeg não pôde ser executada neste computador.");
     progress=98;
     QFile binary(stagedProgram);
     QSaveFile installed(destination);
     if(!binary.open(QIODevice::ReadOnly)||!installed.open(QIODevice::WriteOnly)||!installed.setPermissions(executablePermissions))
-        return "Não foi possível instalar o FFmpeg.";
+        return QCoreApplication::translate("Scalar", "Não foi possível instalar o FFmpeg.");
     while(!binary.atEnd()){
         const auto bytes=binary.read(1024*1024);
-        if(bytes.isEmpty()||installed.write(bytes)!=bytes.size())return "Não foi possível concluir a instalação do FFmpeg.";
+        if(bytes.isEmpty()||installed.write(bytes)!=bytes.size())return QCoreApplication::translate("Scalar", "Não foi possível concluir a instalação do FFmpeg.");
     }
     if(cancelled)return {};
-    if(!installed.commit())return "Não foi possível concluir a instalação do FFmpeg.";
+    if(!installed.commit())return QCoreApplication::translate("Scalar", "Não foi possível concluir a instalação do FFmpeg.");
     progress=100;
     return {};
 }

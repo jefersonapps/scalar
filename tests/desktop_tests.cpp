@@ -1,3 +1,5 @@
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QtTest>
 #include "app/Branding.h"
 #include "app/NativeWindowFrame.h"
@@ -164,6 +166,39 @@ public:
 class DesktopTests : public QObject {
     Q_OBJECT
 private slots:
+    void legacyLanguage(){
+        QTemporaryDir profile;
+        {
+            auto db=QSqlDatabase::addDatabase("QSQLITE","legacyLanguage");
+            db.setDatabaseName(profile.filePath("library.sqlite"));
+            QVERIFY(db.open());
+            QVERIFY(QSqlQuery(db).exec("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)"));
+        }
+        QSqlDatabase::removeDatabase("legacyLanguage");
+        AppController app(nullptr,profile.path());
+        QCOMPARE(app.language(),"pt-BR");
+        QCOMPARE(app.localeName(),"pt_BR");
+    }
+    void languagePreferences(){
+        QCOMPARE(AppController::resolveLocale("system","pt-PT"),"pt_BR");
+        QCOMPARE(AppController::resolveLocale("system","zh-CN"),"en_US");
+        QCOMPARE(AppController::resolveLocale("system","en-GB"),"en_US");
+        QCOMPARE(AppController::resolveLocale("pt-BR","zh-CN"),"pt_BR");
+        QCOMPARE(AppController::resolveLocale("en","pt-BR"),"en_US");
+        QTemporaryDir profile;
+        {
+            AppController app(nullptr,profile.path());
+            QCOMPARE(app.language(),"system");
+            app.setLanguage("en");
+            QCOMPARE(QCoreApplication::translate("Scalar","Idioma"),"Language");
+            app.setLanguage("invalid");
+            QCOMPARE(app.language(),"en");
+        }
+        AppController reopened(nullptr,profile.path());
+        QCOMPARE(reopened.language(),"en");
+        reopened.setLanguage("pt-BR");
+        QCOMPARE(QCoreApplication::translate("Scalar","Idioma"),"Idioma");
+    }
     void autosaveWaitsForPenUp(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();controller.setRecognitionEnabled(false);QTRY_VERIFY(!controller.busy());
         InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);canvas.restorePageView();
@@ -700,7 +735,10 @@ private slots:
     void sectorAngleTogglePersistsAndFollowsView(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));controller.newDefault();QTRY_VERIFY(!controller.busy());auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
         ShapeObject sector;sector.id=newId();sector.kind=ShapeKind::CircularSector;sector.center={100,100};sector.radiusX=sector.radiusY=20;sector.vertices={sector.center};for(int i=0;i<=32;++i){const double a=i*std::numbers::pi/64;sector.vertices.push_back(sector.center+Point{20*std::cos(a),20*std::sin(a)});}controller.addShape(sector);canvas->setTool("select");
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({107,107})).toPoint());QCOMPARE(canvas->selectionName(),QString::fromUtf8("Setor circular"));auto* toggle=findVisualItem(window->contentItem(),"showSectorAngleToggle");QVERIFY(toggle);QVERIFY(toggle->isVisible());QVERIFY(!canvas->selectedShowAngle());QVERIFY(QMetaObject::invokeMethod(toggle,"toggle"));QVERIFY(QMetaObject::invokeMethod(toggle,"toggled"));QVERIFY(canvas->selectedShowAngle());QCOMPARE(canvas->sectorAngles().size(),1);QVERIFY(std::abs(canvas->sectorAngles().front().toMap()["angle"].toDouble()-90)<1e-8);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({107,107})).toPoint());QCOMPARE(canvas->selectionName(),QString::fromUtf8("Setor circular"));
+        auto* more=findVisualItem(window->contentItem(),"selectionMoreOptionsButton");QVERIFY(more);
+        QVERIFY(QMetaObject::invokeMethod(more,"clicked"));
+        auto* toggle=findVisualItem(window->contentItem(),"showSectorAngleToggle");QVERIFY(toggle);QTRY_VERIFY(toggle->isVisible());QVERIFY(!canvas->selectedShowAngle());QVERIFY(QMetaObject::invokeMethod(toggle,"toggle"));QVERIFY(QMetaObject::invokeMethod(toggle,"toggled"));QVERIFY(canvas->selectedShowAngle());QCOMPARE(canvas->sectorAngles().size(),1);QVERIFY(std::abs(canvas->sectorAngles().front().toMap()["angle"].toDouble()-90)<1e-8);
         QTRY_VERIFY(findVisualItem(window->contentItem(),"sectorAngleLabel"));const auto position=canvas->sectorAngles().front().toMap();canvas->zoomBy(1.5);QVERIFY(canvas->sectorAngles().front().toMap()!=position);controller.undo();QVERIFY(canvas->sectorAngles().isEmpty());controller.redo();QCOMPARE(canvas->sectorAngles().size(),1);
         const auto path=directory.filePath("angle.board");controller.saveAs(QUrl::fromLocalFile(path));QTRY_VERIFY(!controller.busy());controller.home();controller.openPath(path);QTRY_VERIFY(!controller.loading());
         // Returning home destroys the editor. Reopening creates a new canvas.
@@ -2135,10 +2173,10 @@ private slots:
         }
         controller.undo();QCOMPARE(canvas->selectedPattern(),2);controller.redo();QCOMPARE(canvas->selectedPattern(),1);canvas->setSelectedPattern(99);QCOMPARE(canvas->selectedPattern(),1);
         auto* dashField=findVisualItem(window->contentItem(),"selecteddashLengthField");QVERIFY(dashField);QVERIFY(dashField->isVisible());dashField->setProperty("text","2.75");QVERIFY(QMetaObject::invokeMethod(dashField,"editingFinished"));QCOMPARE(canvas->selectedDashLength(),2.75);
-        canvas->setSelectedDashLength(1.75);QCOMPARE(dashField->property("text").toString(),QString("1.75"));
+        canvas->setSelectedDashLength(1.75);QCOMPARE(dashField->property("text").toString(),QLocale().toString(1.75,'f',2));
         for(const auto& input:std::vector<std::pair<QString,double>>{{"2.2",2.2},{"2,2",2.2},{"0.5",.5},{"0,5",.5}}){
             dashField->forceActiveFocus();QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);for(const auto character:input.first)QTest::keyClick(window,character.toLatin1());QTest::keyClick(window,Qt::Key_Return);
-            QCOMPARE(canvas->selectedDashLength(),input.second);QCOMPARE(dashField->property("text").toString(),QString::number(input.second,'f',2));
+            QCOMPARE(canvas->selectedDashLength(),input.second);QCOMPARE(dashField->property("text").toString(),QLocale().toString(input.second,'f',2));
         }
         canvas->setSelectedPattern(2);auto* dotField=findVisualItem(window->contentItem(),"selecteddotSpacingField");QVERIFY(dotField);QVERIFY(dotField->isVisible());QVERIFY(!dashField->isVisible());dotField->setProperty("text","0.65");QVERIFY(QMetaObject::invokeMethod(dotField,"editingFinished"));QCOMPARE(canvas->selectedDotSpacing(),.65);
         canvas->setSelectedPattern(1);
@@ -2322,7 +2360,12 @@ private slots:
         const auto count=controller.page()->strokes.size();QTest::mouseClick(window,Qt::LeftButton,Qt::ShiftModifier,screen({50,80}));QCOMPARE(controller.page()->strokes.size(),count);
         const auto project=directory.filePath("restore.board");controller.saveAs(QUrl::fromLocalFile(project));QTRY_VERIFY(!controller.busy());controller.openPath(project);QTRY_VERIFY(!controller.loading());
         QVERIFY(hitTest(controller.page()->shapes.front(),{50,50},0));QVERIFY(!hitTest(controller.page()->shapes.front(),{50,55},0));
-        QTest::mouseClick(window,Qt::LeftButton,Qt::ShiftModifier,screen({60,80}));QVERIFY(inkAt({60,80}));
+        // Only erasures from the current session are recoverable.
+        QVERIFY(controller.page()->erasedInk.empty());
+        QVERIFY(inkAt({50,80}));QVERIFY(!inkAt({60,80}));
+        canvas->setTool("eraser");
+        QTest::mouseClick(window,Qt::LeftButton,Qt::ShiftModifier,screen({60,80}));
+        QVERIFY(!inkAt({60,80}));
         QVERIFY(warnings.isEmpty());controller.shutdown();
     }
     void eraserSizeKeyboardShortcuts(){
@@ -2712,10 +2755,10 @@ private slots:
         canvas->setTool("ruler");auto* button=findVisualItem(window->contentItem(),"rulerFlipButton");QVERIFY(button);
         canvas->setRulerAngle(-33.6);
         auto* measurement=findVisualItem(window->contentItem(),"rulerMeasurementLabel");QVERIFY(measurement);
-        QTRY_VERIFY(measurement->property("text").toString().endsWith("33.6°"));
+        QTRY_VERIFY(measurement->property("text").toString().endsWith(QLocale().toString(33.6,'f',1)+"°"));
         auto* angleField=window->findChild<QObject*>("rulerAngleField");QVERIFY(angleField);
-        QTRY_COMPARE(angleField->property("text").toString(),QString("33.6"));
-        angleField->setProperty("text","60.0");QVERIFY(QMetaObject::invokeMethod(angleField,"editingFinished"));
+        QTRY_COMPARE(angleField->property("text").toString(),QLocale().toString(33.6,'f',1));
+        angleField->setProperty("text",QLocale().toString(60.,'f',1));QVERIFY(QMetaObject::invokeMethod(angleField,"editingFinished"));
         QVERIFY(std::abs(canvas->rulerAngle()+60)<1e-8);
         QTRY_VERIFY(measurement->property("text").toString().endsWith("60°"));
         for(double rotation:{0.,37.})for(double zoom:{1.,2.}){
@@ -3022,9 +3065,12 @@ private slots:
         QString deleted;
         for(const auto& entry:source.recentProjects())if(entry.toMap()["id"].toString()!=id)deleted=entry.toMap()["id"].toString();
         QVERIFY(!deleted.isEmpty());source.trashProject(deleted);QTRY_VERIFY(!source.busy());
+        const auto before=source.recentProjects();
+        source.setLanguage("en");
+        QCOMPARE(source.recentProjects(),before);
         QCOMPARE(source.exportBackup(zip),QString());
-        AppController dest(nullptr,work.filePath("dest"));dest.setTheme("Light");
-        QCOMPARE(dest.importBackup(zip),QString());QCOMPARE(dest.theme(),"Dark");QCOMPARE(dest.holdDelay(),750);QVERIFY(dest.shortenGuidedStroke());
+        AppController dest(nullptr,work.filePath("dest"));dest.setTheme("Light");dest.setLanguage("pt-BR");
+        QCOMPARE(dest.importBackup(zip),QString());QCOMPARE(dest.language(),"en");QCOMPARE(dest.theme(),"Dark");QCOMPARE(dest.holdDelay(),750);QVERIFY(dest.shortenGuidedStroke());
         QCOMPARE(dest.commands()->describe("pen"),source.commands()->describe("pen"));
         QCOMPARE(dest.trashedProjects().size(),1);QCOMPARE(dest.recentProjects().size(),1);
         const auto entry=dest.recentProjects().first().toMap();QCOMPARE(entry["folderId"].toString(),folder);
@@ -3062,6 +3108,18 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(section,"clicked"));
             QTRY_VERIFY(window->findChild<QObject*>("settingsPage"));
             auto* settings=window->findChild<QObject*>("settingsPage");
+            connect(&controller,&AppController::languageChanged,&engine,&QQmlEngine::retranslate);
+            auto* language=settings->findChild<QObject*>("languageSelector");
+            QVERIFY(language);
+            auto* dialog=window->findChild<QObject*>("importBoardFileDialog");
+            QVERIFY(dialog);
+            QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,2)));
+            QCOMPARE(controller.language(),"en");
+            QTRY_COMPARE(dialog->property("title").toString(),"Import board");
+            QCOMPARE(language->property("displayText").toString(),"English");
+            QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,1)));
+            QTRY_COMPARE(dialog->property("title").toString(),"Importar quadro");
+            QCOMPARE(language->property("displayText").toString(),"Português (Brasil)");
             auto* toggle=settings->findChild<QObject*>("shortenGuidedStrokeToggle");QVERIFY(toggle);
             toggle->setProperty("checked",true);QVERIFY(QMetaObject::invokeMethod(toggle,"toggled"));QVERIFY(controller.shortenGuidedStroke());
             CanvasItem first,second;first.setController(&controller);second.setController(&controller);
@@ -3244,8 +3302,11 @@ private slots:
             const auto count=controller.page()->strokes.size();QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(window,along);QTest::mouseMove(window,inside);QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,inside);
             QCOMPARE(controller.page()->strokes.size(),count+1);QVERIFY(!canvas->drawing());
             const auto& stroke=controller.page()->strokes.back();const auto last=stroke.samples.back().position;
-            const auto screenPoint=point(40,0);const auto center=canvas->viewportCenter();const double worldY=center.y()+(screenPoint.y()-canvas->y()-canvas->height()/2)/scale;
-            QVERIFY(std::abs(last.y-worldY)<1.);
+            // Measure perpendicular distance in the ruler's local coordinates.
+            const auto end=canvas->screenPoint({last.x,last.y});
+            const auto offset=end-QPointF(map["x"].toDouble(),map["y"].toDouble());
+            const double normal=(offset.y()*std::cos(a)-offset.x()*std::sin(a))/scale;
+            QVERIFY2(std::abs(normal)<1.,qPrintable(QString::number(normal)));
             controller.undo();QCOMPARE(controller.page()->strokes.size(),count);
         }
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
@@ -3739,7 +3800,7 @@ private slots:
         QTest::keyClick(window,Qt::Key_F11);QTRY_VERIFY(window->visibility()!=QWindow::FullScreen);
         QTRY_COMPARE(centerY(fullScreen),headerCenter());
         auto* panel=window->findChild<QObject*>("backgroundOptions");QVERIFY(panel);QVERIFY(QMetaObject::invokeMethod(panel,"open"));QTRY_VERIFY(panel->property("opened").toBool());
-        QCOMPARE(findVisualItem(window->contentItem(),"currentPageWidthField")->property("text").toString(),QString("210.00"));
+        QCOMPARE(findVisualItem(window->contentItem(),"currentPageWidthField")->property("text").toString(),QLocale().toString(210.,'f',2));
         auto* orientation=findVisualItem(window->contentItem(),"currentPageOrientation");QVERIFY(orientation);QVERIFY(QMetaObject::invokeMethod(orientation,"selected",Q_ARG(int,1)));QCOMPARE(controller.pageWidth(),297.);QCOMPARE(controller.pageHeight(),210.);
         auto* preset=findVisualItem(window->contentItem(),"currentPageSizeSelector");QVERIFY(preset);preset->setProperty("currentIndex",1);
         QVERIFY(QMetaObject::invokeMethod(panel,"applyPageSize",Q_ARG(QVariant,true)));QCOMPARE(controller.pageWidth(),279.4);QCOMPARE(controller.pageHeight(),215.9);
@@ -3770,7 +3831,7 @@ private slots:
         }
         canvas->setTool("pen");click("shapesToolButton");auto* shapes=window->findChild<QObject*>("shapePickerPopup");QVERIFY(shapes);QTRY_VERIFY(shapes->property("opened").toBool());QCOMPARE(canvas->tool(),QString("pen"));QVERIFY(!canvas->isEnabled());
         click("shapesToolButton");QTRY_VERIFY(!shapes->property("visible").toBool());click("shapesToolButton");QTRY_VERIFY(shapes->property("opened").toBool());
-        QVERIFY(window->grabWindow().save("screenshots/shape-picker-popup.png"));click("pickShape_circle");QTRY_VERIFY(!shapes->property("visible").toBool());QCOMPARE(canvas->tool(),QString("circle"));QVERIFY(canvas->isEnabled());QVERIFY(findVisualItem(window->contentItem(),"shapeWidthField")->isVisible());
+        QVERIFY(window->grabWindow().save("screenshots/shape-picker-popup.png"));click("pickShape_circle");QTRY_VERIFY(!shapes->property("visible").toBool());QCOMPARE(canvas->tool(),QString("circle"));QTRY_VERIFY(canvas->isEnabled());QVERIFY(findVisualItem(window->contentItem(),"shapeWidthField")->isVisible());
         for(const auto* tool:{"line","circle","ellipse","triangle","rectangle"}){canvas->setTool(tool);QCOMPARE(canvas->cursor().shape(),Qt::CrossCursor);}
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
@@ -3927,7 +3988,7 @@ private slots:
         QWheelEvent down(wheelPosition,window->mapToGlobal(wheelPosition.toPoint()),{},QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QCoreApplication::sendEvent(window,&down);QCOMPARE(canvas->zoom(),1.);
         auto* value=findVisualItem(window->contentItem(),"zoomValueArea");QVERIFY(value);auto* input=findVisualItem(window->contentItem(),"zoomValueInput");QVERIFY(input);
         const auto edit=[&](const QString& text){QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,value->mapToScene({value->width()/2,value->height()/2}).toPoint());input->setProperty("text",text);};
-        edit("125.5");QTest::keyClick(window,Qt::Key_Return);QCOMPARE(canvas->zoom(),1.255);QVERIFY(!input->isVisible());
+        edit(QLocale().toString(125.5,'f',1));QTest::keyClick(window,Qt::Key_Return);QCOMPARE(canvas->zoom(),1.255);QVERIFY(!input->isVisible());
         const auto center=canvas->viewportCenter();edit("250");QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene({200,160}).toPoint());QCOMPARE(canvas->zoom(),2.5);QVERIFY(QLineF(center,canvas->viewportCenter()).length()<1e-8);
         edit("500");QTest::keyClick(window,Qt::Key_Escape);QCOMPARE(canvas->zoom(),2.5);
         edit("900");QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene({200,160}).toPoint());QCOMPARE(canvas->zoom(),2.5);QVERIFY(!canvas->setZoom(0));QVERIFY(!canvas->setZoom(NAN));QVERIFY(!canvas->setZoom(9));
@@ -4027,6 +4088,62 @@ private slots:
         QVERIFY(ProjectStore::load(suggested.toLocalFile()));
         const auto cover=QUrl(app.recentProjects().first().toMap().value("thumbnail").toString()).toLocalFile();
         QVERIFY(cover.startsWith(library.path()+"/"));QVERIFY(QFileInfo::exists(cover));QVERIFY(app.shutdown());
+    }
+    void scalarImportAndOpeningMessages_data(){
+        QTest::addColumn<QString>("language");
+        QTest::newRow("pt-BR")<<QString("pt-BR");
+        QTest::newRow("en")<<QString("en");
+    }
+    void scalarImportAndOpeningMessages(){
+        QFETCH(QString,language);
+        QTemporaryDir directory;
+        AppController controller(nullptr,directory.filePath("library"));
+        controller.setLanguage(language);
+        const auto source=directory.filePath("lesson.scalar");
+        Page first,second;first.id=newId();second.id=newId();
+        QVERIFY(ProjectStore::save(source,Project{newId(),"Lesson","created","updated",{first,second}}).isEmpty());
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(window);QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* dialog=window->findChild<QObject*>("projectOperationDialog");
+        auto* title=window->findChild<QObject*>("projectOperationTitle");
+        auto* description=window->findChild<QObject*>("projectOperationDescription");
+        QVERIFY(dialog);QVERIFY(title);QVERIFY(description);
+        const bool english=language=="en";
+        {
+            SaveWorkerBlock blocked;
+            QMimeData mime;mime.setUrls({QUrl::fromLocalFile(source)});
+            QDragEnterEvent enter({20,20},Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&enter);QVERIFY(enter.isAccepted());
+            QDropEvent drop({20,20},Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&drop);QVERIFY(drop.isAccepted());
+            QTRY_VERIFY(controller.importingProject());
+            QVERIFY(!dialog->property("visible").toBool());
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QCOMPARE(title->property("text").toString(),english?"Importing board":"Importando quadro");
+            QCOMPARE(description->property("text").toString(),english?
+                     "Please wait while Scalar adds the board to your library.":
+                     "Aguarde enquanto o Scalar adiciona o quadro à sua biblioteca.");
+        }
+        QTRY_VERIFY(!controller.busy());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(!controller.active());QVERIFY(!controller.importingProject());
+        QCOMPARE(controller.recentProjects().size(),1);
+        {
+            SaveWorkerBlock blocked;
+            controller.openPath(controller.recentProjects().first().toMap()["path"].toString());
+            QTRY_VERIFY(dialog->property("visible").toBool());
+            QCOMPARE(title->property("text").toString(),english?"Opening board":"Abrindo quadro");
+            QCOMPARE(description->property("text").toString(),english?
+                     "Please wait while the first page loads.":
+                     "Aguarde enquanto a primeira página é preparada.");
+        }
+        QTRY_VERIFY(!controller.busy());
+        QVERIFY(controller.active());QCOMPARE(controller.pageCount(),2);
+        QVERIFY(controller.shutdown());
     }
     void openingAndExportingShowAnimatedModal_data(){
         QTest::addColumn<bool>("exporting");QTest::addColumn<bool>("pdf");QTest::addColumn<bool>("slow");
@@ -4789,6 +4906,86 @@ private slots:
         QVariant label;QVERIFY(QMetaObject::invokeMethod(selector.get(),"familyLabel",Q_RETURN_ARG(QVariant,label),Q_ARG(QVariant,controller.defaultTextFont())));QCOMPARE(label.toString(),QString("LaTeX"));
         QVERIFY(QMetaObject::invokeMethod(selector.get(),"familyLabel",Q_RETURN_ARG(QVariant,label),Q_ARG(QVariant,QString("Lobster Two"))));QCOMPARE(label.toString(),QString("Lobster Two"));
     }
+    void reopeningScalarReusesOnlyExactLibraryBoard(){
+        QTemporaryDir dir;
+        const auto data=dir.filePath("library");
+        const auto path=dir.filePath("outside.scalar");
+        const auto url=QUrl::fromLocalFile(path);
+        Project board{newId(),"Lesson","created","updated",{}};
+        Page first,second;
+        first.id=newId();second.id=newId();
+        board.pages={first,second};
+        QVERIFY(ProjectStore::save(path,board).isEmpty());
+        QVariantList before;
+        QString internal;
+        {
+            AppController app(nullptr,data);
+            app.requestImportProject(url,{},true);
+            QTRY_VERIFY(!app.busy());
+            QVERIFY(app.active());
+            QCOMPARE(app.recentProjects().size(),1);
+            const auto record=app.recentProjects().first().toMap();
+            internal=record["path"].toString();
+            QVERIFY(internal!=path);
+            const auto folder=app.saveFolder({},"Lessons","#268fb5");
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(app.moveProjectToFolder(record["id"].toString(),folder));
+            before=app.recentProjects();
+            QVERIFY(app.shutdown());
+        }
+        AppController app(nullptr,data);
+        const auto files=QDir(data+"/projects").entryList(QDir::Files);
+        app.requestImportProject(url,{},true);
+        QTRY_VERIFY(!app.busy());
+        QVERIFY(app.active());
+        QCOMPARE(app.recentProjects(),before);
+        QCOMPARE(QDir(data+"/projects").entryList(QDir::Files),files);
+        app.home();
+        const auto renamed=dir.filePath("renamed.SCALAR");
+        QVERIFY(QFile::copy(path,renamed));
+        app.open(QUrl::fromLocalFile(renamed));
+        QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects(),before);
+        QVERIFY(app.active());
+        app.home();
+        // Same metadata and IDs, but the last (deferred) page differs.
+        board.pages.back().background=0x112233ff;
+        QVERIFY(ProjectStore::save(path,board).isEmpty());
+        app.requestImportProject(url,{},true);
+        QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects().size(),2);
+        QCOMPARE(ProjectStore::load(internal).project.pages.back().background,second.background);
+        app.selectPage(1);QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.page()->background,board.pages.back().background);
+        app.home();
+        app.requestImportProject(url,{},true);
+        QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects().size(),2);
+        QVERIFY(app.shutdown());
+    }
+    void externalScalarCollisionPreservesBothVersions(){
+        QTemporaryDir dir;
+        AppController app(nullptr,dir.filePath("library"));
+        const auto first=dir.filePath("first.scalar"),other=dir.filePath("other.scalar");
+        Page page;page.id=newId();
+        Project board{newId(),"Geometry","created","updated",{page}};
+        QVERIFY(ProjectStore::save(first,board).isEmpty());
+        app.open(QUrl::fromLocalFile(first));QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects().size(),1);
+        const auto original=app.recentProjects().first();
+        app.home();
+        board.pages.front().background=0x123456ff;
+        QVERIFY(ProjectStore::save(other,board).isEmpty());
+        app.open(QUrl::fromLocalFile(other));QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects().size(),2);
+        QVERIFY(app.recentProjects().contains(original));
+        QVERIFY(app.active());QCOMPARE(app.page()->background,0x123456ffu);
+        app.home();
+        app.open(QUrl::fromLocalFile(other));QTRY_VERIFY(!app.busy());
+        QCOMPARE(app.recentProjects().size(),2);
+        QVERIFY(app.recentProjects().contains(original));
+        QVERIFY(app.shutdown());
+    }
     void scalarDropImportsIndependentSavedCopiesAcrossWindow(){
         QTemporaryDir directory;const auto libraryPath=directory.filePath("library");
         Project original{newId(),"Aula de geometria – revisão","created","updated",{}};
@@ -5034,7 +5231,9 @@ private slots:
         begin();QTRY_VERIFY(source->hasActiveFocus());source->setProperty("text","$\\frac{$");
         QVERIFY(QMetaObject::invokeMethod(dialog,"finish"));QVERIFY(indicator->isVisible());
         QTRY_VERIFY(!controller.textBusy());QVERIFY(!controller.textError().isEmpty());QVERIFY(!indicator->isVisible());
-        QVERIFY(dialog->property("active").toBool());QVERIFY(source->isEnabled());QVERIFY(controls->isEnabled());
+        QVERIFY(dialog->property("active").toBool());QVERIFY(source->isEnabled());
+        controls=findVisualItem(window->contentItem(),"inlineTextControls");
+        QVERIFY(controls);QVERIFY(controls->isEnabled());
         source->setProperty("text","$x^3$");QVERIFY(QMetaObject::invokeMethod(dialog,"finish"));QTRY_VERIFY(!controller.textBusy());
         QVERIFY(controller.textError().isEmpty());QCOMPARE(controller.page()->texts.size(),std::size_t(2));
         QVERIFY(warnings.isEmpty());QVERIFY(controller.shutdown());
@@ -5078,6 +5277,10 @@ private slots:
         controller.addPage();beginBox();QTRY_VERIFY(source->hasActiveFocus());QVERIFY(!source->property("latexEnabled").toBool());
         QTest::keyClick(window,Qt::Key_Escape);
         controller.selectPage(0);beginBox();QTRY_VERIFY(source->hasActiveFocus());QVERIFY(!source->property("latexEnabled").toBool());
+        // ToolOptionsBar recreates its controls when leaving text mode.
+        latex=findVisualItem(window->contentItem(),"inlineLatexButton");
+        QVERIFY(latex);QVERIFY(latex->isVisible());QVERIFY(latex->isEnabled());
+        QVERIFY(!latex->property("checked").toBool());
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,latex->mapToScene({latex->width()/2,latex->height()/2}).toPoint());
         QVERIFY(controller.sessionLatexEnabled());QTest::keyClick(window,Qt::Key_Escape);
         beginBox();QTRY_VERIFY(source->hasActiveFocus());QVERIFY(source->property("latexEnabled").toBool());
@@ -5166,11 +5369,18 @@ private slots:
         QTRY_VERIFY(fontList->property("count").toInt()>0);QTRY_VERIFY(fontSearch->hasActiveFocus());
         QTest::keyClick(window,Qt::Key_Return);QTRY_VERIFY(!fontPopup->property("visible").toBool());
         QVERIFY(inlineEditor->property("draft").toMap()["fontFamily"].toString().contains(selectedFont));
+        // A partial selection changes only its character formatting.
+        QVERIFY(QMetaObject::invokeMethod(source,"selectAll"));
         auto* size=findVisualItem(window->contentItem(),"toolbarTextSize");QVERIFY(size);size->setProperty("editText","20");QVERIFY(QMetaObject::invokeMethod(size,"accepted"));QTRY_VERIFY(source->hasActiveFocus());
         QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/text-inline-editing.png"));
         QTest::keyClick(window,Qt::Key_Return,Qt::ControlModifier);QTRY_VERIFY(!inlineEditor->property("active").toBool());QCOMPARE(controller.page()->texts.size(),std::size_t(1));
         const auto text=controller.page()->texts[0];QCOMPARE(text.source,std::string("Aula de geometria"));QCOMPARE(text.fontFamily,selectedFont.toStdString());QCOMPARE(text.fontSizePt,20.);QCOMPARE(text.boxWidthMm,box.width());
-        QCOMPARE(text.formats.size(),std::size_t(2));QCOMPARE(text.formats[0],(TextFormat{0,4,true,false}));QCOMPARE(text.formats[1],(TextFormat{8,8,false,true}));
+        // An explicit size applies to every run, including plain text.
+        QCOMPARE(text.formats.size(),std::size_t(4));
+        QCOMPARE(text.formats[0],(TextFormat{0,4,true,false,{},20.}));
+        QCOMPARE(text.formats[1],(TextFormat{4,4,false,false,{},20.}));
+        QCOMPARE(text.formats[2],(TextFormat{8,8,false,true,{},20.}));
+        QCOMPARE(text.formats[3],(TextFormat{16,1,false,false,{},20.}));
         const auto formatted=ProjectStore::deserialize(ProjectStore::serialize(Project{newId(),"Formatted text","now","now",{*controller.page()}}));QVERIFY(formatted);QCOMPARE(formatted.project.pages[0].texts[0].formats,text.formats);
         QVERIFY(length(text.corners[0]-Point{box.x(),box.y()})<1e-8);QCOMPARE(canvas->selectedCount(),1);
         canvas->editSelectedText();QTRY_VERIFY(inlineEditor->property("active").toBool());source->setProperty("text","Texto revisado");
@@ -5542,7 +5752,9 @@ private slots:
         // Inspect the actual Scene Graph order during preview without requiring a GPU.
         std::unique_ptr<QSGNode> scene(canvas.updatePaintNode(nullptr,nullptr));
         auto* clip=scene->firstChild()->nextSibling();QVERIFY(clip);
-        QCOMPARE(clip->childCount(),3); // two stroke fragments, followed by the image
+        // The page grid is drawn below both fragments and the image.
+        const int grid=controller.page()->backgroundStyle.gridType==GridType::None?0:1;
+        QCOMPARE(clip->childCount(),grid+3);
         QCOMPARE(clip->lastChild()->type(),QSGNode::TransformNodeType);
         QMouseEvent release(QEvent::MouseButtonRelease,point,point,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
         canvas.mouseReleaseEvent(&release);

@@ -22,7 +22,7 @@ Rectangle {
         IconButton {
             objectName: root.formatButtonName
             implicitWidth: 32; implicitHeight: 32
-            iconName: "pen"; label: "Fonte, tamanho e cor"
+            iconName: "pen"; label: qsTranslate("Scalar", "Fonte, tamanho e cor")
             focusPolicy: Qt.NoFocus
             background: Rectangle { radius: 8; color: parent.down ? Theme.pressed : parent.hovered ? Theme.hover : "transparent" }
             onClicked: root.formatRequested()
@@ -35,8 +35,8 @@ Rectangle {
                 text: modelData; implicitWidth: 32; implicitHeight: 32
                 checked: modelData==="B" ? root.bold : root.italic
                 focusPolicy: Qt.NoFocus
-                Accessible.name: modelData==="B" ? "Negrito" : "Itálico"
-                tooltip: modelData==="B" ? "Negrito ("+App.commands.labels.textBold+")" : "Itálico ("+App.commands.labels.textItalic+")"
+                Accessible.name: modelData==="B" ? qsTranslate("Scalar", "Negrito") : qsTranslate("Scalar", "Itálico")
+                tooltip: modelData==="B" ? qsTranslate("Scalar", "Negrito (")+App.commands.labels.textBold+")" : qsTranslate("Scalar", "Itálico (")+App.commands.labels.textItalic+")"
                 background: Rectangle { radius: 8; color: parent.down ? Theme.pressed : parent.checked ? Theme.accentSoft : parent.hovered ? Theme.hover : "transparent" }
                 contentItem: Text { text: parent.text; font.family: "Segoe UI"; font.pixelSize: 16; font.bold: parent.text==="B"; font.italic: parent.text==="I"; color: parent.checked ? Theme.accent : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 onClicked: modelData==="B" ? root.boldRequested() : root.italicRequested()
@@ -48,11 +48,11 @@ Rectangle {
             text: "LaTeX"; implicitWidth: 58; implicitHeight: 32
             checked: root.latexEnabled
             focusPolicy: Qt.NoFocus
-            Accessible.name: "Interpretar LaTeX"
+            Accessible.name: qsTranslate("Scalar", "Interpretar LaTeX")
             Accessible.role: Accessible.CheckBox
             Accessible.checkable: true
             Accessible.checked: root.latexEnabled
-            tooltip: root.latexEnabled ? "Desativar LaTeX e mostrar $ como texto" : "Ativar interpretação de LaTeX"
+            tooltip: root.latexEnabled ? qsTranslate("Scalar", "Desativar LaTeX e mostrar $ como texto") : qsTranslate("Scalar", "Ativar interpretação de LaTeX")
             background: Rectangle {
                 radius: 8
                 color: parent.down ? Theme.pressed : parent.checked ? Theme.selectionSurface : parent.hovered ? Theme.hover : "transparent"
@@ -77,7 +77,7 @@ Rectangle {
                 swatch: modelData; selected: root.selectedColor.toString()===swatch.toString()
                 focusPolicy: Qt.NoFocus
                 onClicked: root.colorPicked(swatch)
-                ToolTip.visible: hovered; ToolTip.text: "Cor do texto"; ToolTip.delay: Theme.tooltipDelay
+                ToolTip.visible: hovered; ToolTip.text: qsTranslate("Scalar", "Cor do texto"); ToolTip.delay: Theme.tooltipDelay
             }
         }
     }
