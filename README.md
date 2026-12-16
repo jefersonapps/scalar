@@ -7,14 +7,14 @@
 <p align="center">Um quadro branco para pensar, escrever e explorar ideias.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.1-087caa" alt="Versão 1.4.1">
+  <img src="https://img.shields.io/badge/version-1.5.0-087caa" alt="Versão 1.5.0">
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&amp;logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Qt-6-41CD52?logo=qt&amp;logoColor=white" alt="Qt 6">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-64748b" alt="Windows e Linux">
 </p>
 
 <p align="center">
-  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.4.1-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
+  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.5.0-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
 </p>
 
 <p align="center"><a href="https://github.com/jefersonapps/scalar/releases">Ver todas as versões e downloads</a></p>
@@ -34,11 +34,13 @@ O Scalar reúne escrita à mão, geometria, texto e documentos em um espaço de 
 
 ![Ferramentas e recursos do Scalar](assets/branding/features.png)
 
-## Novidades da versão 1.4.1
+## Novidades da versão 1.5.0
 
-A versão 1.4.1 melhora a nitidez do ícone do Scalar instalado pela Microsoft Store e evita o fundo adicional aplicado pelo Windows na barra de tarefas e no menu Iniciar.
+O Scalar agora está disponível em português do Brasil e inglês. Em instalações novas, o aplicativo segue o idioma de exibição do sistema e usa inglês quando não há tradução. Perfis existentes mantêm o português. A escolha em **Configurações → Idioma** vale na hora e acompanha o backup.
 
-A versão 1.4.0 adiciona backup e restauração da biblioteca, abertura progressiva de quadros grandes e associação de arquivos `.scalar` no Windows. Também traz reprodução animada de construções com exportação em GIF e MP4, seleção de palavras com dois toques da caneta e formatação de trechos com tamanhos de fonte e espaçamentos diferentes na mesma caixa de texto.
+Ao abrir um arquivo `.scalar` idêntico a um quadro da biblioteca, o Scalar reutiliza o quadro existente na pasta original. O aplicativo também exibe mensagens específicas para a importação e a abertura de quadros.
+
+[Notas da versão 1.5.0](docs/RELEASE_NOTES_1.5.0.md) · [Notas da versão 1.4.1](docs/RELEASE_NOTES_1.4.1.md)
 
 ## Comece a usar
 
