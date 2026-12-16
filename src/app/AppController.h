@@ -18,10 +18,14 @@
 #include <QColor>
 #include <QUrl>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <QSet>
 #include <QHash>
+#ifdef Q_OS_LINUX
+#include <QDBusVariant>
+#endif
 namespace scalar {
 struct OpenProjectResult {
     LoadResult document;
@@ -292,7 +296,16 @@ signals:
     void pdfImported();
 protected:
     bool eventFilter(QObject* watched,QEvent* event) override;
+#ifdef Q_OS_LINUX
+private slots:
+    void desktopSettingChanged(const QString& group, const QString& key, const QDBusVariant& value);
+#endif
 private:
+#ifdef Q_OS_LINUX
+    void watchDesktopColorScheme();
+    void setDesktopColorScheme(const QVariant& value);
+    std::optional<bool> desktopDark_;
+#endif
     QString replaceFromBackup(const QString& archive);
     ConstructionRecorder recorder_;
     bool toolbarBlurSupportChecked_=false;

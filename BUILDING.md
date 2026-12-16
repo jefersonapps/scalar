@@ -217,6 +217,7 @@ Instale as dependências de desenvolvimento:
 
 ```sh
 sudo apt install build-essential cmake ninja-build python3 libwebkit2gtk-4.1-dev xwayland qt6-base-dev qt6-declarative-dev qt6-pdf-dev qt6-svg-dev \
+  qt6-tools-dev \
   libqt6sql6-sqlite qt6-image-formats-plugins qml6-module-qtquick qml6-module-qtquick-controls \
   qml6-module-qtquick-layouts qml6-module-qtquick-dialogs qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-shapes \
   qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml qml6-module-qtqml-workerscript
@@ -225,6 +226,8 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/scalar
 ```
+
+Se uma compilação existente falhar com `Failed to find required Qt component "LinguistTools"`, instale `qt6-tools-dev` e execute `cmake --build build --parallel` novamente. O Qt Linguist gera os arquivos de tradução durante a compilação.
 
 Use Python >= 3.12. Para Qt instalado fora do sistema, acrescente `-DCMAKE_PREFIX_PATH=/caminho/Qt/6.x/gcc_64` ao comando de configuração.
 

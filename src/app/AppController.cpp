@@ -28,6 +28,12 @@
 #include <QQmlEngine>
 #include <QWindow>
 #include <QPlatformSurfaceEvent>
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#endif
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <dwmapi.h>
@@ -37,6 +43,13 @@
 Q_LOGGING_CATEGORY(appLog,"scalar.app")
 namespace scalar {
 namespace {
+#ifdef Q_OS_LINUX
+const auto portalService = QStringLiteral("org.freedesktop.portal.Desktop");
+const auto portalPath = QStringLiteral("/org/freedesktop/portal/desktop");
+const auto portalSettings = QStringLiteral("org.freedesktop.portal.Settings");
+const auto appearanceGroup = QStringLiteral("org.freedesktop.appearance");
+const auto colorSchemeKey = QStringLiteral("color-scheme");
+#endif
 // Imports receive a new library ID. All other persisted fields, including
 // page and object IDs, must match before an existing board may be reused.
 bool sameBoard(const Project& left,const Project& right){
@@ -212,6 +225,9 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
     connect(qGuiApp->styleHints(),&QStyleHints::colorSchemeChanged,this,[this]{emit preferencesChanged();});
 #endif
+#ifdef Q_OS_LINUX
+    watchDesktopColorScheme();
+#endif
     connect(&imageWatcher_,&QFutureWatcher<std::vector<ImportedImage>>::finished,this,[this]{
         imageImportPending_=false;const auto imported=imageWatcher_.result();if(importProjectId_!=QString::fromStdString(project_.id)||!page()||importPageId_!=QString::fromStdString(page()->id)){emit changed();return;}
         std::vector<ObjectChange> changes;QStringList errors,ids;auto z=nextZIndex();
@@ -344,7 +360,52 @@ AppController::~AppController(){
     exportWatcher_.waitForFinished();
 }
 QColor AppController::pageColor() const { const auto c=page()?page()->background:0xffffffff;return QColor(int((c>>24)&255),int((c>>16)&255),int((c>>8)&255),int(c&255)); }
+#ifdef Q_OS_LINUX
+void AppController::watchDesktopColorScheme() {
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+    bus.connect(portalService, portalPath, portalSettings, QStringLiteral("SettingChanged"),
+                this, SLOT(desktopSettingChanged(QString,QString,QDBusVariant)));
+    auto request = QDBusMessage::createMethodCall(portalService, portalPath, portalSettings,
+                                                  QStringLiteral("Read"));
+    request << appearanceGroup << colorSchemeKey;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(request), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* call) {
+        const QDBusPendingReply<QDBusVariant> reply = *call;
+        if (!reply.isError())
+            setDesktopColorScheme(reply.value().variant());
+        call->deleteLater();
+    });
+}
+
+void AppController::desktopSettingChanged(const QString& group, const QString& key,
+                                          const QDBusVariant& value) {
+    if (group == appearanceGroup && key == colorSchemeKey)
+        setDesktopColorScheme(value.variant());
+}
+
+void AppController::setDesktopColorScheme(const QVariant& value) {
+    // Settings.Read wraps the setting in two D-Bus variants.
+    const auto setting = value.metaType() == QMetaType::fromType<QDBusVariant>()
+        ? value.value<QDBusVariant>().variant() : value;
+    if (setting.metaType().id() != QMetaType::UInt)
+        return;
+    const auto scheme = setting.toUInt();
+    std::optional<bool> dark;
+    if (scheme == 1 || scheme == 2)
+        dark = scheme == 1;
+    if (desktopDark_ != dark) {
+        desktopDark_ = dark;
+        emit preferencesChanged();
+    }
+}
+#endif
 bool AppController::systemDark() const {
+#ifdef Q_OS_LINUX
+    if (desktopDark_.has_value())
+        return *desktopDark_;
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
     const auto scheme=qGuiApp->styleHints()->colorScheme();
     if(scheme!=Qt::ColorScheme::Unknown)return scheme==Qt::ColorScheme::Dark;
