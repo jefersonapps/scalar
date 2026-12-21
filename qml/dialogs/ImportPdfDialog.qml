@@ -8,7 +8,7 @@ C.ModernDialog {
     objectName: "importPdfDialog"
     property bool preparing: false
     property bool importQueued: false
-    property string firstPageId: ""
+    property bool waitingForPaper: false
     readonly property bool busy: App.pdfBusy || preparing
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     enter: Transition {}
@@ -20,11 +20,11 @@ C.ModernDialog {
     function importAfterFrame() {
         if (!preparing || !visible) return
         App.importPdfPages(mode.currentIndex === 0 ? "" : range.text, arrangement.currentIndex + 1)
-        if (!firstPageId) preparing = false
+        if (!waitingForPaper) preparing = false
     }
     function finishWhenReady() {
-        if (!firstPageId || App.readingPreviews[firstPageId] === undefined) return
-        firstPageId = ""
+        if (!waitingForPaper || App.pdfPageRendering) return
+        waitingForPaper = false
         root.close()
     }
     Connections {
@@ -40,7 +40,7 @@ C.ModernDialog {
     onClosed: {
         preparing = false
         importQueued = false
-        firstPageId = ""
+        waitingForPaper = false
         App.cancelPdfImport()
     }
     Connections {
@@ -51,10 +51,10 @@ C.ModernDialog {
                 root.close()
                 return
             }
-            root.firstPageId = App.pages[App.currentPage].id
+            root.waitingForPaper = true
             root.finishWhenReady()
         }
-        function onReadingPreviewsChanged() { root.finishWhenReady() }
+        function onDocumentChanged() { if (root.waitingForPaper) root.finishWhenReady() }
     }
     contentItem: ColumnLayout {
         spacing: Theme.controlGap

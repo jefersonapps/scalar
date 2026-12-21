@@ -97,7 +97,7 @@ void CanvasItem::clearFragment(){
     fragmentArea_={};fragmentOffset_={};fragmentImage_.reset();fragmentBitmap_={};fragmentOriginals_.clear();fragmentHoles_.clear();
     if(state_==State::SelectingFragment||state_==State::MovingFragment)state_=State::Idle;
 }
-void CanvasItem::clearSelection(){clearFragment();selection_.clear();selectionUpdated();forceActiveFocus();}
+void CanvasItem::clearSelection(){clearPdfSelection();clearFragment();selection_.clear();selectionUpdated();forceActiveFocus();}
 void CanvasItem::startFragment(Point point){
     if(!controller_||!controller_->page()||controller_->documentBusy())return;
     if(fragmentSelected()&&fragmentArea_.contains(QPointF(point.x,point.y))){dragStart_=point;state_=State::MovingFragment;return;}
@@ -187,9 +187,5 @@ void CanvasItem::commitFragment(bool removeOnly){
     clearFragment();selection_.clear();if(!removeOnly)controller_->cacheImage(image.id,bitmap);controller_->changeObjects(std::move(changes),CommandKind::TransformObject);
     if(!removeOnly){setTool("select");selection_.select(image.id);}
     selectionUpdated();
-}
-void CanvasItem::cutSelection(){
-    if(!copySelection())return;
-    if(fragmentSelected())commitFragment(true);else deleteSelection();
 }
 }

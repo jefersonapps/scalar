@@ -20,7 +20,9 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(AppController* controller READ controller WRITE setController NOTIFY controllerChanged)
     Q_PROPERTY(bool viewportResizing READ viewportResizing WRITE setViewportResizing NOTIFY viewportResizingChanged)
     Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
-    Q_PROPERTY(bool readerActive MEMBER readerActive_)
+    Q_PROPERTY(bool pdfTextSelected READ pdfTextSelected NOTIFY selectionChanged)
+    Q_PROPERTY(bool pdfHighlighted READ pdfHighlighted NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantList pdfSelectionRects READ pdfSelectionRects NOTIFY selectionChanged)
     Q_PROPERTY(bool fragmentSelected READ fragmentSelected NOTIFY selectionChanged)
     Q_PROPERTY(QRectF fragmentSelectionRect READ fragmentSelectionRect NOTIFY selectionChanged)
     Q_PROPERTY(QString editingTextId READ editingTextId WRITE setEditingTextId NOTIFY selectionChanged)
@@ -183,6 +185,10 @@ public:
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
     Q_INVOKABLE bool copySelection();
+    bool pdfTextSelected() const {return !pdfText_.text.isEmpty();}
+    bool pdfHighlighted() const {return !pdfHighlightIds_.empty();}
+    QVariantList pdfSelectionRects() const;
+    Q_INVOKABLE void highlightPdfSelection();
     Q_INVOKABLE void pasteSelection(bool atContext=false);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void cutSelection();
@@ -247,7 +253,6 @@ signals:
     void viewportResizingChanged();
     void windowPointerPressed(QPointF position);
     void pagePointerPressed(QPointF position);
-    void readerHandChanged(bool pressed);
     void windowPointerReleased();
     void controllerChanged();
     void toolChanged();
@@ -305,6 +310,17 @@ private:
     void append(PointerSample sample);
     void commit();
     void startPointer(PointerSample sample,Qt::KeyboardModifiers modifiers);
+    void clearPdfSelection();
+    void requestPdfSelection(Point end,bool released);
+    void finishMarquee(Point end);
+    PdfTextSelection pdfText_;
+    std::vector<std::string> pdfHighlightIds_;
+    QThreadPool pdfTextPool_;
+    QFutureWatcher<PdfTextSelection> pdfTextWatcher_;
+    quint64 pdfTextEpoch_=0,pdfTextRequestEpoch_=0;
+    bool pdfTextBusy_=false,pdfTextReleased_=false;
+    Point pdfTextEnd_;
+    std::optional<std::pair<Point,bool>> queuedPdfText_;
     QString editableTextAt(Point position) const;
     void finishTabletTextTap(QPointF local);
     void movePointer(PointerSample sample);
@@ -420,8 +436,6 @@ private:
     QString tabletToolBefore_;
     Qt::MouseButtons tabletButtons_=Qt::NoButton;
     QString handToolBefore_;
-    bool readerActive_=false;
-    int readerHandKey_=0;
     int handShortcutKey_=0;
     QRectF toolbarExclusion_,optionsExclusion_;
     QList<QQuickItem*> tabletInputExclusions_;

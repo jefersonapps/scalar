@@ -41,6 +41,10 @@
 #include <QHoverEvent>
 #include <QPointingDevice>
 #include <QPdfWriter>
+#ifdef SCALAR_HAVE_QT_PDF
+#include <QPdfDocument>
+#include <QPdfSelection>
+#endif
 #include <QPainter>
 #include <QPainterPath>
 #include <QPageSize>
@@ -4648,6 +4652,120 @@ private slots:
         controller.setTheme("Light");QCOMPARE(controller.pageColor(),QColor("#214f43"));controller.newDefault();QCOMPARE(controller.pageColor(),QColor("#ffffff"));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
+    void pdfTextSelectionCopyAndHighlight(){
+#ifdef SCALAR_HAVE_QT_PDF
+        QTemporaryDir dir;
+        const auto path=dir.filePath("selection.pdf");
+        {
+            QPdfWriter writer(path);writer.setResolution(72);writer.setPageSize(QPageSize(QPageSize::A4));
+            QPainter painter(&writer);
+            QFont font; font.setPixelSize(18);painter.setFont(font);
+            painter.drawText(70,100,"Scalar document");
+            painter.drawText(70,135,"Second line");
+        }
+        QPdfDocument document;
+        QCOMPARE(document.load(path),QPdfDocument::Error::None);
+        const auto lines=document.getAllText(0).bounds();
+        QVERIFY(lines.size()>=2);
+        AppController controller(nullptr,dir.filePath("data"));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        window->resize(1400,850);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        controller.inspectPdfFile(QUrl::fromLocalFile(path));
+        QTRY_VERIFY(!controller.pdfBusy());
+        controller.importPdfPages("1",1);
+        QTRY_VERIFY(controller.active()&&!controller.busy());
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");
+        QVERIFY(canvas);
+        QTRY_VERIFY(canvas->isEnabled());
+        QCOMPARE(canvas->tool(),QString("pen"));
+        canvas->setTool("select");
+        QCOMPARE(canvas->cursor().shape(),Qt::ArrowCursor);
+        const auto screen=[&](QPointF p){return canvas->mapToScene(canvas->screenPoint(p*(25.4/72))).toPoint();};
+        const auto a=lines.front().boundingRect(),b=lines.back().boundingRect();
+        const auto start=screen({a.left()+1,a.center().y()}),end=screen({b.right()-1,b.center().y()});
+        QTest::mouseMove(window,start);
+        QCOMPARE(window->cursor().shape(),Qt::ArrowCursor);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+        QTest::mouseMove(window,end);
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end);
+        QTRY_VERIFY(canvas->pdfTextSelected());
+        QTRY_VERIFY(canvas->pdfSelectionRects().size()>=2);
+        QTest::keyClick(window,Qt::Key_C,Qt::ControlModifier);
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().contains("Scalar"));
+        QVERIFY(QGuiApplication::clipboard()->text().contains("Second"));
+        const auto selectedText=QGuiApplication::clipboard()->text();
+        auto* menu=window->findChild<QObject*>("selectionContextMenu");
+        QVERIFY(menu);
+        const auto runAction=[&](const char* name){
+            QTest::mouseClick(window,Qt::RightButton,Qt::NoModifier,start);
+            QTRY_VERIFY(menu->property("opened").toBool());
+            auto* action=findVisualItem(window->contentItem(),name);
+            QVERIFY(action&&action->isEnabled());
+            QVERIFY(QMetaObject::invokeMethod(action,"clicked"));
+            QTRY_VERIFY(!menu->property("visible").toBool());
+        };
+        const auto reselect=[&]{
+            QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
+            QTest::mouseMove(window,end);
+            QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end);
+            QTRY_VERIFY(canvas->pdfTextSelected());
+        };
+        QGuiApplication::clipboard()->clear();
+        runAction("contextCopySelectionButton");
+        QCOMPARE(QGuiApplication::clipboard()->text(),selectedText);
+        runAction("contextClearSelectionButton");
+        QVERIFY(!canvas->pdfTextSelected());
+        reselect();
+        QGuiApplication::clipboard()->clear();
+        runAction("contextCutSelectionButton");
+        QCOMPARE(QGuiApplication::clipboard()->text(),selectedText);
+        QVERIFY(!canvas->pdfTextSelected());
+        QVERIFY(controller.page()->shapes.size()>=2);
+        for(const auto& cover:controller.page()->shapes){
+            QCOMPARE(cover.fillOpacity,1.);
+            QCOMPARE(cover.fillColor(),0xffffffffu);
+        }
+        controller.undo();QVERIFY(controller.page()->shapes.empty());
+        reselect();
+        QTest::keyClick(window,Qt::Key_X,Qt::ControlModifier);
+        QVERIFY(!canvas->pdfTextSelected());
+        QVERIFY(controller.page()->shapes.size()>=2);
+        controller.undo();QVERIFY(controller.page()->shapes.empty());
+        reselect();
+        auto* marker=findVisualItem(window->contentItem(),"markerToolButton");
+        QVERIFY(marker);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,marker->mapToScene({marker->width()/2,marker->height()/2}).toPoint());
+        QTRY_COMPARE(canvas->tool(),QString("marker"));
+        auto* swatch=findVisualItem(window->contentItem(),"toolbarInkColor_2");
+        QVERIFY(swatch&&swatch->isVisible());
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,swatch->mapToScene({swatch->width()/2,swatch->height()/2}).toPoint());
+        QTRY_VERIFY(canvas->pdfHighlighted());
+        const auto count=controller.page()->shapes.size();
+        QCOMPARE(count,std::size_t(canvas->pdfSelectionRects().size()));
+        QCOMPARE(controller.page()->shapes.front().fillOpacity,canvas->markerOpacity());
+        QCOMPARE(controller.page()->shapes.front().fillColor(),(std::uint32_t(canvas->markerColor().rgb())<<8)|255u);
+        const auto firstColor=controller.page()->shapes.front().fillColor();
+        auto* alternate=findVisualItem(window->contentItem(),"toolbarInkColor_3");
+        QVERIFY(alternate&&alternate->isVisible());
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,alternate->mapToScene({alternate->width()/2,alternate->height()/2}).toPoint());
+        QCOMPARE(controller.page()->shapes.size(),count);
+        QVERIFY(controller.page()->shapes.front().fillColor()!=firstColor);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,end+QPoint(0,65));
+        QVERIFY(!canvas->pdfTextSelected());
+        QCOMPARE(controller.page()->shapes.size(),count);
+        QVERIFY(controller.page()->strokes.empty());
+        controller.undo();QCOMPARE(controller.page()->shapes.front().fillColor(),firstColor);
+        controller.undo();QVERIFY(controller.page()->shapes.empty());
+        controller.redo();QCOMPARE(controller.page()->shapes.size(),count);
+        QVERIFY(warnings.isEmpty());
+        QVERIFY(controller.shutdown());
+#endif
+    }
     void continuousZoomLargePdf(){
         QTemporaryDir dir;
         const auto path=dir.filePath("large.pdf");
@@ -4687,33 +4805,44 @@ private slots:
         auto* view=findVisualItem(window->contentItem(),"arrangedPages");
         QVERIFY(view);
         QTRY_VERIFY(view->isVisible());
-        QTRY_VERIFY(view->property("contentHeight").toReal()>400000);
-        QTRY_VERIFY(findVisualItem(view,"readingImage_0"));
+        QTRY_VERIFY(view->property("contentHeight").toReal()>view->height()*350);
+        QVERIFY(!findVisualItem(window->contentItem(),"arrangedPagesButton"));
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");
+        QVERIFY(canvas && canvas->isEnabled());
+        QTRY_VERIFY(findVisualItem(view,"readingImage_1"));
         QTRY_VERIFY(!window->findChild<QObject*>("importPdfDialog")->property("visible").toBool());
-        QVERIFY(view->setProperty("contentY",view->property("contentHeight").toReal()/2));
-        QTRY_VERIFY(findVisualItem(view,"readingImage_225"));
+        controller.selectPage(225);
+        canvas->fitPage();
         auto* toolbar=findVisualItem(window->contentItem(),"floatingToolbar");
         QVERIFY(toolbar && toolbar->isVisible());
         QTest::qWait(200);
         const auto center=view->mapToScene({view->width()/2,view->height()/2});
         QTest::mouseMove(window,center.toPoint());
         QTest::keyPress(window,Qt::Key_H);
-        QTRY_COMPARE(window->cursor().shape(),Qt::OpenHandCursor);
+        QCOMPARE(window->cursor().shape(),Qt::OpenHandCursor);
         QCOMPARE(toolbar->property("activeTool").toString(),QString("hand"));
         const auto startY=view->property("contentY").toReal();
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,center.toPoint());
         for(int step=1;step<=5;++step)
             QTest::mouseMove(window,center.toPoint()+QPoint(0,step*12),15);
         QTRY_VERIFY(view->property("contentY").toReal()<startY);
-        QTRY_COMPARE(window->cursor().shape(),Qt::ClosedHandCursor);
+        QCOMPARE(window->cursor().shape(),Qt::ClosedHandCursor);
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,center.toPoint()+QPoint(0,60));
+        QCOMPARE(window->cursor().shape(),Qt::OpenHandCursor);
         QTest::keyRelease(window,Qt::Key_H);
-        QTRY_VERIFY(window->cursor().shape()!=Qt::OpenHandCursor);
-        QVERIFY(toolbar->property("activeTool").toString().isEmpty());
-        QTRY_VERIFY(!view->property("moving").toBool());
-        QVERIFY(view->setProperty("contentY",startY));
+        QCOMPARE(toolbar->property("activeTool").toString(),QString("pen"));
+        QCOMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        canvas->setTool("eraser");
+        QTest::mouseMove(window,center.toPoint());
+        QCOMPARE(window->cursor().shape(),Qt::PointingHandCursor);
+        QTest::keyPress(window,Qt::Key_H);
+        QCOMPARE(window->cursor().shape(),Qt::OpenHandCursor);
+        QTest::keyRelease(window,Qt::Key_H);
+        QCOMPARE(window->cursor().shape(),Qt::PointingHandCursor);
+        canvas->setTool("pen");
+        canvas->alignPageToViewport({200,140},900);
         auto previewSize=[&]{
-            const auto* item=findVisualItem(view,"readingImage_225");
+            const auto* item=findVisualItem(view,"readingImage_224");
             return item?item->property("image").value<QImage>().height():0;
         };
         QTRY_VERIFY(previewSize()>1200);
@@ -4743,13 +4872,12 @@ private slots:
         QVERIFY(std::abs(view->property("contentY").toReal()-initialPosition)<2);
         QVERIFY(std::abs(view->property("contentHeight").toReal()-initialHeight)<1);
         QVERIFY(view->property("instantiatedPages").toInt()<=6);
-        QTRY_VERIFY(findVisualItem(view,"readingImage_225"));
+        QTRY_VERIFY(findVisualItem(view,"readingImage_224"));
         auto* marker=findVisualItem(toolbar,"markerToolButton");
         QVERIFY(marker && marker->isVisible());
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,marker->mapToScene({marker->width()/2,marker->height()/2}).toPoint());
         QTRY_VERIFY(view->isVisible() && !view->property("interactive").toBool());
         QCOMPARE(controller.currentPage(),225);
-        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");
         QCOMPARE(canvas->tool(),QString("marker"));
         QVERIFY(canvas->setZoom(.15));
         QTRY_VERIFY(findVisualItem(view,"readingImage_224"));
@@ -4767,10 +4895,12 @@ private slots:
         QVERIFY(!toolbar->contains(toolbar->mapFromScene(target)));
         QTest::mouseMove(window,target);
         QTRY_COMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        const auto inkCursor=window->cursor().pixmap().cacheKey();
         QTest::keyPress(window,Qt::Key_H);
+        QCOMPARE(canvas->tool(),QString("hand"));
         QCOMPARE(window->cursor().shape(),Qt::OpenHandCursor);
         QTest::keyRelease(window,Qt::Key_H);
-        QCOMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        QCOMPARE(window->cursor().pixmap().cacheKey(),inkCursor);
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,target);
         QCOMPARE(controller.currentPage(),226);
         QVERIFY(!controller.pdfImage().isNull());
@@ -4852,31 +4982,32 @@ private slots:
         auto* arrangedPages=findVisualItem(window->contentItem(),"arrangedPages");QVERIFY(arrangedPages);
         QTRY_VERIFY(arrangedPages->isVisible());QCOMPARE(arrangedPages->property("orientation").toInt(),int(Qt::Horizontal));
         controller.setPageArrangement(1);QTRY_COMPARE(arrangedPages->property("orientation").toInt(),int(Qt::Vertical));
+        QVERIFY(!findVisualItem(window->contentItem(),"arrangedPagesButton"));
+        QVERIFY(canvas->isEnabled());
         QVERIFY(arrangedPages->property("contentHeight").toDouble()>arrangedPages->height());
-        QVERIFY(arrangedPages->setProperty("contentY",arrangedPages->property("contentHeight").toDouble()-arrangedPages->height()));
-        QTRY_VERIFY(!controller.readingPreviews().value(controller.pages()[1].toMap()["id"].toString()).value<QImage>().isNull());
-        QTRY_COMPARE(arrangedPages->property("firstVisible").toInt(),1);
-        QCOMPARE(controller.currentPage(),0);
-        auto* operation=window->findChild<QObject*>("projectOperationDialog");QVERIFY(operation);QVERIFY(!operation->property("visible").toBool());
-        QVERIFY(arrangedPages->setProperty("contentY",0));
+        QTRY_VERIFY(findVisualItem(arrangedPages,"readingImage_1"));
+        auto* next=findVisualItem(window->contentItem(),"nextPageButton");
+        auto* previous=findVisualItem(window->contentItem(),"previousPageButton");
+        QVERIFY(next&&previous);
+        QVERIFY(QMetaObject::invokeMethod(next,"clicked"));
+        QTRY_COMPARE(controller.currentPage(),1);
         QTRY_VERIFY(findVisualItem(arrangedPages,"readingImage_0"));
-        auto* rendered=findVisualItem(arrangedPages,"readingImage_0");
-        QTRY_VERIFY(rendered->property("ready").toBool());
-        const auto insideBlue=[&]{return rendered->mapToScene({rendered->width()*.2,rendered->height()*.13});};
+        QVERIFY(QMetaObject::invokeMethod(previous,"clicked"));
+        QTRY_COMPARE(controller.currentPage(),0);
+        QTRY_VERIFY(!controller.pdfImage().isNull());
+        const auto insideBlue=[&]{return canvas->mapToScene(canvas->screenPoint({controller.pageWidth()*.2,controller.pageHeight()*.13}));};
         const auto pixel=[&]{
             const auto snapshot=window->grabWindow();
-            return snapshot.pixelColor((insideBlue()*snapshot.devicePixelRatio()).toPoint());
+            return snapshot.pixelColor((insideBlue()*(double(snapshot.width())/window->width())).toPoint());
         };
         QTRY_VERIFY(pixel().blue()>200 && pixel().red()<60);
         const auto pointBeforeZoom=insideBlue();
-        const auto widthBeforeZoom=rendered->width();
+        const auto zoomBefore=canvas->zoom();
         QWheelEvent zoom(pointBeforeZoom,window->mapToGlobal(pointBeforeZoom),{},QPoint(0,120),
                          Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
         QCoreApplication::sendEvent(window,&zoom);
-        QTRY_VERIFY(rendered->width()>widthBeforeZoom);
-        QVERIFY(std::abs(insideBlue().y()-pointBeforeZoom.y())<2);
-        auto* firstPreview=findVisualItem(arrangedPages,"arrangedPage_0");QVERIFY(firstPreview);
-        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,firstPreview->mapToScene({firstPreview->width()/2,firstPreview->height()/2}).toPoint());
+        QVERIFY(canvas->zoom()>zoomBefore);
+        QVERIFY(QLineF(insideBlue(),pointBeforeZoom).length()<2);
         QTRY_VERIFY(arrangedPages->isVisible() && !arrangedPages->property("interactive").toBool());QTRY_VERIFY(canvas->isEnabled());
         controller.duplicatePage();QCOMPARE(controller.pageCount(),3);QCOMPARE(controller.currentPage(),2);controller.addPage();QCOMPARE(controller.pageCount(),4);QVERIFY(!controller.page()->pdf);
         auto* open=findVisualItem(window->contentItem(),"pageCounterButton");QVERIFY(open);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,open->mapToScene(QPointF(open->width()/2,open->height()/2)).toPoint());auto* panel=window->findChild<QObject*>("pagesPanel");QVERIFY(panel);QTRY_VERIFY(panel->property("opened").toBool());QVERIFY(!canvas->isEnabled());

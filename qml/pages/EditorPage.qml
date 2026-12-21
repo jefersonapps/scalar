@@ -10,23 +10,10 @@ import "../theme"
 import "../dialogs"
 Item {
     id: root
-    property bool arrangementOpen: false
-    function editVisiblePage() {
-        if (arrangementOpen && reader.visiblePage >= 0)
-            reader.editPage(reader.visiblePage)
-    }
-    readonly property var zoomTarget: arrangementOpen ? reader : board
-    property int lastArrangement: -1
-    function syncPageArrangement() {
-        if (lastArrangement === App.pageArrangement) return
-        lastArrangement = App.pageArrangement
-        arrangementOpen = App.pageArrangement !== 0
-    }
-    Component.onCompleted: syncPageArrangement()
+    readonly property bool hasSelection: board.pdfTextSelected || board.fragmentSelected || board.selectedCount > 0
     Connections {
         target: App
-        function onPagesChanged() { root.syncPageArrangement() }
-        function onPdfImported() { root.arrangementOpen = App.pageArrangement !== 0 }
+        function onPdfImported() { board.forceActiveFocus() }
     }
     readonly property bool popupVisible: toolOptions.textPopupOpen || properties.popupOpen
         || backgroundOptions.popupOpen || selectionDetails.popupOpen || constructionTimeline.popupOpen
@@ -86,10 +73,18 @@ Item {
         width: board.selectedCount>1 ? 400 : 300
         contentItem: ColumnLayout {
             spacing: Theme.menuGap
-            C.MenuAction { objectName: "contextCopySelectionButton"; text: qsTranslate("Scalar", "Copiar seleção"); iconName: "duplicate"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.copySelection();selectionMenu.close()} }
-            C.MenuAction { objectName: "contextCutSelectionButton"; text: qsTranslate("Scalar", "Recortar seleção"); iconName: "fragment"; Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.cutSelection();selectionMenu.close()} }
+            C.MenuAction { objectName: "contextCopySelectionButton"; text: qsTranslate("Scalar", "Copiar seleção"); iconName: "duplicate"; Layout.fillWidth: true; enabled: root.hasSelection; onClicked: {board.copySelection();selectionMenu.close()} }
+            C.MenuAction {
+                objectName: "contextCutSelectionButton"
+                text: board.pdfTextSelected ? qsTranslate("Scalar", "Recortar no quadro") : qsTranslate("Scalar", "Recortar seleção")
+                iconName: "fragment"; Layout.fillWidth: true
+                enabled: root.hasSelection && (!board.pdfTextSelected || !App.documentBusy)
+                ToolTip.visible: hovered && board.pdfTextSelected
+                ToolTip.text: qsTranslate("Scalar", "Copia e cobre o texto no quadro. O PDF original mantém o texto.")
+                onClicked: {board.cutSelection();selectionMenu.close()}
+            }
             C.MenuAction { objectName: "contextPasteSelectionButton"; text: qsTranslate("Scalar", "Colar aqui"); Layout.fillWidth: true; onClicked: {selectionMenu.close();board.pasteSelection(true)} }
-            C.MenuAction { objectName: "contextClearSelectionButton"; text: qsTranslate("Scalar", "Desfazer seleção"); Layout.fillWidth: true; enabled: board.fragmentSelected || board.selectedCount>0; onClicked: {board.clearSelection();selectionMenu.close()} }
+            C.MenuAction { objectName: "contextClearSelectionButton"; text: qsTranslate("Scalar", "Desfazer seleção"); Layout.fillWidth: true; enabled: root.hasSelection; onClicked: {board.clearSelection();selectionMenu.close()} }
             Text { visible: !board.fragmentSelected && board.selectedCount>0; text: board.selectedCount>1 ? qsTranslate("Scalar", "Alinhar entre os elementos") : (App.pageInfinite ? qsTranslate("Scalar", "Alinhar na área visível") : qsTranslate("Scalar", "Alinhar na página")); color: Theme.secondary; font.pixelSize: Theme.caption }
             C.SelectionAlignmentControls { visible: !board.fragmentSelected && board.selectedCount>0; canvas: board; showReference: true }
             C.SelectionDistributionControls { canvas: board }
@@ -165,8 +160,6 @@ Item {
     BoardCanvas {
         id: board
         objectName: "boardCanvas"
-        readerActive: root.arrangementOpen && !root.overlaysOpen && !root.popupBlocksBoard && !root.browserFocused && !App.loading
-        onReaderHandChanged: pressed => reader.handHeld = pressed
         onPagePointerPressed: position => reader.activateAt(position)
         viewportResizing: dividerDrag.dragging
         anchors.fill: parent
@@ -175,8 +168,8 @@ Item {
         onWindowPointerPressed: position => root.rememberPanelTrigger(position)
         onWindowPointerReleased: Qt.callLater(function(){root.pressedTogglePanel=null})
         controller: App
-        wheelZoomEnabled: !root.arrangementOpen && !root.popupBlocksBoard && !root.overlaysOpen && !selectionExport.visible && !inlineText.formattingOpen && !App.loading
-        enabled: !root.arrangementOpen && !App.constructionPlayback && !root.overlaysOpen && !root.popupBlocksBoard && !shapePicker.visible && !fileOptions.visible && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !pagesPanel.visible && !penOptions.colorDialogOpen && !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen
+        wheelZoomEnabled: !root.popupBlocksBoard && !root.overlaysOpen && !selectionExport.visible && !inlineText.formattingOpen && !App.loading
+        enabled: !App.constructionPlayback && !root.overlaysOpen && !root.popupBlocksBoard && !shapePicker.visible && !fileOptions.visible && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !App.loading && !App.pageImagesLoading && !pagesPanel.visible && !penOptions.colorDialogOpen && !toolOptions.textPopupOpen && !properties.popupOpen && !backgroundOptions.popupOpen
         toolbarExclusion: Qt.rect(toolbar.x, toolbar.y-y, toolbar.width, toolbar.height)
         optionsExclusion: Qt.rect(0,0,0,0)
         tabletInputExclusions: [topbar, toolbar, navigator, constructionTimeline, detailsDock, dividerDrag, compassGuide.lockButton]
@@ -202,6 +195,17 @@ Item {
         C.RulerGuide { canvas: board }
         C.ProtractorGuide { canvas: board }
         C.CompassGuide { id: compassGuide; canvas: board }
+        Repeater {
+            model: board.pdfSelectionRects
+            delegate: Rectangle {
+                required property rect modelData
+                x: modelData.x; y: modelData.y
+                width: modelData.width; height: modelData.height
+                color: board.pdfHighlighted ? "transparent" : "#55468bff"
+                border.width: board.pdfHighlighted ? 1 : 0
+                border.color: "#3375ce"
+            }
+        }
         C.SelectionOutline {
             objectName: "fragmentSelectionFrame"
             x: board.fragmentSelectionRect.x; y: board.fragmentSelectionRect.y
@@ -377,7 +381,7 @@ Item {
     }
     RowLayout {
         anchors.top: board.top; anchors.right: board.right; anchors.margins: Theme.lg
-        visible: (App.pageImagesLoading || App.pdfPageRendering) && !root.arrangementOpen
+        visible: App.pageImagesLoading || App.pdfPageRendering
         BusyIndicator { objectName: "pageImagesLoadingIndicator"; Layout.alignment: Qt.AlignHCenter; running: visible }
         Text { text: qsTranslate("Scalar", "Carregando página"); color: Theme.text; font.pixelSize: Theme.body }
     }
@@ -502,7 +506,7 @@ Item {
             Layout.minimumWidth: implicitWidth; Layout.maximumWidth: implicitWidth
             spacing: Theme.sm
         C.ActionButton { implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: fileButton;objectName: "fileMenuButton";text: root.width>=1100 ? qsTranslate("Scalar", "Arquivo") : "";iconName: "folder";enabled: !App.documentBusy;onClicked: root.finishTextThen(function(){board.cancelStroke();root.togglePanel(fileOptions)}) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: qsTranslate("Scalar", "Diminuir zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: root.zoomTarget.zoomBy(1/1.2) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "minus"; label: qsTranslate("Scalar", "Diminuir zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1/1.2) }
         Item {
             id: zoomControl;objectName: "zoomControl"
             visible: root.width>900
@@ -510,11 +514,11 @@ Item {
             property bool editing: false
             function finish() {
                 if(!editing)return
-                if(zoomInput.acceptableInput)root.zoomTarget.setZoom(Theme.parseDecimal(zoomInput.text)/100)
+                if(zoomInput.acceptableInput)board.setZoom(Theme.parseDecimal(zoomInput.text)/100)
                 editing=false
             }
-            Text { anchors.fill: parent;visible: !zoomControl.editing;text: Theme.decimal(Number((root.zoomTarget.zoom*100).toFixed(1)))+"%";color: Theme.secondary;font.pixelSize: Theme.caption;horizontalAlignment: Text.AlignHCenter;verticalAlignment: Text.AlignVCenter }
-            MouseArea { objectName: "zoomValueArea";anchors.fill: parent;visible: !zoomControl.editing;cursorShape: Qt.IBeamCursor;onClicked: { zoomInput.text=Theme.decimal(Number((root.zoomTarget.zoom*100).toFixed(2)));zoomControl.editing=true;zoomInput.forceActiveFocus();zoomInput.selectAll() } }
+            Text { anchors.fill: parent;visible: !zoomControl.editing;text: Theme.decimal(Number((board.zoom*100).toFixed(1)))+"%";color: Theme.secondary;font.pixelSize: Theme.caption;horizontalAlignment: Text.AlignHCenter;verticalAlignment: Text.AlignVCenter }
+            MouseArea { objectName: "zoomValueArea";anchors.fill: parent;visible: !zoomControl.editing;cursorShape: Qt.IBeamCursor;onClicked: { zoomInput.text=Theme.decimal(Number((board.zoom*100).toFixed(2)));zoomControl.editing=true;zoomInput.forceActiveFocus();zoomInput.selectAll() } }
             C.Field {
                 id: zoomInput;objectName: "zoomValueInput"
                 anchors.fill: parent;visible: zoomControl.editing
@@ -527,8 +531,8 @@ Item {
                 Keys.onEscapePressed: { zoomControl.editing=false;board.forceActiveFocus() }
             }
         }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "plus"; label: qsTranslate("Scalar", "Aumentar zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: root.zoomTarget.zoomBy(1.2) }
-        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "fit"; label: qsTranslate("Scalar", "Ajustar página"); onClicked: root.zoomTarget.fitPage() }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "plus"; label: qsTranslate("Scalar", "Aumentar zoom"); visible: root.width > Theme.zoomBreakpoint; onClicked: board.zoomBy(1.2) }
+        C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; iconName: "fit"; label: qsTranslate("Scalar", "Ajustar página"); onClicked: board.fitPage() }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "fullScreenButton";iconName: root.fullScreen ? "restoreScreen" : "fullScreen";label: (root.fullScreen ? qsTranslate("Scalar", "Sair da tela cheia") : qsTranslate("Scalar", "Tela cheia"))+" ("+App.commands.labels.fullscreen+")";selected: root.fullScreen;onClicked: root.fullScreenRequested() }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; id: backgroundButton; visible: root.width>=700;objectName: "backgroundOptionsButton";iconName: "background"; label: qsTranslate("Scalar", "Personalizar fundo e grade da página"); onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleContext("background")}) }
         C.IconButton { implicitWidth: 32; implicitHeight: 32; Layout.minimumWidth: implicitWidth; objectName: "openBrowserButton"; visible: root.width>=800; iconName: "planet"; label: root.browserOpen ? qsTranslate("Scalar", "Fechar navegador lateral") : qsTranslate("Scalar", "Abrir navegador lateral"); selected: root.browserOpen; onClicked: root.finishTextThen(function(){board.cancelStroke();root.toggleBrowser()}) }
@@ -558,28 +562,23 @@ Item {
         id: reader
         anchors.fill: board
         canvas: board
-        editing: !root.arrangementOpen
         z: 0.75
-        visible: App.pageArrangement !== 0 && (root.arrangementOpen || !App.pageInfinite) && !App.constructionPlayback
+        visible: App.pageArrangement !== 0 && !App.pageInfinite && !App.constructionPlayback
         vertical: App.pageArrangement === 1
-        onPageRequested: index => {
-            root.arrangementOpen = false
-            board.forceActiveFocus()
-        }
+        onPageRequested: board.forceActiveFocus()
     }
     FloatingToolbar {
         id: toolbar
         resizing: dividerDrag.dragging
         z: 1
         width: Math.min(implicitWidth,Math.max(0,board.width-Theme.xxl))
-        backdropSource: root.arrangementOpen ? reader : board
+        backdropSource: board
         anchors.horizontalCenter: board.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: board.width < toolbar.width+2*navigator.width+Theme.lg*3 ? navigator.height+Theme.lg+Theme.md : Theme.xxl
         hasRecording: root.recorder.count>0
         recording: root.recorder.recording
         recordingEnabled: !App.documentBusy && !root.recorder.exporting && !root.recorder.pending && !App.constructionPlayback || root.recorder.recording
         onRecordingRequested: root.finishTextThen(function(){
-            root.editVisiblePage()
             board.cancelStroke()
             if(root.recorder.recording)root.recorder.stop()
             else {
@@ -589,19 +588,18 @@ Item {
         })
         geometryMagnet: board.geometryMagnet
         onMagnetToggled: {board.geometryMagnet=!board.geometryMagnet;board.forceActiveFocus()}
-        activeTool: root.arrangementOpen ? (reader.handHeld ? "hand" : "") : board.tool
+        activeTool: board.tool
         penColor: board.penColor
         markerColor: board.markerColor
         onToolSelected: tool => root.finishTextThen(function(){
-            root.editVisiblePage()
             root.recorder.closePreview()
             board.tool = tool
             root.showToolOptions()
         })
         onPenOptionsRequested: root.showToolOptions()
-        onShapeOptionsRequested: root.finishTextThen(function(){root.editVisiblePage();board.cancelStroke();root.recorder.closePreview();root.togglePanel(shapePicker)})
+        onShapeOptionsRequested: root.finishTextThen(function(){board.cancelStroke();root.recorder.closePreview();root.togglePanel(shapePicker)})
         onEraserOptionsRequested: root.showToolOptions()
-        onImageRequested: { root.editVisiblePage(); root.imageRequested() }
+        onImageRequested: root.imageRequested()
         onGeometryOptionsRequested: root.showToolOptions()
     }
     C.ConstructionTimeline {
@@ -629,20 +627,11 @@ Item {
         z: 1
         objectName: "pageNavigator"
         overviewOpen: pagesPanel.expanded
-        arrangementAvailable: App.pageArrangement !== 0
-        arrangementOpen: root.arrangementOpen
-        displayedPage: root.arrangementOpen ? reader.visiblePage : App.currentPage
-        onArrangementRequested: root.finishTextThen(function(){
-            board.cancelStroke()
-            if (root.arrangementOpen) reader.editPage(reader.visiblePage)
-            else root.arrangementOpen = true
-        })
         enabled: !App.constructionPlayback
         x: Math.max(Theme.lg,board.width-width-Theme.lg)
         y: root.height-height-Theme.lg
         function moveBy(step) {
-            if (root.arrangementOpen) reader.showPage(reader.visiblePage + step)
-            else root.finishTextThen(function(){board.cancelStroke();App.selectPage(App.currentPage+step);board.forceActiveFocus()})
+            root.finishTextThen(function(){board.cancelStroke();App.selectPage(App.currentPage+step);board.forceActiveFocus()})
         }
         onPreviousRequested: moveBy(-1)
         onNextRequested: moveBy(1)
@@ -670,7 +659,7 @@ Item {
         text: board.drawing ? board.interactionHint : App.status
         color: Theme.secondary; font.pixelSize: Theme.caption; elide: Text.ElideNone
     }
-    Shortcut { sequences: App.commands.bindings.eraser; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: { root.editVisiblePage(); board.tool = "eraser" } }
+    Shortcut { sequences: App.commands.bindings.eraser; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "eraser" }
     readonly property bool penColorShortcutsEnabled: {
         const focus=root.Window.window ? root.Window.window.activeFocusItem : null
         const typing=focus && (focus.hasOwnProperty("textDocument") || focus.hasOwnProperty("acceptableInput"))
@@ -688,17 +677,17 @@ Item {
     readonly property bool eraserSizeShortcutsEnabled: board.tool === "eraser" && board.enabled && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing
     Shortcut { sequences: App.commands.bindings.eraserIncrease; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(true) }
     Shortcut { sequences: App.commands.bindings.eraserDecrease; enabled: !App.constructionPlayback && !root.browserFocused && root.eraserSizeShortcutsEnabled; autoRepeat: true; onActivated: board.adjustEraserSize(false) }
-    Shortcut { sequences: App.commands.bindings.copy; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !projectTitle.editing && !zoomControl.editing && (board.fragmentSelected || board.selectedCount > 0); onActivated: board.copySelection() }
-    Shortcut { sequences: App.commands.bindings.cut; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !inlineText.active && !projectTitle.editing && !zoomControl.editing && (board.fragmentSelected || board.selectedCount>0); onActivated: board.cutSelection() }
+    Shortcut { sequences: App.commands.bindings.copy; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !projectTitle.editing && !zoomControl.editing && root.hasSelection; onActivated: board.copySelection() }
+    Shortcut { sequences: App.commands.bindings.cut; enabled: !App.constructionPlayback && !root.browserFocused && board.enabled && !inlineText.active && !projectTitle.editing && !zoomControl.editing && root.hasSelection; onActivated: board.cutSelection() }
     Shortcut { sequences: App.commands.bindings.paste; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !projectTitle.editing && !zoomControl.editing; onActivated: board.pasteSelection() }
-    Shortcut { sequences: App.commands.bindings.select; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: { root.editVisiblePage(); board.tool = "select" } }
+    Shortcut { sequences: App.commands.bindings.select; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "select" }
     Shortcut { sequences: App.commands.bindings.delete; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && (board.fragmentSelected || board.selectedCount > 0 || board.selectedGuide !== ""); onActivated: board.deleteSelection() }
     Shortcut { sequences: App.commands.bindings.duplicate; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.duplicateSelection() }
     Shortcut { sequences: App.commands.bindings.layerUp; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.moveSelectionLayer(true) }
     Shortcut { sequences: App.commands.bindings.layerDown; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && board.selectedCount > 0; onActivated: board.moveSelectionLayer(false) }
-    Shortcut { sequences: App.commands.bindings.text; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: { root.editVisiblePage(); board.tool = "text" } }
-    Shortcut { sequences: App.commands.bindings.pen; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: { root.editVisiblePage(); board.tool = "pen" } }
-    Shortcut { sequences: App.commands.bindings.marker; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: { root.editVisiblePage(); board.tool = "marker" } }
+    Shortcut { sequences: App.commands.bindings.text; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "text" }
+    Shortcut { sequences: App.commands.bindings.pen; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "pen" }
+    Shortcut { sequences: App.commands.bindings.marker; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active; onActivated: board.tool = "marker" }
     Shortcut { sequences: App.commands.bindings.undo; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !board.drawing; onActivated: App.undo() }
     Shortcut { sequences: App.commands.bindings.redo; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible && !inlineText.active && !board.drawing; onActivated: App.redo() }
     Shortcut { sequences: App.commands.bindings.save; enabled: !App.constructionPlayback && !root.browserFocused && !root.overlaysOpen && !selectionExport.visible && !selectionMenu.visible; onActivated: root.finishTextThen(function(){App.save()}) }

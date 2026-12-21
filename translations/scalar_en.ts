@@ -10,7 +10,6 @@
     <message><source>Editar página atual</source><translation>Edit current page</translation></message>
     <message><source>Editar página %1</source><translation>Edit page %1</translation></message>
     <message><source>Não foi possível abrir a página.</source><translation>Could not open the page.</translation></message>
-    <message><source>Visualizar páginas em sequência</source><translation>View pages in sequence</translation></message>
     <message><source>Idioma</source><translation>Language</translation></message>
     <message><source>Idioma do sistema</source><translation>System language</translation></message>
     <message><source>Carta · 215,9 × 279,4 mm</source><translation>Letter · 215.9 × 279.4 mm</translation></message>
@@ -283,6 +282,8 @@ Click outside the box to finish. Shortcut: </translation></message>
     <message><source>Exportar seleção como PDF</source><translation>Export selection as PDF</translation></message>
     <message><source>Copiar seleção</source><translation>Copy selection</translation></message>
     <message><source>Recortar seleção</source><translation>Cut selection</translation></message>
+    <message><source>Recortar no quadro</source><translation>Cut on board</translation></message>
+    <message><source>Copia e cobre o texto no quadro. O PDF original mantém o texto.</source><translation>Copies and covers the text on the board. The original PDF retains the text.</translation></message>
     <message><source>Colar aqui</source><translation>Paste here</translation></message>
     <message><source>Desfazer seleção</source><translation>Deselect</translation></message>
     <message><source>Alinhar entre os elementos</source><translation>Align to objects</translation></message>

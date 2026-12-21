@@ -3,7 +3,13 @@
 #include <QString>
 #include <QImage>
 #include <QSize>
+#include <QRectF>
 namespace scalar {
+struct PdfTextSelection {
+    QString text;
+    QList<QRectF> lines; // Page coordinates in millimetres.
+};
+PdfTextSelection selectPdfText(const PdfPageObject& page,PageSize size,Point start,Point end);
 struct PdfInfo {
     std::string assetId;
     std::shared_ptr<const std::vector<std::uint8_t>> data;

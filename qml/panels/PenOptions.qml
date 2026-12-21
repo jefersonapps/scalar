@@ -37,19 +37,25 @@ Item {
     readonly property color currentColor: canvas ? (marker ? canvas.markerColor : canvas.penColor) : "#263345"
     readonly property color savedCustomColor: marker ? App.customMarkerColor : App.customPenColor
     readonly property var paletteColors: inkColors.concat([savedCustomColor])
-    function setColor(value) { if(canvas) { if(marker)canvas.markerColor=value;else canvas.penColor=value } }
+    function setColor(value, commit = true) {
+        if (!canvas) return
+        if (marker) {
+            canvas.markerColor = value
+            if (commit && canvas.pdfTextSelected) canvas.highlightPdfSelection()
+        } else canvas.penColor = value
+    }
     function chooseCustomColor() { customColor.choose(currentColor) }
     function pickColor(index) { if(index>=0 && index<paletteColors.length)setColor(paletteColors[index]) }
     C.CustomColorDialog {
         id: customColor; objectName: "penColorDialog"
         // Anchor the color dialog to the window while this palette model stays hidden.
         parent: root.canvas ? root.canvas.Overlay.overlay : null
-        onPreviewed: value => root.setColor(value)
+        onPreviewed: value => root.setColor(value, false)
         onChosen: value => {
             if(committed) {
                 if(root.marker)App.customMarkerColor=value;else App.customPenColor=value
                 root.setColor(root.savedCustomColor)
-            } else root.setColor(value)
+            } else root.setColor(value, false)
         }
     }
 }

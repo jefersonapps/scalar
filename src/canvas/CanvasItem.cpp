@@ -100,6 +100,17 @@ private:
 };
 }
 CanvasItem::CanvasItem(QQuickItem* parent):QQuickItem(parent){
+    pdfTextPool_.setMaxThreadCount(1);
+    connect(&pdfTextWatcher_,&QFutureWatcher<PdfTextSelection>::finished,this,[this]{
+        pdfTextBusy_=false;
+        if(pdfTextRequestEpoch_==pdfTextEpoch_&&controller_&&controller_->page()&&
+           !(queuedPdfText_&&queuedPdfText_->second)){
+            pdfText_=pdfTextWatcher_.result();
+            if(pdfTextReleased_&&!pdfTextSelected())finishMarquee(pdfTextEnd_);
+            else emit selectionChanged();
+        }
+        if(auto next=std::exchange(queuedPdfText_,{}))requestPdfSelection(next->first,next->second);
+    });
     pointerCursor_=new CanvasCursor(this);
     connect(this,&CanvasItem::drawingChanged,this,[this]{if(controller_)controller_->setInkActive(drawing());});
     if(InputDiagnostics::enabled()){
@@ -172,7 +183,7 @@ void CanvasItem::setController(AppController* c){
             }
         }else selection_.clear();selectionUpdated();update();
     });
-    if(c)connect(c,&AppController::pageChanged,this,[this]{disconnect(pendingPasteConnection_);pendingPasteConnection_={};cancelStroke();resetGeometryTools();selection_.clear();selectionUpdated();restorePageView();});
+    if(c)connect(c,&AppController::pageChanged,this,[this]{clearPdfSelection();disconnect(pendingPasteConnection_);pendingPasteConnection_={};cancelStroke();resetGeometryTools();selection_.clear();selectionUpdated();restorePageView();});
     if(c)connect(c,&AppController::preferencesChanged,this,&CanvasItem::penChanged);
     if(c)connect(c,&AppController::imagesImported,this,[this](const QStringList& ids){
         if(ids.isEmpty())return;
@@ -186,6 +197,7 @@ void CanvasItem::setTool(const QString& t){
     InputDiagnosticSpan diagnostic("tool-switch");
     if(t!="fragment"&&t!="protractor"&&t!="ruler"&&t!="compass"&&t!="text"&&t!="eraser"&&t!="pen"&&t!="marker"&&t!="hand"&&t!="select"&&t!="line"&&t!="circle"&&t!="ellipse"&&t!="triangle"&&t!="rectangle")return;
     if(t==tool_)return;
+    if(t!="marker"&&t!="hand"&&t!="select")clearPdfSelection();
     // Selecting the current tool leaves contact uninterrupted. Switching away
     // from ink finishes it with its original tool, pressure and smoothing.
     if(state_==State::DrawingCompass)finishGeometryPointer();
@@ -422,6 +434,7 @@ void CanvasItem::commit(){
     state_=State::Idle;current_={};previewShape_.reset();guidedArc_=false;guidedArcBoundary_.reset();guidedEdge_.reset();emit drawingChanged();selectionUpdated();
 }
 void CanvasItem::cancelStroke(){
+    if(state_==State::Marquee)clearPdfSelection();
     tabletTextPress_.reset();
     tabletTextTapId_.clear();
     beforeHoldSmoothing_.clear();
@@ -447,6 +460,9 @@ ShapeObject CanvasItem::directShape(Point a,Point b) const{
     return s;
 }
 void CanvasItem::startPointer(PointerSample s,Qt::KeyboardModifiers modifiers){
+    const bool dismissHighlight=tool_=="marker"&&pdfTextSelected();
+    clearPdfSelection();
+    if(dismissHighlight)return;
     updateCursor();
     angleSnap_=modifiers.testFlag(Qt::ControlModifier);
     shiftHeld_=modifiers.testFlag(Qt::ShiftModifier);
@@ -516,7 +532,13 @@ void CanvasItem::endPointer(PointerSample s){
         }
         commit();
     }
-    else if(state_==State::Marquee){updateSelection(s.position);selection_.marquee(*controller_->page(),{std::min(dragStart_.x,s.position.x),std::min(dragStart_.y,s.position.y),std::max(dragStart_.x,s.position.x),std::max(dragStart_.y,s.position.y)},marqueeAdditive_,s.position.x<dragStart_.x);const auto ids=selection_.ids();for(const auto& id:ids)if(auto object=findObject(*controller_->page(),id);object&&!hasVisibleInk(*object))selection_.select(id,true);state_=State::Idle;selectionUpdated();}
+    else if(state_==State::Marquee){
+        state_=State::Idle;
+        if(!marqueeAdditive_&&controller_->page()->pdf&&length(s.position-dragStart_)*view_.pixelsPerMm*view_.zoom>2){
+            requestPdfSelection(s.position,true);
+            emit selectionChanged();
+        }else {clearPdfSelection();finishMarquee(s.position);}
+    }
     else if(state_==State::Moving||state_==State::Resizing||state_==State::Rotating||state_==State::EditingHandle){updateSelection(s.position);commitSelection();}
 }
 void CanvasItem::eraseAt(Point point){
@@ -804,7 +826,6 @@ bool CanvasItem::eventFilter(QObject* object,QEvent* e){
     if(object==filteredWindow_){
         if(e->type()==QEvent::WindowDeactivate){
             pointerCursor_->mouseLeft();
-            if(readerHandKey_){readerHandKey_=0;emit readerHandChanged(false);}
             textPenStart_.reset();
             textPenTapTimer_.invalidate();
         }
@@ -827,14 +848,8 @@ bool CanvasItem::eventFilter(QObject* object,QEvent* e){
         }
         if(e->type()==QEvent::KeyPress||e->type()==QEvent::KeyRelease){
             auto* key=static_cast<QKeyEvent*>(e);
-            if(e->type()==QEvent::KeyRelease&&readerHandKey_&&key->key()==readerHandKey_){
-                if(!key->isAutoRepeat()){readerHandKey_=0;emit readerHandChanged(false);}
-                key->accept();return true;
-            }
-            if(e->type()==QEvent::KeyPress&&readerActive_&&isVisible()&&!textInputFocused()
-                &&controller_&&controller_->commands()->matches("hand",key->key(),key->modifiers().toInt())){
-                if(!key->isAutoRepeat()){readerHandKey_=key->key();emit readerHandChanged(true);}
-                key->accept();return true;
+            if(e->type()==QEvent::KeyPress&&key->key()==Qt::Key_Escape&&isEnabled()&&pdfTextSelected()){
+                clearPdfSelection();key->accept();return true;
             }
             if(handleSmoothShortcut(key))return true;
             if(e->type()==QEvent::KeyRelease&&key->key()==handShortcutKey_&&!handToolBefore_.isEmpty()){
@@ -888,7 +903,7 @@ void CanvasItem::mousePressEvent(QMouseEvent* e){
     pointerPosition_=e->position();
     if(e->button()==Qt::RightButton){
         contextPointerPosition_=e->position();
-        if(fragmentSelected()){emit selectionContextRequested(e->position());e->accept();return;}
+        if(fragmentSelected()||pdfTextSelected()){emit selectionContextRequested(e->position());e->accept();return;}
         if(tool_=="select"&&state_==State::Idle&&controller_&&controller_->page()){
             const auto point=world(e->position());
             if(!selectedCount()||!selectedBounds().contains(point)){
@@ -1014,8 +1029,8 @@ void CanvasItem::updateCursor(){
         state_==State::Moving||state_==State::MovingFragment?Qt::SizeAllCursor:
         tool_=="eraser"?Qt::PointingHandCursor:
         tool_=="pen"||tool_=="marker"||tool_=="fragment"||tool_=="line"||tool_=="circle"||tool_=="ellipse"||tool_=="triangle"||tool_=="rectangle"?Qt::CrossCursor:Qt::ArrowCursor;
-    if(shape==Qt::CrossCursor&&controller_&&controller_->page()&&controller_->page()->pdf)
-        setCursor(pdfInkCursor());
+    const bool paper=controller_&&controller_->page()&&controller_->page()->pdf;
+    if(paper&&shape==Qt::CrossCursor)setCursor(pdfInkCursor());
     else setCursor(QCursor(shape));
     if(pointerCursor_)pointerCursor_->refresh();
 }

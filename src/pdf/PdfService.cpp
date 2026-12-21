@@ -8,6 +8,7 @@
 #include <QPainter>
 #ifdef SCALAR_HAVE_QT_PDF
 #include <QPdfDocument>
+#include <QPdfSelection>
 #endif
 namespace scalar {
 #ifdef SCALAR_HAVE_QT_PDF
@@ -29,6 +30,31 @@ struct PdfRenderDocument {
 };
 }
 #endif
+PdfTextSelection selectPdfText(const PdfPageObject& page,PageSize size,Point start,Point end){
+    PdfTextSelection result;
+#ifdef SCALAR_HAVE_QT_PDF
+    if(!page.data||page.data->empty())return result;
+    thread_local PdfRenderDocument source;
+    source.open(page.data);
+    auto& document=source.document;
+    if(document.status()!=QPdfDocument::Status::Ready||page.pageIndex<0||page.pageIndex>=document.pageCount())return result;
+    const auto points=document.pagePointSize(page.pageIndex);
+    if(page.size.valid())size=page.size;
+    if(points.isEmpty()||!size.valid())return result;
+    const double sx=points.width()/size.widthMm,sy=points.height()/size.heightMm;
+    const QPointF a(start.x*sx,start.y*sy),b(end.x*sx,end.y*sy);
+    const auto selection=document.getSelection(page.pageIndex,a,b);
+    if(selection.text().trimmed().isEmpty())return result;
+    for(const auto& polygon:selection.bounds()){
+        const auto r=polygon.boundingRect();
+        if(!r.isEmpty())result.lines.append(QRectF(r.x()/sx,r.y()/sy,r.width()/sx,r.height()/sy));
+    }
+    if(!result.lines.isEmpty())result.text=selection.text();
+#else
+    Q_UNUSED(page);Q_UNUSED(size);Q_UNUSED(start);Q_UNUSED(end);
+#endif
+    return result;
+}
 bool pdfAvailable(){
 #ifdef SCALAR_HAVE_QT_PDF
     return true;

@@ -1,19 +1,12 @@
 import QtQuick
-import QtQuick.Controls
 import Scalar 1.0
 import "../theme"
 
-Rectangle {
+Item {
     id: root
     required property var canvas
-    property bool editing: false
-    property bool handHeld: false
-    HoverHandler {
-        enabled: !root.editing
-        cursorShape: !root.handHeld ? Qt.ArrowCursor : view.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-    }
     function activateAt(position) {
-        if (!visible || !editing || pendingEdit) return
+        if (!visible || pendingEdit) return
         const x = position.x + view.contentX, y = position.y + view.contentY
         const index = view.indexAt(vertical ? y : x)
         if (index === App.currentPage) return
@@ -22,7 +15,6 @@ Rectangle {
         const dx = x - view.paperLeft(paper), dy = y - view.paperTop(paper)
         if (dx >= 0 && dx < paper.w && dy >= 0 && dy < paper.h) editPage(index)
     }
-    color: editing ? "transparent" : Theme.workspace
     property var pendingEdit: null
     function editPage(index) {
         const paper = view.paperAt(index)
@@ -41,7 +33,7 @@ Rectangle {
         pageRequested(target.index)
     }
     function followCanvas() {
-        if (!visible || !editing || pendingEdit) return
+        if (!visible || pendingEdit) return
         const base = view.layout.papers[App.currentPage]
         if (!base || base.w <= 0) return
         const origin = canvas.screenPoint(Qt.point(0, 0))
@@ -49,14 +41,6 @@ Rectangle {
         const paper = view.paperAt(App.currentPage)
         view.contentX = view.paperLeft(paper) - origin.x
         view.contentY = view.paperTop(paper) - origin.y
-    }
-    onEditingChanged: {
-        view.cancelFlick()
-        if (editing) {
-            followCanvas()
-            Qt.callLater(view.requestVisible)
-        }
-        else if (visible) view.showCurrentPage()
     }
     Connections {
         target: root.canvas
@@ -70,28 +54,6 @@ Rectangle {
     property bool vertical: true
     signal pageRequested(int index)
     property real zoom: 1
-    readonly property int visiblePage: view.indexAt(view.position + view.viewport / 2)
-    function showPage(index) { view.showPage(index) }
-    function zoomBy(factor) { setZoom(zoom * factor) }
-    function fitPage() {
-        const page = view.pages[visiblePage]
-        if (!page) return
-        setZoom(vertical ? Math.min(1, view.paperHeight * page.widthMm / (view.paperWidth * page.heightMm)) : 1)
-        view.showPage(visiblePage)
-    }
-    function setZoom(value, x = view.width / 2, y = view.height / 2) {
-        const index = view.indexAt(view.position + (vertical ? y : x))
-        const old = view.paperAt(index)
-        if (!old) return
-        const fractionX = (view.contentX + x - view.paperLeft(old)) / old.w
-        const fractionY = (view.contentY + y - view.paperTop(old)) / old.h
-        view.cancelFlick()
-        zoom = Math.max(0.05, Math.min(8, value))
-        const paper = view.paperAt(index)
-        view.contentX = view.clampX(view.paperLeft(paper) + fractionX * paper.w - x)
-        view.contentY = view.clampY(view.paperTop(paper) + fractionY * paper.h - y)
-    }
-
     Component.onCompleted: {
         if (visible && !view.pages.length) {
             view.pages = App.pageSnapshot()
@@ -112,10 +74,9 @@ Rectangle {
         id: view
         anchors.fill: parent
         objectName: "arrangedPages"
-        interactive: !root.editing
-        // In edit mode the canvas owns the entire pointer sequence, including
-        // the down event on an adjacent sheet.
-        enabled: !root.editing
+        // The canvas owns all gestures, including presses on adjacent sheets.
+        interactive: false
+        enabled: false
         readonly property int orientation: root.vertical ? Qt.Vertical : Qt.Horizontal
         // Take a value snapshot once. Indexing a QML sequence property can
         // invoke the C++ list getter again for every page in the layout.
@@ -154,8 +115,6 @@ Rectangle {
         flickableDirection: Flickable.AutoFlickIfNeeded
         function paperLeft(paper) { return root.vertical ? (contentWidth - paper.w) / 2 : paper.offset }
         function paperTop(paper) { return root.vertical ? paper.offset : (contentHeight - paper.h) / 2 }
-        function clampX(x) { return Math.max(0, Math.min(contentWidth - width, x)) }
-        function clampY(y) { return Math.max(0, Math.min(contentHeight - height, y)) }
         boundsBehavior: Flickable.StopAtBounds
         clip: true
 
@@ -171,22 +130,7 @@ Rectangle {
             return Math.min(first, layout.papers.length - 1)
         }
         function showCurrentPage() {
-            if (root.editing) {
-                root.followCanvas()
-                requestVisible()
-            }
-            else showPage(App.currentPage)
-        }
-        function showPage(index) {
-            const paper = paperAt(index)
-            if (!root.visible || !paper) return
-            if (root.vertical) {
-                contentY = clampY(paper.offset - Theme.sm)
-                contentX = (contentWidth - width) / 2
-            } else {
-                contentX = clampX(paper.offset - Theme.sm)
-                contentY = (contentHeight - height) / 2
-            }
+            root.followCanvas()
             requestVisible()
         }
         ListModel { id: activePages }
@@ -204,7 +148,7 @@ Rectangle {
                 activePages.insert(0, {pageIndex: activePages.get(0).pageIndex - 1})
             for (let i = start + activePages.count; i <= end; ++i)
                 activePages.append({pageIndex: i})
-            App.requestReadingPreviews(firstVisible, end, root.editing ? App.currentPage : -1)
+            App.requestReadingPreviews(firstVisible, end, App.currentPage)
             refine.restart()
         }
         Timer {
@@ -227,29 +171,10 @@ Rectangle {
         onFirstVisibleChanged: Qt.callLater(requestVisible)
         onLastVisibleChanged: Qt.callLater(requestVisible)
         onLayoutChanged: {
-            if (root.editing) Qt.callLater(root.followCanvas)
+            Qt.callLater(root.followCanvas)
             Qt.callLater(requestVisible)
         }
         Connections { target: App; function onPageChanged() { Qt.callLater(view.showCurrentPage) } }
-        WheelHandler {
-            enabled: !root.editing
-            parent: view.contentItem
-            target: null
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: wheel => {
-                const delta = wheel.pixelDelta.y || wheel.pixelDelta.x || (wheel.angleDelta.y || wheel.angleDelta.x) / 120 * 60
-                if (wheel.modifiers & Qt.AltModifier || (!wheel.angleDelta.y && !wheel.pixelDelta.y))
-                    view.contentX = view.clampX(view.contentX - delta)
-                else if (wheel.modifiers & Qt.ControlModifier || wheel.pixelDelta.y) {
-                    if (root.vertical) view.contentY = view.clampY(view.contentY - delta)
-                    else view.contentX = view.clampX(view.contentX - delta)
-                } else {
-                    const cursor = view.contentItem.mapToItem(view, wheel.x, wheel.y)
-                    root.setZoom(root.zoom * Math.pow(1.05, wheel.angleDelta.y / 120), cursor.x, cursor.y)
-                }
-                wheel.accepted = true
-            }
-        }
         Repeater {
             model: activePages
             delegate: Loader {
@@ -257,41 +182,32 @@ Rectangle {
                 required property int pageIndex
                 readonly property var page: view.pages[pageIndex]
                 readonly property var paper: view.paperAt(pageIndex)
-                active: !!page && (!root.editing || pageIndex !== App.currentPage)
+                active: !!page && pageIndex !== App.currentPage
                 x: paper ? view.paperLeft(paper) : 0
                 y: paper ? view.paperTop(paper) : 0
                 width: paper?.w ?? 0
                 height: paper?.h ?? 0
-                sourceComponent: AbstractButton {
+                sourceComponent: Rectangle {
                     objectName: "arrangedPage_" + sheet.pageIndex
-                    padding: 0
-                    Accessible.name: qsTranslate("Scalar", "Editar página %1").arg(sheet.pageIndex + 1)
-                    enabled: !root.handHeld && !App.documentBusy
-                    // Selecting this page unloads the button. Let Qt release the pointer first.
-                    onClicked: Qt.callLater(root.editPage, sheet.pageIndex)
-                    background: Rectangle { color: sheet.page?.pdf ? "white" : Theme.thumbnailSurface }
-                    contentItem: Item {
-                        Loader {
-                            id: preview
-                            anchors.fill: parent
-                            active: sheet.page !== undefined && view.previews[sheet.page.id] !== undefined
-                            sourceComponent: ReadingPage {
-                                objectName: "readingImage_" + sheet.pageIndex
-                                image: previewFor(view.previews, sheet.page?.id ?? "")
-                            }
+                    color: sheet.page?.pdf ? "white" : Theme.thumbnailSurface
+                    Loader {
+                        id: preview
+                        anchors.fill: parent
+                        active: sheet.page !== undefined && view.previews[sheet.page.id] !== undefined
+                        sourceComponent: ReadingPage {
+                            objectName: "readingImage_" + sheet.pageIndex
+                            image: previewFor(view.previews, sheet.page?.id ?? "")
                         }
-                        Text {
-                            anchors.centerIn: parent
-                            visible: preview.item !== null && !preview.item.ready
-                            text: qsTranslate("Scalar", "Não foi possível abrir a página.")
-                            color: sheet.page?.pdf ? "#53565c" : Theme.secondary
-                            font.pixelSize: Theme.caption
-                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: preview.item !== null && !preview.item.ready
+                        text: qsTranslate("Scalar", "Não foi possível abrir a página.")
+                        color: sheet.page?.pdf ? "#53565c" : Theme.secondary
+                        font.pixelSize: Theme.caption
                     }
                 }
             }
         }
-        ScrollBar.vertical: ScrollBar { visible: !root.editing }
-        ScrollBar.horizontal: ScrollBar { visible: !root.editing }
     }
 }

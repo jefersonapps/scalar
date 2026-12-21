@@ -108,6 +108,7 @@ Bounds CanvasItem::selectedBounds() const{
     auto b=extent(selected[0]);for(const auto& o:selected){const auto r=extent(o);b.left=std::min(b.left,r.left);b.right=std::max(b.right,r.right);b.top=std::min(b.top,r.top);b.bottom=std::max(b.bottom,r.bottom);}return b;
 }
 QRectF CanvasItem::selectionRect() const{
+    if(pdfTextSelected())return {};
     Bounds b;if(state_==State::Marquee||state_==State::CreatingText)b={std::min(dragStart_.x,lastPan_.x),std::min(dragStart_.y,lastPan_.y),std::max(dragStart_.x,lastPan_.x),std::max(dragStart_.y,lastPan_.y)};else if(selectedCount())b=selectedBounds();else return {};
     const auto a=view_.worldToScreen({b.left,b.top}),c=view_.worldToScreen({b.right,b.bottom});return {a.x,a.y,c.x-a.x,c.y-a.y};
 }
@@ -227,7 +228,12 @@ void CanvasItem::beginSelection(Point p,Qt::KeyboardModifiers modifiers){
     selectionUpdated();updateCursor();
 }
 void CanvasItem::updateSelection(Point p){
-    if(state_==State::Marquee){lastPan_=p;selectionUpdated();return;}
+    if(state_==State::Marquee){
+        lastPan_=p;
+        if(!marqueeAdditive_&&controller_->page()->pdf&&length(p-dragStart_)*view_.pixelsPerMm*view_.zoom>2)
+            requestPdfSelection(p,false);
+        selectionUpdated();return;
+    }
     const auto center=editFrame_.origin+rotatePoint({editFrame_.width/2,editFrame_.height/2},{},editFrame_.angle);
     if(state_==State::Rotating){
         const auto a=dragStart_-center,b=p-center;
@@ -322,7 +328,106 @@ void CanvasItem::deleteSelection(){
     if(selectedGuide_=="ruler"){setRulerVisible(false);setTool("select");selectedGuide_.clear();emit geometryToolsChanged();return;}
     if(!controller_)return;std::vector<ObjectChange> changes;for(auto o:selectedObjects())changes.push_back({o,{}});selection_.clear();controller_->changeObjects(std::move(changes),CommandKind::DeleteObject);selectionUpdated();
 }
+void CanvasItem::finishMarquee(Point end){
+    selection_.marquee(*controller_->page(),{std::min(dragStart_.x,end.x),std::min(dragStart_.y,end.y),
+        std::max(dragStart_.x,end.x),std::max(dragStart_.y,end.y)},marqueeAdditive_,end.x<dragStart_.x);
+    const auto ids=selection_.ids();
+    for(const auto& id:ids)
+        if(auto object=findObject(*controller_->page(),id);object&&!hasVisibleInk(*object))selection_.select(id,true);
+    selectionUpdated();
+}
+void CanvasItem::clearPdfSelection(){
+    ++pdfTextEpoch_;
+    queuedPdfText_.reset();
+    if(!pdfTextSelected())return;
+    pdfText_={};
+    pdfHighlightIds_.clear();
+    emit selectionChanged();
+}
+void CanvasItem::requestPdfSelection(Point end,bool released){
+    // Keep only the newest drag position; never build a queue of PDF parses.
+    if(pdfTextBusy_){
+        if(pdfTextRequestEpoch_==pdfTextEpoch_&&end==pdfTextEnd_){
+            queuedPdfText_.reset();
+            pdfTextReleased_=released;
+        }else queuedPdfText_=std::make_pair(end,released);
+        return;
+    }
+    if(!controller_||!controller_->page()||!controller_->page()->pdf)return;
+    pdfTextBusy_=true;
+    pdfTextRequestEpoch_=pdfTextEpoch_;
+    pdfTextReleased_=released;
+    pdfTextEnd_=end;
+    const auto& page=*controller_->page();
+    pdfTextWatcher_.setFuture(QtConcurrent::run(&pdfTextPool_,[pdf=*page.pdf,size=page.size,start=dragStart_,end]{
+        return selectPdfText(pdf,size,start,end);
+    }));
+}
+QVariantList CanvasItem::pdfSelectionRects() const {
+    QVariantList result;
+    for(const auto& r:pdfText_.lines){
+        const auto a=view_.worldToScreen({r.left(),r.top()});
+        const double scale=view_.zoom*view_.pixelsPerMm;
+        result.append(QRectF(a.x,a.y,r.width()*scale,r.height()*scale));
+    }
+    return result;
+}
+static ShapeObject pdfLineBox(const QRectF& r,std::int64_t z){
+    ShapeObject shape;
+    shape.id=newId();shape.kind=ShapeKind::Rectangle;
+    shape.properties.zIndex=z;
+    shape.style.rgba=0;
+    shape.vertices={{r.left(),r.top()},{r.right(),r.top()},{r.right(),r.bottom()},{r.left(),r.bottom()}};
+    return shape;
+}
+void CanvasItem::cutSelection(){
+    if(!pdfTextSelected()){
+        if(!copySelection())return;
+        if(fragmentSelected())commitFragment(true);else deleteSelection();
+        return;
+    }
+    if(!controller_||!controller_->page()||controller_->documentBusy()||!copySelection())return;
+    // The PDF is immutable. Cover only its selected lines, below board annotations.
+    std::vector<ObjectChange> changes;
+    for(const auto& line:pdfText_.lines){
+        auto cover=pdfLineBox(line,-1);
+        cover.fillRgba=0xffffffffu;
+        cover.fillOpacity=1;
+        changes.push_back({{},CanvasObject(std::move(cover))});
+    }
+    clearPdfSelection();
+    controller_->changeObjects(std::move(changes),CommandKind::AddObject);
+}
+void CanvasItem::highlightPdfSelection(){
+    if(!controller_||!controller_->page()||!pdfTextSelected()||tool_!="marker"||controller_->documentBusy())return;
+    const bool recolor=pdfHighlighted();
+    if(recolor&&pdfHighlightIds_.size()!=std::size_t(pdfText_.lines.size())){clearPdfSelection();return;}
+    auto z=controller_->nextZIndex();
+    std::vector<ObjectChange> changes;
+    std::vector<std::string> ids;
+    for(const auto& r:pdfText_.lines){
+        ShapeObject shape;
+        std::optional<CanvasObject> before;
+        if(recolor){
+            before=findObject(*controller_->page(),pdfHighlightIds_.at(ids.size()));
+            if(!before||!std::holds_alternative<ShapeObject>(*before)){clearPdfSelection();return;}
+            shape=std::get<ShapeObject>(*before);
+            ++shape.properties.revision;
+        }else shape=pdfLineBox(r,z++);
+        shape.fillRgba=(std::uint32_t(markerColor_.rgb())<<8)|255u;
+        shape.fillOpacity=markerOpacity_;
+        ids.push_back(shape.id);
+        changes.push_back({before,CanvasObject(std::move(shape))});
+    }
+    pdfHighlightIds_=std::move(ids);
+    controller_->changeObjects(std::move(changes),recolor?CommandKind::ChangeStyle:CommandKind::AddObject);
+    emit selectionChanged();
+}
 bool CanvasItem::copySelection(){
+    if(pdfTextSelected()){
+        QGuiApplication::clipboard()->setText(pdfText_.text);
+        return true;
+    }
     if(!controller_||!controller_->page())return false;
     auto selected=fragmentSelected()?std::vector<CanvasObject>{*fragmentImage_}:selectedObjects();if(selected.empty())return false;
     Page page;page.id=newId();page.size=controller_->page()->size;page.background=controller_->page()->background;
