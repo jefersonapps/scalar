@@ -8,13 +8,16 @@ C.GlassPopover {
     objectName: "pagesPanel"
     width: Math.min(Theme.pagesPanelWidth,parent.width-Theme.xxl)
     property bool updatingPages: false
+    property var pageIndices: ({})
     property real maximumPanelHeight: parent.height-Theme.topbarHeight-Theme.section*2
     ListModel { id: pagesModel; dynamicRoles: true }
     function refreshPages() {
-        const pages=App.pages
+        const pages=App.pageSnapshot()
+        const indices = {}
         updatingPages=true
         if(pagesModel.count>pages.length)pagesModel.remove(pages.length,pagesModel.count-pages.length)
         for(let i=0;i<pages.length;++i){
+            indices[pages[i].id] = i
             if(i>=pagesModel.count){pagesModel.append({page: pages[i]});continue}
             const previous=pagesModel.get(i).page,next=pages[i]
             if(previous.id!==next.id || previous.index!==next.index || previous.thumbnail!==next.thumbnail
@@ -22,16 +25,26 @@ C.GlassPopover {
                 || previous.pdf!==next.pdf || previous.infinite!==next.infinite)
                 pagesModel.setProperty(i,"page",next)
         }
+        pageIndices = indices
         updatingPages=false
         Qt.callLater(requestVisibleThumbnails)
     }
-    Component.onCompleted: refreshPages()
-    Connections { target: App; function onPagesChanged() { root.refreshPages() } }
+    Connections {
+        target: App
+        function onPagesChanged() { if (root.visible) root.refreshPages() }
+        function onPageThumbnailChanged(id, thumbnail) {
+            if (!root.visible) return
+            const i = root.pageIndices[id]
+            if (i === undefined) return
+            const page = pagesModel.get(i).page
+            pagesModel.setProperty(i, "page", Object.assign({}, page, {thumbnail}))
+        }
+    }
     function requestVisibleThumbnails() {
         if(!root.visible || root.updatingPages || grid.cellHeight<=0)return
         App.requestPageThumbnails(Math.max(0,Math.floor(grid.contentY/grid.cellHeight)*2-2),Math.ceil(grid.height/grid.cellHeight)*2+6)
     }
-    onAboutToShow: Qt.callLater(requestVisibleThumbnails)
+    onAboutToShow: refreshPages()
     contentItem: ColumnLayout {
         spacing: Theme.controlGap
         RowLayout {

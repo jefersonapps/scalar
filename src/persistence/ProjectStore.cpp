@@ -117,7 +117,7 @@ QByteArray ProjectStore::serialize(const Project& p) {
             record.insert("pdf",QJsonObject{{"asset",text(pdf.assetId)},{"pageIndex",pdf.pageIndex},{"widthMm",size.widthMm},{"heightMm",size.heightMm}});
         }pages.append(record);
     }
-    return QJsonDocument(QJsonObject{{"format","scalar.board"},{"version",hasMasks?5:4},{"units","mm"},{"id",text(p.id)},{"name",text(p.name)},{"createdAt",text(p.createdAt)},{"updatedAt",text(p.updatedAt)},{"pages",pages},{"pdfAssets",pdfAssets}}).toJson(QJsonDocument::Compact);
+    return QJsonDocument(QJsonObject{{"format","scalar.board"},{"version",hasMasks?5:4},{"units","mm"},{"id",text(p.id)},{"name",text(p.name)},{"createdAt",text(p.createdAt)},{"updatedAt",text(p.updatedAt)},{"pages",pages},{"pdfAssets",pdfAssets},{"pageArrangement",p.pageArrangement}}).toJson(QJsonDocument::Compact);
 }
 LoadResult ProjectStore::deserialize(const QByteArray& data) {
     auto fail=[](const QString& reason){return LoadResult{{},reason};};
@@ -127,6 +127,7 @@ LoadResult ProjectStore::deserialize(const QByteArray& data) {
     if(root["format"]!="scalar.board"||(root["version"].toInt()<1||root["version"].toInt()>5)||root["units"]!="mm") return fail(QCoreApplication::translate("Scalar", "Formato ou versão não suportado."));
     Project p; p.id=root["id"].toString().toStdString(); p.name=root["name"].toString().toStdString();
     p.createdAt=root["createdAt"].toString().toStdString(); p.updatedAt=root["updatedAt"].toString().toStdString();
+    p.pageArrangement=std::clamp(root["pageArrangement"].toInt(),0,2);
     if(p.id.empty()||p.name.empty()||!root["pages"].isArray()) return fail(QCoreApplication::translate("Scalar", "Metadados incompletos."));
     const auto pages=root["pages"].toArray(); if(pages.isEmpty()) return fail(QCoreApplication::translate("Scalar", "Quantidade de páginas inválida."));
     p.pages.reserve(pages.size());
@@ -333,6 +334,7 @@ QString ProjectStore::saveCopies(const QStringList& paths,const Project& p) {
     // Page-sized buffers avoid multiplying the whole board's memory footprint.
     QTemporaryFile staged;if(!staged.open())return staged.errorString();paged::Writer writer(staged);
     Project metadata{p.id,p.name,p.createdAt,p.updatedAt,{}};QJsonArray refs;QJsonObject assets;QSet<QString> ids;ids.insert(text(p.id));
+    metadata.pageArrangement=p.pageArrangement;
     for(std::size_t index=0;index<p.pages.size();++index){
         auto resolved=resolvePage(p.pages[index]);if(!resolved)return resolved.error;auto page=std::move(resolved.project.pages.front());
         QJsonObject ref;

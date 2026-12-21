@@ -13,6 +13,7 @@
 #include <QNativeGestureEvent>
 #include <QHoverEvent>
 #include <QCursor>
+#include <QPainter>
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <QDropEvent>
@@ -21,6 +22,24 @@
 #include <utility>
 namespace scalar {
 namespace {
+const QCursor& pdfInkCursor(){
+    // Opaque two-tone edges stay visible over both paper and dark artwork.
+    static const QCursor cursor=[]{
+        QPixmap bitmap(33,33);
+        bitmap.fill(Qt::transparent);
+        QPainter painter(&bitmap);
+        for(int width:{3,1}){
+            painter.setPen(QPen(width==3?Qt::white:Qt::black,width,Qt::SolidLine,Qt::SquareCap));
+            for(int direction:{-1,1}){
+                painter.drawLine(16+direction*4,16,16+direction*13,16);
+                painter.drawLine(16,16+direction*4,16,16+direction*13);
+            }
+        }
+        painter.end();
+        return QCursor(bitmap,16,16);
+    }();
+    return cursor;
+}
 class TabletEventTrace {
 public:
     TabletEventTrace(CanvasItem* canvas,const QTabletEvent* event,QPointF local):canvas_(canvas),event_(event),local_(local){
@@ -238,6 +257,13 @@ void CanvasItem::restorePageView(){
         view_.pan={std::max(40.,(width()-area.width()*scale)/2)-area.left*scale,40-area.top*scale};
         viewUpdated(false);
     }
+}
+void CanvasItem::alignPageToViewport(QPointF origin,double pageWidth){
+    if(!controller_||!controller_->page()||controller_->pageInfinite()||pageWidth<=0)return;
+    viewPageId_=QString::fromStdString(controller_->page()->id);
+    view_.zoom=std::clamp(pageWidth/(controller_->pageWidth()*view_.pixelsPerMm),.05,8.);
+    view_.pan={origin.x(),origin.y()};
+    viewUpdated(false);
 }
 void CanvasItem::fitPage(){
     if(!controller_||!controller_->active()||width()<1||height()<1)return;
@@ -674,6 +700,10 @@ bool CanvasItem::tablet(QTabletEvent* e,QPointF local){
         if(e->pressure()<=0){e->accept();return true;}
         forceActiveFocus();
         if(tabletActive_){movePointer(InputManager::tablet(*e,world(local)));e->accept();return true;}
+        if(tool_!="hand"&&!space_){
+            emit pagePointerPressed(local);
+            if(controller_&&controller_->pageLoading()){e->accept();return true;}
+        }
         tabletTextPress_.reset();
         if(tool_=="select"&&!space_&&buttons==Qt::LeftButton&&e->pointerType()==QPointingDevice::PointerType::Pen
             &&!editableTextAt(world(local)).isEmpty()){
@@ -770,6 +800,7 @@ bool CanvasItem::handleTextPen(QTabletEvent* event){
 bool CanvasItem::eventFilter(QObject* object,QEvent* e){
     if(object==filteredWindow_){
         if(e->type()==QEvent::WindowDeactivate){
+            if(readerHandKey_){readerHandKey_=0;emit readerHandChanged(false);}
             textPenStart_.reset();
             textPenTapTimer_.invalidate();
         }
@@ -792,6 +823,15 @@ bool CanvasItem::eventFilter(QObject* object,QEvent* e){
         }
         if(e->type()==QEvent::KeyPress||e->type()==QEvent::KeyRelease){
             auto* key=static_cast<QKeyEvent*>(e);
+            if(e->type()==QEvent::KeyRelease&&readerHandKey_&&key->key()==readerHandKey_){
+                if(!key->isAutoRepeat()){readerHandKey_=0;emit readerHandChanged(false);}
+                key->accept();return true;
+            }
+            if(e->type()==QEvent::KeyPress&&readerActive_&&isVisible()&&!textInputFocused()
+                &&controller_&&controller_->commands()->matches("hand",key->key(),key->modifiers().toInt())){
+                if(!key->isAutoRepeat()){readerHandKey_=key->key();emit readerHandChanged(true);}
+                key->accept();return true;
+            }
             if(handleSmoothShortcut(key))return true;
             if(e->type()==QEvent::KeyRelease&&key->key()==handShortcutKey_&&!handToolBefore_.isEmpty()){
                 if(!key->isAutoRepeat()){setTemporaryHand(false);handShortcutKey_=0;}key->accept();return true;
@@ -855,6 +895,10 @@ void CanvasItem::mousePressEvent(QMouseEvent* e){
         }e->accept();return;
     }
     if(tabletActive_||e->source()!=Qt::MouseEventNotSynthesized){e->accept();return;}
+    if(e->button()==Qt::LeftButton&&!space_&&tool_!="hand"){
+        emit pagePointerPressed(e->position());
+        if(controller_&&controller_->pageLoading()){e->accept();return;}
+    }
     forceActiveFocus();if(space_||tool_=="hand"||e->button()==Qt::MiddleButton){state_=State::Panning;lastPan_={e->position().x(),e->position().y()};updateCursor();}
     else startPointer(InputManager::mouse(*e,world(e->position())),e->modifiers());pointerCursor_->mouseTarget(e->position());e->accept();
 }
@@ -966,7 +1010,9 @@ void CanvasItem::updateCursor(){
         state_==State::Moving||state_==State::MovingFragment?Qt::SizeAllCursor:
         tool_=="eraser"?Qt::PointingHandCursor:
         tool_=="pen"||tool_=="marker"||tool_=="fragment"||tool_=="line"||tool_=="circle"||tool_=="ellipse"||tool_=="triangle"||tool_=="rectangle"?Qt::CrossCursor:Qt::ArrowCursor;
-    setCursor(QCursor(shape));
+    if(shape==Qt::CrossCursor&&controller_&&controller_->page()&&controller_->page()->pdf)
+        setCursor(pdfInkCursor());
+    else setCursor(QCursor(shape));
     if(pointerCursor_)pointerCursor_->refresh();
 }
 bool CanvasItem::textInputFocused() const {

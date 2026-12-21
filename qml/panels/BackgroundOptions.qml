@@ -10,7 +10,7 @@ Item {
     property bool expanded: false
     readonly property bool opened: expanded
     readonly property bool popupOpen: colorDialogOpen || popupMenus.some(menu => menu.visible)
-    readonly property var popupMenus: [pagePreset.popup,gridPreset.popup,gridType.popup]
+    readonly property var popupMenus: [pagePreset.popup,gridPreset.popup,gridType.popup,arrangement.popup]
     signal openRequested()
     signal closeRequested()
     function open() { initialize();openRequested() }
@@ -51,6 +51,15 @@ Item {
         width: backgroundScroll.availableWidth
         spacing: Theme.controlGap
         Text { text: qsTranslate("Scalar", "Fundo e grade"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+        Text { text: qsTranslate("Scalar", "Organização das páginas"); color: Theme.secondary; font.pixelSize: Theme.caption }
+        C.SelectField {
+            id: arrangement
+            objectName: "boardPageArrangement"
+            Layout.fillWidth: true
+            model: [qsTranslate("Scalar", "Uma página por vez"), qsTranslate("Scalar", "Vertical"), qsTranslate("Scalar", "Horizontal")]
+            currentIndex: App.pageArrangement
+            onActivated: index => App.pageArrangement = index
+        }
         Text { text: qsTranslate("Scalar", "Tamanho da página atual");color: Theme.secondary;font.pixelSize: Theme.caption }
         C.SelectField {
             id: pagePreset;objectName: "currentPageSizeSelector"

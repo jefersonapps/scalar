@@ -53,6 +53,8 @@ struct SceneRoot : QSGTransformNode {
     } livePen;
     quint64 documentRevision=0,pdfSceneRevision=0;
     QRectF documentViewport;
+    QRectF inkCoverage;
+    bool reusableInk=false;
     bool wasDrawing=false;
     bool wasViewportResizing=false;
     double documentScale=0;
@@ -243,11 +245,20 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
     const bool retainResizeScene=viewportResizing_||(root->wasViewportResizing&&viewRefinementTimer_.isActive());
     const bool resizeReuse=retainResizeScene&&root->wasViewportResizing&&state_==State::Idle
         &&root->documentScale==scale&&root->documentViewport.adjusted(-1e-6,-1e-6,1e-6,1e-6).contains(coverage);
+    // Panning and zooming only change the root transform while the visible
+    // ink stays inside the prepared region. Refine raster tiles at rest.
+    const bool stableInk=page&&page->pdf&&page->images.empty()&&page->texts.empty()
+        &&(state_==State::Idle||state_==State::Panning||state_==State::TouchGesture)
+        &&editPreview_.empty()&&fragmentHoles_.empty()&&!affineSelectionPreview_;
+    const bool navigationReuse=stableInk&&root->reusableInk&&viewRefinementTimer_.isActive()
+        &&(visible.isEmpty()||root->inkCoverage.contains(visible));
     const bool reuseDocument=controller_
         &&root->documentRevision==controller_->documentRevision()
         &&root->pdfSceneRevision==controller_->pdfImageRevision()
-        &&(resizeReuse||(drawing()&&root->wasDrawing&&root->documentViewport==viewport));
+        &&(navigationReuse||resizeReuse||(drawing()&&root->wasDrawing&&root->documentViewport==viewport));
     if(!reuseDocument){
+    root->reusableInk=stableInk;
+    root->inkCoverage=bufferedVisible;
     QSet<QString> present,rasterPresent;
     QElapsedTimer refinementBudget;refinementBudget.start();
     bool refined=false,refinementPending=false;
@@ -366,7 +377,12 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
             }else if(entry.preview){
                 entry.preview->removeChildNode(entry.node);root->clip->insertChildNodeBefore(entry.node,entry.preview);root->clip->removeChildNode(entry.preview);delete entry.preview;entry.preview=nullptr;
             }
-            const auto objectVisible=affineEditing?selectionPreviewTransform_.inverted().mapRect(visible):visible;
+            if(raster&&root->reusableInk){
+                const auto required=bufferedVisible.intersected(entry.objectBounds);
+                if(!required.isEmpty()&&!entry.rasterBounds.contains(required))root->reusableInk=false;
+            }
+            const auto objectVisible=affineEditing?selectionPreviewTransform_.inverted().mapRect(visible)
+                :stableInk?bufferedVisible:visible;
             if(!raster)for(auto* child=entry.node->firstChild();child;child=child->nextSibling())if(auto* ink=dynamic_cast<InkGeometryNode*>(child))ink->setVisibleIn(objectVisible.adjusted(-1/physicalScale,-1/physicalScale,1/physicalScale,1/physicalScale));
             auto* node=entry.container();
             if(node->previousSibling()!=previous){

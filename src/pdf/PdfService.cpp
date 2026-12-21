@@ -10,6 +10,25 @@
 #include <QPdfDocument>
 #endif
 namespace scalar {
+#ifdef SCALAR_HAVE_QT_PDF
+namespace {
+struct PdfRenderDocument {
+    std::shared_ptr<const std::vector<std::uint8_t>> data;
+    QBuffer buffer;
+    QPdfDocument document{nullptr};
+
+    void open(const std::shared_ptr<const std::vector<std::uint8_t>>& bytes) {
+        if(data==bytes)return;
+        document.close();
+        buffer.close();
+        buffer.setData(QByteArray::fromRawData(reinterpret_cast<const char*>(bytes->data()),qsizetype(bytes->size())));
+        data=bytes;
+        buffer.open(QIODevice::ReadOnly);
+        document.load(&buffer);
+    }
+};
+}
+#endif
 bool pdfAvailable(){
 #ifdef SCALAR_HAVE_QT_PDF
     return true;
@@ -38,10 +57,16 @@ std::vector<int> pdfPageRange(const QString& range,int count,QString& error){
 PdfInfo inspectPdf(const QString& path){
     PdfInfo result;result.name=QFileInfo(path).completeBaseName();QFile file(path);
     if(!file.open(QIODevice::ReadOnly)){result.error=file.errorString();return result;}
-    if(file.size()>64*1024*1024){result.error=QCoreApplication::translate("Scalar", "PDF excede 64 MiB.");return result;}
-    const auto bytes=file.readAll();result.assetId=newId();result.data=std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(),bytes.end());
+    const auto length=file.size();
+    if(length>64*1024*1024){result.error=QCoreApplication::translate("Scalar", "PDF excede 64 MiB.");return result;}
+    auto bytes=std::make_shared<std::vector<std::uint8_t>>(std::size_t(length));
+    if(file.read(reinterpret_cast<char*>(bytes->data()),length)!=length){
+        result.error=file.errorString();return result;
+    }
+    result.assetId=newId();result.data=bytes;
 #ifdef SCALAR_HAVE_QT_PDF
-    QBuffer buffer;buffer.setData(bytes);buffer.open(QIODevice::ReadOnly);QPdfDocument document(nullptr);document.load(&buffer);
+    QBuffer buffer;buffer.setData(QByteArray::fromRawData(reinterpret_cast<const char*>(bytes->data()),qsizetype(length)));
+    buffer.open(QIODevice::ReadOnly);QPdfDocument document(nullptr);document.load(&buffer);
     if(document.status()!=QPdfDocument::Status::Ready){result.error=QCoreApplication::translate("Scalar", "PDF inválido, corrompido ou protegido por senha.");return result;}
     if(document.pageCount()<1||document.pageCount()>1000){result.error=QCoreApplication::translate("Scalar", "O PDF deve ter de 1 a 1000 páginas.");return result;}
     for(int i=0;i<document.pageCount();++i){const auto size=document.pagePointSize(i);PageSize physical{size.width()*25.4/72,size.height()*25.4/72};
@@ -53,12 +78,20 @@ PdfInfo inspectPdf(const QString& path){
 #endif
     return result;
 }
-QImage renderPdf(const PdfPageObject& page,QSize size,QString* error){
+QImage renderPdf(const PdfPageObject& page,QSize size,QString* error,bool reuseDocument){
     if(error)error->clear();
 #ifdef SCALAR_HAVE_QT_PDF
     if(!page.data||page.data->empty()||size.isEmpty()||size.width()>4096||size.height()>4096||qint64(size.width())*size.height()>16000000){if(error)*error=QCoreApplication::translate("Scalar", "Renderização PDF fora dos limites.");return {};}
-    QBuffer buffer;buffer.setData(QByteArray(reinterpret_cast<const char*>(page.data->data()),qsizetype(page.data->size())));buffer.open(QIODevice::ReadOnly);
-    QPdfDocument document(nullptr);document.load(&buffer);
+    // The canvas uses a dedicated, single-thread pool. Keep Qt objects on
+    // their creating thread and retain the backing bytes until they close.
+    std::optional<PdfRenderDocument> temporary;
+    PdfRenderDocument* source;
+    if(reuseDocument){
+        thread_local PdfRenderDocument cached;
+        source=&cached;
+    }else source=&temporary.emplace();
+    source->open(page.data);
+    auto& document=source->document;
     if(document.status()!=QPdfDocument::Status::Ready||page.pageIndex<0||page.pageIndex>=document.pageCount()){if(error)*error=QCoreApplication::translate("Scalar", "Não foi possível abrir a página PDF incorporada.");return {};}
     const auto bitmap=document.render(page.pageIndex,size);
     if(bitmap.isNull()){if(error)*error=QCoreApplication::translate("Scalar", "Não foi possível renderizar a página PDF.");return {};}

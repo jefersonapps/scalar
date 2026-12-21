@@ -2,6 +2,15 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="pt_BR">
 <context><name>Scalar</name>
+    <message><source>Preparando a primeira página…</source><translation>Preparing the first page…</translation></message>
+    <message><source>Organização das páginas</source><translation>Page arrangement</translation></message>
+    <message><source>Uma página por vez</source><translation>One page at a time</translation></message>
+    <message><source>Vertical</source><translation>Vertical</translation></message>
+    <message><source>Horizontal</source><translation>Horizontal</translation></message>
+    <message><source>Editar página atual</source><translation>Edit current page</translation></message>
+    <message><source>Editar página %1</source><translation>Edit page %1</translation></message>
+    <message><source>Não foi possível abrir a página.</source><translation>Could not open the page.</translation></message>
+    <message><source>Visualizar páginas em sequência</source><translation>View pages in sequence</translation></message>
     <message><source>Idioma</source><translation>Language</translation></message>
     <message><source>Idioma do sistema</source><translation>System language</translation></message>
     <message><source>Carta · 215,9 × 279,4 mm</source><translation>Letter · 215.9 × 279.4 mm</translation></message>

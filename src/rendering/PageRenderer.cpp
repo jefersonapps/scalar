@@ -11,14 +11,20 @@
 #include <QPainter>
 #include <QPainterPath>
 namespace scalar {
-QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBackground){
+QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBackground,bool reusePdf,QImage* pdfLayer){
     painter.save();painter.setRenderHint(QPainter::Antialiasing);painter.setRenderHint(QPainter::SmoothPixmapTransform);
     QString error;
     const auto color=[](std::uint32_t c){return QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);};
     const auto area=pageRenderBounds(page);const QRectF pageRect(area.left,area.top,area.width(),area.height());
     if(paintBackground)painter.fillRect(pageRect,color(page.background));
     painter.setClipRect(pageRect);painter.setPen(Qt::NoPen);
-    if(page.pdf){const auto size=page.pdf->size.valid()?page.pdf->size:page.size;const auto pdf=renderPdf(*page.pdf,pdfRenderSize(size,scale),&error);if(pdf.isNull()){painter.restore();return error;}painter.drawImage(QRectF(0,0,size.widthMm,size.heightMm),pdf);}
+    if(page.pdf){
+        const auto size=page.pdf->size.valid()?page.pdf->size:page.size;
+        const auto pdf=renderPdf(*page.pdf,pdfRenderSize(size,scale),&error,reusePdf);
+        if(pdf.isNull()){painter.restore();return error;}
+        if(pdfLayer)*pdfLayer=pdf;
+        painter.drawImage(QRectF(0,0,size.widthMm,size.heightMm),pdf);
+    }
     const auto grid=backgroundMesh(page.backgroundStyle,area,1/scale);
     QPainterPath gridPath;gridPath.setFillRule(Qt::WindingFill);
     for(std::size_t i=0;i+2<grid.size();i+=3){gridPath.moveTo(grid[i].x,grid[i].y);gridPath.lineTo(grid[i+1].x,grid[i+1].y);gridPath.lineTo(grid[i+2].x,grid[i+2].y);gridPath.closeSubpath();}

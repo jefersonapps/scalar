@@ -6,6 +6,7 @@
 #include "recording/ConstructionRecorder.h"
 #include "persistence/Library.h"
 #include "persistence/ProjectStore.h"
+#include "persistence/Thumbnail.h"
 #include "clipboard/ImageImporter.h"
 #include "rendering/TextRenderer.h"
 #include "persistence/TrashStore.h"
@@ -69,6 +70,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool importingProject READ importingProject NOTIFY changed)
     Q_PROPERTY(bool pageImagesLoading READ pageImagesLoading NOTIFY changed)
     Q_PROPERTY(bool pageLoading READ pageLoading NOTIFY changed)
+    Q_PROPERTY(bool pdfPageRendering READ pdfPageRendering NOTIFY documentChanged)
+    Q_PROPERTY(QVariantMap readingPreviews READ readingPreviews NOTIFY readingPreviewsChanged)
     Q_PROPERTY(bool leaving READ leaving NOTIFY changed)
     Q_PROPERTY(QString leaveError READ leaveError NOTIFY changed)
     Q_PROPERTY(bool systemDark READ systemDark NOTIFY preferencesChanged)
@@ -88,6 +91,7 @@ class AppController : public QObject {
     Q_PROPERTY(int holdDelay READ holdDelay WRITE setHoldDelay NOTIFY preferencesChanged)
     Q_PROPERTY(bool recoveryAvailable READ recoveryAvailable NOTIFY changed)
     Q_PROPERTY(int currentPage READ currentPage NOTIFY pageChanged)
+    Q_PROPERTY(int pageArrangement READ pageArrangement WRITE setPageArrangement NOTIFY pagesChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pagesChanged)
     Q_PROPERTY(QVariantList pages READ pages NOTIFY pagesChanged)
     Q_PROPERTY(bool pdfSupported READ pdfSupported CONSTANT)
@@ -202,8 +206,11 @@ public:
     }
     void rememberPageView(const QString& id,PageView view){pageViews_.insert(id,view);}
     int currentPage() const {return currentPage_;}
+    int pageArrangement() const {return project_.pageArrangement;}
+    void setPageArrangement(int arrangement);
     int pageCount() const {return int(project_.pages.size());}
     QVariantList pages() const;
+    Q_INVOKABLE QVariantList pageSnapshot() const { return pages(); }
     Q_INVOKABLE void selectPage(int index);
     Q_INVOKABLE void addPage();
     Q_INVOKABLE void deletePage(int index);
@@ -215,7 +222,7 @@ public:
     QString pdfName() const {return pdfInfo_.name;}
     QString pdfError() const {return pdfInfo_.error;}
     Q_INVOKABLE void inspectPdfFile(const QUrl& url);
-    Q_INVOKABLE void importPdfPages(const QString& range);
+    Q_INVOKABLE void importPdfPages(const QString& range,int arrangement=-1);
     Q_INVOKABLE void cancelPdfImport();
     bool exporting() const {return exportPending_;}
     Q_INVOKABLE void exportPdf(const QUrl& url);
@@ -224,8 +231,11 @@ public:
     Q_PROPERTY(bool manualSaving READ manualSaving NOTIFY changed)
     bool manualSaving() const { return manualSaving_; }
     void exportSelection(std::vector<CanvasObject> selected,const QUrl& url,bool svg);
-    void refreshPdf(double scale){if(page())pdfCache_.request(page()->pdf,page()->size,scale);}
+    void refreshPdf(double scale){
+        if(page())pdfCache_.request(page()->pdf,page()->size,scale,readingPdfLayers_.value(QString::fromStdString(page()->id)));
+    }
     QImage pdfImage() const {return pdfCache_.image();}
+    bool pdfPageRendering() const {return pdfCache_.awaitingImage();}
     quint64 pdfImageRevision() const {return pdfCache_.revision();}
     quint64 documentRevision() const {return revision_;}
     void setInkActive(bool active){inkActive_=active;}
@@ -277,6 +287,9 @@ public:
     Q_INVOKABLE void requestHome();
     Q_INVOKABLE void requestNewInCurrentFolder();
     Q_INVOKABLE void requestPageThumbnails(int first,int count);
+    Q_INVOKABLE void requestReadingPreviews(int first,int last,int exclude=-1);
+    Q_INVOKABLE void refineReadingPreviews(int first,int last,int pixels);
+    QVariantMap readingPreviews() const;
     Q_INVOKABLE void requestShutdown();
     Q_INVOKABLE void retryLeaving();
     Q_INVOKABLE void cancelLeaving();
@@ -285,6 +298,7 @@ signals:
     void toolbarBlurSupportChanged();
     void changed();
     void documentChanged();
+    void readingPreviewsChanged();
     void recentChanged();
     void languageChanged();
     void preferencesChanged();
@@ -293,6 +307,7 @@ signals:
     void textCommitted(const QString& id);
     void imagesImported(const QStringList& ids);
     void pagesChanged();
+    void pageThumbnailChanged(const QString& id,const QString& thumbnail);
     void pageChanged();
     void pdfImportRequested();
     void pdfImported();
@@ -353,6 +368,15 @@ private:
     QFutureWatcher<QHash<QString,QString>> thumbnailsWatcher_;
     QHash<QString,QString> thumbnails_;
     QSet<QString> dirtyThumbnails_,renderingThumbnails_,requestedThumbnails_;
+    void startReadingPreview();
+    QThreadPool readingPool_;
+    QFutureWatcher<ReadingPreview> readingWatcher_;
+    QHash<QString,QImage> readingPdfLayers_;
+    QVariantMap readingPreviews_;
+    QStringList readingQueue_;
+    QHash<QString,int> readingTargets_;
+    QString readingInFlight_;
+    bool readingPending_=false;
     bool thumbnailsPending_=false;
     PdfRenderCache pdfCache_;
     QFutureWatcher<PdfInfo> pdfWatcher_;

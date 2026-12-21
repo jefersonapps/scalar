@@ -103,7 +103,7 @@ void AppController::selectPage(int index){
     const bool missingImages=std::any_of(target.images.begin(),target.images.end(),[&](const ImageObject& image){return !images_.contains(QString::fromStdString(image.id));});
     if(target.deferred||missingImages){beginPageOpen(index);return;}
     currentPage_=index;++revision_;textRasterRevision_=0;latestLineId_.clear();
-    refreshPageImages();refreshTextTextures(textRasterRequestedScale_);pageOpening_=bool(page()->pdf);refreshPdf(textRasterScale_);if(!pdfCache_.image().isNull())pageOpening_=false;scheduleThumbnails();emit pageChanged();emit documentChanged();emit changed();
+    refreshPageImages();refreshTextTextures(textRasterRequestedScale_);refreshPdf(textRasterScale_);scheduleThumbnails();emit pageChanged();emit documentChanged();emit changed();
 }
 void AppController::addPage(){
     if(!page()||documentBusy())return;
@@ -152,13 +152,20 @@ void AppController::inspectPdfFile(const QUrl& url){
     pdfWatcher_.setFuture(QtConcurrent::run([path]{return inspectPdf(path);}));status_=QCoreApplication::translate("Scalar", "Lendo PDF");emit changed();emit pdfImportRequested();
 }
 void AppController::cancelPdfImport(){if(pdfPending_)return;pdfInfo_={};emit changed();}
-void AppController::importPdfPages(const QString& range){
+void AppController::setPageArrangement(int arrangement){
+    if(!active()||arrangement<0||arrangement>2||project_.pageArrangement==arrangement)return;
+    project_.pageArrangement=arrangement;
+    dirty_=true;++revision_;project_.updatedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();
+    autosave_.start();emit pagesChanged();emit changed();
+}
+void AppController::importPdfPages(const QString& range,int arrangement){
     if(pdfPending_||loading_||pdfInfo_.sizes.empty())return;QString error;const auto selected=pdfPageRange(range,pdfPageCount(),error);
     if(!error.isEmpty()){pdfInfo_.error=error;emit changed();return;}
     std::vector<Page> imported;for(int index:selected){Page p;p.id=newId();p.size=pdfInfo_.sizes[index];p.pdf=PdfPageObject{pdfInfo_.assetId,pdfInfo_.data,index,pdfPageCount(),p.size};imported.push_back(std::move(p));}
     const bool fresh=!active();const int first=pageCount();
     if(fresh){Project p;p.id=newId();p.name=pdfInfo_.name.toStdString();if(p.name.empty())p.name=QCoreApplication::translate("Scalar", "PDF importado").toStdString();p.createdAt=p.updatedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toStdString();p.pages=std::move(imported);const auto path=dataDir_+"/projects/"+QString::fromStdString(p.id)+".board";install(std::move(p),path);}
     else {for(auto& p:imported){dirtyThumbnails_.insert(QString::fromStdString(p.id));project_.pages.push_back(std::move(p));}selectPage(first);}
+    if(arrangement>=0&&arrangement<=2)project_.pageArrangement=arrangement;
     mutate();refreshPdf(textRasterScale_);emit pagesChanged();pdfInfo_={};status_=QCoreApplication::translate("Scalar", "PDF importado · anote sobre as páginas");emit changed();emit pdfImported();
 }
 void AppController::refreshPageImages(){
@@ -167,6 +174,67 @@ void AppController::refreshPageImages(){
     if(missing.images.empty())return;
     pageImagesPending_=true;pageImagesProjectId_=project_.id;pageImagesPageId_=page()->id;
     pageImagesWatcher_.setFuture(QtConcurrent::run([missing=std::move(missing)]{return ProjectStore::decodePageImages(missing);}));emit changed();
+}
+QVariantMap AppController::readingPreviews() const {
+    auto result=readingPreviews_;
+    // Keep the paper visible when leaving an edited sheet until the worker
+    // finishes compositing its latest ink.
+    for(const auto& id:readingQueue_)
+        if(!result.contains(id)&&readingPdfLayers_.contains(id))result.insert(id,readingPdfLayers_.value(id));
+    return result;
+}
+void AppController::requestReadingPreviews(int first,int last,int exclude){
+    QStringList requested;
+    if(first>=0&&last>=first){
+        for(int i=first;i<=last&&i<pageCount();++i)
+            if(i!=exclude)requested.append(QString::fromStdString(project_.pages[i].id));
+        if(first>0&&first<=pageCount()&&first-1!=exclude)requested.append(QString::fromStdString(project_.pages[first-1].id));
+    }
+    if(first>=0&&requested==readingQueue_){startReadingPreview();return;}
+    readingQueue_=std::move(requested);
+    readingTargets_.clear();
+    const auto activeId=exclude>=0&&exclude<pageCount()?QString::fromStdString(project_.pages[exclude].id):QString{};
+    bool removed=false;
+    for(auto it=readingPreviews_.begin();it!=readingPreviews_.end();){
+        if(it.key()==activeId||readingQueue_.contains(it.key()))++it;
+        else {it=readingPreviews_.erase(it);removed=true;}
+    }
+    readingPdfLayers_.removeIf([&](auto it){return it.key()!=activeId&&!readingQueue_.contains(it.key());});
+    if(removed||!readingPdfLayers_.isEmpty())emit readingPreviewsChanged();
+    startReadingPreview();
+}
+void AppController::refineReadingPreviews(int first,int last,int pixels){
+    readingTargets_.clear();
+    if(first<0)return;
+    const int edge=std::clamp(pixels,1200,3072);
+    for(int i=first;i<=last&&i<pageCount();++i){
+        const auto& page=project_.pages[i];
+        if(page.pdf)readingTargets_.insert(QString::fromStdString(page.id),edge);
+    }
+    startReadingPreview();
+}
+void AppController::startReadingPreview(){
+    if(readingPending_||leaving())return;
+    // Fill missing sheets before spending time refining a visible preview.
+    for(bool refine:{false,true})for(const auto& id:readingQueue_){
+        int edge=0;
+        if(!refine){
+            if(readingPreviews_.contains(id))continue;
+        }else{
+            edge=readingTargets_.take(id);
+            if(!edge)continue;
+            const auto image=readingPreviews_.value(id).value<QImage>();
+            if(std::max(image.width(),image.height())>=edge)continue;
+        }
+        const auto found=std::find_if(project_.pages.begin(),project_.pages.end(),[&](const Page& page){return QString::fromStdString(page.id)==id;});
+        if(found==project_.pages.end())continue;
+        readingInFlight_=id;
+        readingPending_=true;
+        readingWatcher_.setFuture(QtConcurrent::run(&readingPool_,[page=*found,edge]{
+            return pageReadingPreview(page,edge);
+        }));
+        return;
+    }
 }
 void AppController::requestPageThumbnails(int first,int count){
     if(!active()||first<0||count<=0||first>=pageCount())return;

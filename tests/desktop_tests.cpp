@@ -3944,9 +3944,13 @@ private slots:
         QTemporaryDir dir;AppController controller(nullptr,dir.path());controller.newDefault();QTRY_VERIFY(!controller.busy());
         auto background=controller.background();background["gridType"]=int(GridType::None);background["color"]="#ff0000";controller.setBackground(background);
         SaveWorkerBlock blocked;controller.requestPageThumbnails(0,1);
+        QSignalSpy layoutChanges(&controller,&AppController::pagesChanged);
+        QSignalSpy thumbnailChanges(&controller,&AppController::pageThumbnailChanged);
         background["color"]="#0000ff";controller.setBackground(background);blocked.unblock();
         const auto thumbnail=[&]{return controller.pages()[0].toMap()["thumbnail"].toString();};
         QTRY_VERIFY_WITH_TIMEOUT(!thumbnail().isEmpty(),1500);
+        QCOMPARE(layoutChanges.count(),0);
+        QVERIFY(!thumbnailChanges.isEmpty());
         const auto data=thumbnail().section(',',1).toLatin1();const auto image=QImage::fromData(QByteArray::fromBase64(data));QVERIFY(!image.isNull());QCOMPARE(image.pixelColor(image.width()/2,image.height()/2),QColor("#0000ff"));
         const auto before=thumbnail();controller.addPage();
         SaveWorkerBlock second;controller.requestPageThumbnails(0,2);controller.selectPage(0);background["color"]="#00ff00";controller.setBackground(background);second.unblock();
@@ -4133,7 +4137,7 @@ private slots:
         QSKIP("Windows-only title bar integration.");
 #endif
     }
-    void deferredPageNavigationShowsModalUntilPageIsReady(){
+    void deferredPageNavigationShowsInlineProgress(){
         QTemporaryDir directory;Project project{newId(),"Deferred pages","now","now",{}};
         for(int index=0;index<20;++index){Page page;page.id=newId();page.size=PageSize::a4();StrokeObject stroke;stroke.id=newId();stroke.samples={{{double(index),20},1},{{30,40},1}};page.strokes.push_back(stroke);project.pages.push_back(std::move(page));}
         const auto path=directory.filePath("pages.scalar");QVERIFY(ProjectStore::save(path,project).isEmpty());
@@ -4142,8 +4146,8 @@ private slots:
         std::unique_ptr<SaveWorkerBlock> blocked;bool requested=false;QObject observer;
         connect(&controller,&AppController::changed,&observer,[&]{if(!requested&&controller.active()&&!controller.loading()){requested=true;blocked=std::make_unique<SaveWorkerBlock>();QTimer::singleShot(0,&observer,[&]{controller.selectPage(19);});}});
         controller.openPath(path);QTRY_VERIFY(requested);QTRY_VERIFY(controller.pageLoading());QCOMPARE(controller.currentPage(),0);
-        auto* dialog=window->findChild<QObject*>("projectOperationDialog");QVERIFY(dialog);QVERIFY(dialog->property("visible").toBool());
-        auto* title=window->findChild<QObject*>("projectOperationTitle");QVERIFY(title);QCOMPARE(title->property("text").toString(),QString("Carregando página"));
+        auto* dialog=window->findChild<QObject*>("projectOperationDialog");QVERIFY(dialog);QVERIFY(!dialog->property("visible").toBool());
+        auto* progress=findVisualItem(window->contentItem(),"pageImagesLoadingIndicator");QVERIFY(progress);QVERIFY(progress->isVisible());
         int ticks=0;QTimer heartbeat;heartbeat.setInterval(5);connect(&heartbeat,&QTimer::timeout,&controller,[&]{++ticks;});heartbeat.start();QTRY_VERIFY_WITH_TIMEOUT(ticks>=3,2000);
         blocked->unblock();QTRY_VERIFY_WITH_TIMEOUT(!controller.pageLoading(),10000);QCOMPARE(controller.currentPage(),19);QCOMPARE(controller.page()->strokes.front().samples.front().position.x,19.);QTRY_VERIFY(!dialog->property("visible").toBool());
         controller.selectPage(0);QCOMPARE(controller.currentPage(),0);QVERIFY(!controller.pageLoading());
@@ -4638,17 +4642,236 @@ private slots:
         controller.setTheme("Light");QCOMPARE(controller.pageColor(),QColor("#214f43"));controller.newDefault();QCOMPARE(controller.pageColor(),QColor("#ffffff"));
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
+    void continuousZoomLargePdf(){
+        QTemporaryDir dir;
+        const auto path=dir.filePath("large.pdf");
+        {
+            QPdfWriter writer(path);
+            writer.setResolution(72);
+            writer.setPageSize(QPageSize(QPageSize::A4));
+            QPainter painter(&writer);
+            for(int i=0;i<450;++i){
+                if(i)QVERIFY(writer.newPage());
+                for(int line=0;line<40;++line)
+                    painter.drawText(20,25+line*18,QString("Scalar PDF  %1   /   %2").arg(i+1).arg(line+1));
+            }
+        }
+        AppController controller(nullptr,dir.filePath("data"));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        window->resize(1280,800);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        controller.inspectPdfFile(QUrl::fromLocalFile(path));
+        QTRY_VERIFY(!controller.pdfBusy());
+        auto* dialog=window->findChild<QObject*>("importPdfDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto* confirm=findVisualItem(window->contentItem(),"confirmPdfImport");
+        QVERIFY(confirm && confirm->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));
+        auto* progress=findVisualItem(window->contentItem(),"pdfImportProgress");
+        QVERIFY(progress && progress->isVisible());
+        QCOMPARE(controller.pageCount(),0);
+        QTRY_COMPARE(controller.pageCount(),450);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        auto* view=findVisualItem(window->contentItem(),"arrangedPages");
+        QVERIFY(view);
+        QTRY_VERIFY(view->isVisible());
+        QTRY_VERIFY(view->property("contentHeight").toReal()>400000);
+        QTRY_VERIFY(findVisualItem(view,"readingImage_0"));
+        QTRY_VERIFY(!window->findChild<QObject*>("importPdfDialog")->property("visible").toBool());
+        QVERIFY(view->setProperty("contentY",view->property("contentHeight").toReal()/2));
+        QTRY_VERIFY(findVisualItem(view,"readingImage_225"));
+        auto* toolbar=findVisualItem(window->contentItem(),"floatingToolbar");
+        QVERIFY(toolbar && toolbar->isVisible());
+        QTest::qWait(200);
+        const auto center=view->mapToScene({view->width()/2,view->height()/2});
+        QTest::mouseMove(window,center.toPoint());
+        QTest::keyPress(window,Qt::Key_H);
+        QTRY_COMPARE(window->cursor().shape(),Qt::OpenHandCursor);
+        QCOMPARE(toolbar->property("activeTool").toString(),QString("hand"));
+        const auto startY=view->property("contentY").toReal();
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,center.toPoint());
+        for(int step=1;step<=5;++step)
+            QTest::mouseMove(window,center.toPoint()+QPoint(0,step*12),15);
+        QTRY_VERIFY(view->property("contentY").toReal()<startY);
+        QTRY_COMPARE(window->cursor().shape(),Qt::ClosedHandCursor);
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,center.toPoint()+QPoint(0,60));
+        QTest::keyRelease(window,Qt::Key_H);
+        QTRY_VERIFY(window->cursor().shape()!=Qt::OpenHandCursor);
+        QVERIFY(toolbar->property("activeTool").toString().isEmpty());
+        QTRY_VERIFY(!view->property("moving").toBool());
+        QVERIFY(view->setProperty("contentY",startY));
+        auto previewSize=[&]{
+            const auto* item=findVisualItem(view,"readingImage_225");
+            return item?item->property("image").value<QImage>().height():0;
+        };
+        QTRY_VERIFY(previewSize()>1200);
+        const auto initialHeight=view->property("contentHeight").toReal();
+        const auto initialPosition=view->property("contentY").toReal();
+        QSignalSpy frames(window,&QQuickWindow::frameSwapped);
+        QList<qint64> durations;
+        QList<qint64> frameTimes;
+        QElapsedTimer timer;
+        for(int i=0;i<32;++i){
+            QWheelEvent wheel(center,window->mapToGlobal(center),{},QPoint(0,i<16?120:-120),
+                              Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            timer.start();
+            frames.clear();
+            QCoreApplication::sendEvent(window,&wheel);
+            durations.append(timer.nsecsElapsed()/1000);
+            if(frames.isEmpty())QVERIFY(frames.wait(3000));
+            frameTimes.append(timer.nsecsElapsed()/1000);
+            if(i==15)QVERIFY(view->property("contentHeight").toReal()>initialHeight*2);
+        }
+        std::sort(durations.begin(),durations.end());
+        qInfo()<<"450 page PDF zoom event (us), median / p95 / worst"
+               <<durations[16]<<durations[30]<<durations.last();
+        std::sort(frameTimes.begin(),frameTimes.end());
+        qInfo()<<"450 page PDF zoom to frame swap (us), median / p95 / worst"
+               <<frameTimes[16]<<frameTimes[30]<<frameTimes.last();
+        QVERIFY(std::abs(view->property("contentY").toReal()-initialPosition)<2);
+        QVERIFY(std::abs(view->property("contentHeight").toReal()-initialHeight)<1);
+        QVERIFY(view->property("instantiatedPages").toInt()<=6);
+        QTRY_VERIFY(findVisualItem(view,"readingImage_225"));
+        auto* marker=findVisualItem(toolbar,"markerToolButton");
+        QVERIFY(marker && marker->isVisible());
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,marker->mapToScene({marker->width()/2,marker->height()/2}).toPoint());
+        QTRY_VERIFY(view->isVisible() && !view->property("interactive").toBool());
+        QCOMPARE(controller.currentPage(),225);
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");
+        QCOMPARE(canvas->tool(),QString("marker"));
+        QVERIFY(canvas->setZoom(.15));
+        QTRY_VERIFY(findVisualItem(view,"readingImage_224"));
+        QTRY_VERIFY(findVisualItem(view,"readingImage_226"));
+        auto* previous=findVisualItem(view,"arrangedPage_224");
+        auto* next=findVisualItem(view,"arrangedPage_226");
+        QVERIFY(previous && next);
+        const auto top=canvas->mapToScene(canvas->screenPoint({0,0}));
+        const auto bottom=canvas->mapToScene(canvas->screenPoint({0,controller.pageHeight()}));
+        QVERIFY(std::abs(previous->mapToScene({0,previous->height()}).y()-top.y()+12)<1);
+        QVERIFY(std::abs(next->mapToScene({0,0}).y()-bottom.y()-12)<1);
+        const auto nextOrigin=next->mapToScene({0,0});
+        const auto target=next->mapToScene({next->width()/2,25}).toPoint();
+        QVERIFY(QRect(QPoint(),window->size()).contains(target));
+        QVERIFY(!toolbar->contains(toolbar->mapFromScene(target)));
+        QTest::mouseMove(window,target);
+        QTRY_COMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        QTest::keyPress(window,Qt::Key_H);
+        QTRY_COMPARE(window->cursor().shape(),Qt::OpenHandCursor);
+        QTest::keyRelease(window,Qt::Key_H);
+        QTRY_COMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,target);
+        QCOMPARE(controller.currentPage(),226);
+        QVERIFY(!controller.pdfImage().isNull());
+        QVERIFY(!controller.pdfPageRendering());
+        QTest::mouseMove(window,target+QPoint(20,10));
+        QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,target+QPoint(25,10));
+        QCOMPARE(controller.page()->strokes.size(),1u);
+        QVERIFY(controller.page()->strokes.front().marker);
+        controller.undo();
+        QVERIFY(QLineF(nextOrigin,canvas->mapToScene(canvas->screenPoint({0,0}))).length()<1);
+        for(int i=0;i<500;++i){
+            StrokeObject ink;
+            ink.id=newId();
+            ink.marker=i%20==0;
+            ink.style.rgba=ink.marker?0xffcc0066:0x112233ff;
+            for(int j=0;j<80;++j)
+                ink.samples.push_back({{10.+(i%10)*19+j*.2,10.+(i/10)*5+std::sin(j*.4)},1});
+            controller.addStroke(std::move(ink));
+        }
+        canvas->fitPage();
+        QTest::qWait(300);
+        const auto before=canvas->screenPoint({0,0});
+        for(auto modifier:{Qt::ControlModifier,Qt::NoModifier}){
+            frameTimes.clear();
+            for(int i=0;i<32;++i){
+                QWheelEvent wheel(center,window->mapToGlobal(center),{},QPoint(0,i<16?120:-120),
+                                  Qt::NoButton,modifier,Qt::NoScrollPhase,false);
+                frames.clear();
+                timer.start();
+                QCoreApplication::sendEvent(window,&wheel);
+                if(frames.isEmpty())QVERIFY(frames.wait(3000));
+                frameTimes.append(timer.nsecsElapsed()/1000);
+                if(i==15)QVERIFY(QLineF(before,canvas->screenPoint({0,0})).length()>100);
+            }
+            std::sort(frameTimes.begin(),frameTimes.end());
+            qInfo()<<(modifier==Qt::ControlModifier?"annotated scroll":"annotated zoom")
+                   <<"to frame swap (us), median / p95 / worst"<<frameTimes[16]<<frameTimes[30]<<frameTimes.last();
+            QVERIFY(QLineF(before,canvas->screenPoint({0,0})).length()<1);
+            QCOMPARE(controller.page()->strokes.size(),500u);
+        }
+        canvas->setTool("pen");
+        QVERIFY(canvas->setZoom(.15));
+        QTRY_VERIFY(findVisualItem(view,"readingImage_225"));
+        auto* above=findVisualItem(view,"arrangedPage_225");
+        QVERIFY(above);
+        const auto tip=above->mapToScene({above->width()/2,above->height()*.75});
+        QPointingDevice pen("PDF stylus",955,QInputDevice::DeviceType::Stylus,QPointingDevice::PointerType::Pen,
+                            QInputDevice::Capability::Position|QInputDevice::Capability::Pressure,1,1);
+        auto sendPen=[&](QEvent::Type type,QPointF position,double pressure){
+            QTabletEvent event(type,&pen,position,window->mapToGlobal(position),pressure,0,0,0,0,0,Qt::NoModifier,
+                               type==QEvent::TabletMove?Qt::NoButton:Qt::LeftButton,pressure?Qt::LeftButton:Qt::NoButton);
+            QCoreApplication::sendEvent(window,&event);
+        };
+        sendPen(QEvent::TabletPress,tip,.5);
+        QCOMPARE(controller.currentPage(),225);
+        QVERIFY(!controller.pdfImage().isNull());
+        QVERIFY(!controller.pdfPageRendering());
+        sendPen(QEvent::TabletMove,tip+QPointF(12,6),.8);
+        sendPen(QEvent::TabletRelease,tip+QPointF(24,12),0);
+        QCOMPARE(controller.page()->strokes.size(),1u);
+        QVERIFY(!controller.page()->strokes.front().marker);
+        QCOMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        QVERIFY(warnings.isEmpty());
+        QVERIFY(controller.shutdown());
+    }
     void pagesAndPdfImportDialog(){
         QTemporaryDir directory;const auto path=directory.filePath("lesson.pdf");
         {QPdfWriter writer(path);writer.setResolution(72);writer.setPageSize(QPageSize(QPageSize::A4));QPainter painter(&writer);painter.fillRect(QRect(50,50,120,100),Qt::blue);writer.setPageSize(QPageSize(QPageSize::Letter));QVERIFY(writer.newPage());painter.fillRect(QRect(50,50,120,100),Qt::red);}
         AppController controller(nullptr,directory.filePath("data"));QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));controller.inspectPdfFile(QUrl::fromLocalFile(path));
         auto* dialog=window->findChild<QObject*>("importPdfDialog");QVERIFY(dialog);QTRY_VERIFY(dialog->property("opened").toBool());QTRY_VERIFY(!controller.pdfBusy());QCOMPARE(controller.pdfPageCount(),2);
+        auto* arrangement=findVisualItem(window->contentItem(),"pdfPageArrangement");QVERIFY(arrangement);QVERIFY(arrangement->setProperty("currentIndex",1));
         QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/milestone4-pdf-dialog.png"));
         auto* confirm=findVisualItem(window->contentItem(),"confirmPdfImport");QVERIFY(confirm);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,confirm->mapToScene(QPointF(confirm->width()/2,confirm->height()/2)).toPoint());
         QTRY_COMPARE(controller.pageCount(),2);QTRY_VERIFY(!dialog->property("visible").toBool());
         auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);QTRY_VERIFY(!controller.pdfImage().isNull());
         QTRY_VERIFY(!controller.pages()[0].toMap()["thumbnail"].toString().isEmpty());QTRY_VERIFY(!controller.busy());
+        QCOMPARE(controller.pageArrangement(),2);
+        auto* arrangedPages=findVisualItem(window->contentItem(),"arrangedPages");QVERIFY(arrangedPages);
+        QTRY_VERIFY(arrangedPages->isVisible());QCOMPARE(arrangedPages->property("orientation").toInt(),int(Qt::Horizontal));
+        controller.setPageArrangement(1);QTRY_COMPARE(arrangedPages->property("orientation").toInt(),int(Qt::Vertical));
+        QVERIFY(arrangedPages->property("contentHeight").toDouble()>arrangedPages->height());
+        QVERIFY(arrangedPages->setProperty("contentY",arrangedPages->property("contentHeight").toDouble()-arrangedPages->height()));
+        QTRY_VERIFY(!controller.readingPreviews().value(controller.pages()[1].toMap()["id"].toString()).value<QImage>().isNull());
+        QTRY_COMPARE(arrangedPages->property("firstVisible").toInt(),1);
+        QCOMPARE(controller.currentPage(),0);
+        auto* operation=window->findChild<QObject*>("projectOperationDialog");QVERIFY(operation);QVERIFY(!operation->property("visible").toBool());
+        QVERIFY(arrangedPages->setProperty("contentY",0));
+        QTRY_VERIFY(findVisualItem(arrangedPages,"readingImage_0"));
+        auto* rendered=findVisualItem(arrangedPages,"readingImage_0");
+        QTRY_VERIFY(rendered->property("ready").toBool());
+        const auto insideBlue=[&]{return rendered->mapToScene({rendered->width()*.2,rendered->height()*.13});};
+        const auto pixel=[&]{
+            const auto snapshot=window->grabWindow();
+            return snapshot.pixelColor((insideBlue()*snapshot.devicePixelRatio()).toPoint());
+        };
+        QTRY_VERIFY(pixel().blue()>200 && pixel().red()<60);
+        const auto pointBeforeZoom=insideBlue();
+        const auto widthBeforeZoom=rendered->width();
+        QWheelEvent zoom(pointBeforeZoom,window->mapToGlobal(pointBeforeZoom),{},QPoint(0,120),
+                         Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QCoreApplication::sendEvent(window,&zoom);
+        QTRY_VERIFY(rendered->width()>widthBeforeZoom);
+        QVERIFY(std::abs(insideBlue().y()-pointBeforeZoom.y())<2);
+        auto* firstPreview=findVisualItem(arrangedPages,"arrangedPage_0");QVERIFY(firstPreview);
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,firstPreview->mapToScene({firstPreview->width()/2,firstPreview->height()/2}).toPoint());
+        QTRY_VERIFY(arrangedPages->isVisible() && !arrangedPages->property("interactive").toBool());QTRY_VERIFY(canvas->isEnabled());
         controller.duplicatePage();QCOMPARE(controller.pageCount(),3);QCOMPARE(controller.currentPage(),2);controller.addPage();QCOMPARE(controller.pageCount(),4);QVERIFY(!controller.page()->pdf);
         auto* open=findVisualItem(window->contentItem(),"pageCounterButton");QVERIFY(open);QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,open->mapToScene(QPointF(open->width()/2,open->height()/2)).toPoint());auto* panel=window->findChild<QObject*>("pagesPanel");QVERIFY(panel);QTRY_VERIFY(panel->property("opened").toBool());QVERIFY(!canvas->isEnabled());
         QTRY_VERIFY(!controller.pages()[3].toMap()["thumbnail"].toString().isEmpty());QTRY_VERIFY(!controller.busy());QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/milestone4-pages.png"));

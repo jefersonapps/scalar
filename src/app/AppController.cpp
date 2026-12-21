@@ -54,7 +54,7 @@ const auto colorSchemeKey = QStringLiteral("color-scheme");
 // Imports receive a new library ID. All other persisted fields, including
 // page and object IDs, must match before an existing board may be reused.
 bool sameBoard(const Project& left,const Project& right){
-    if(left.name!=right.name||left.createdAt!=right.createdAt||left.updatedAt!=right.updatedAt
+    if(left.name!=right.name||left.createdAt!=right.createdAt||left.updatedAt!=right.updatedAt||left.pageArrangement!=right.pageArrangement
        ||left.pages.size()!=right.pages.size())return false;
     QSet<QString> comparedPdfs;
     for(std::size_t i=0;i<left.pages.size();++i){
@@ -206,22 +206,31 @@ AppController::AppController(QObject* parent,const QString& dataDirectory):QObje
     connect(&thumbnailsTimer_,&QTimer::timeout,this,[this]{if(inkActive_)thumbnailsTimer_.start();else beginThumbnails();});
     connect(&thumbnailsWatcher_,&QFutureWatcher<QHash<QString,QString>>::finished,this,[this]{
         thumbnailsPending_=false;
-        bool updated=false;
         const auto result=thumbnailsWatcher_.result();for(auto i=result.begin();i!=result.end();++i){
             // Only edits to this page invalidate its in-flight image. Navigation
             // and edits elsewhere must not discard completed work.
             if(!renderingThumbnails_.contains(i.key()))continue;
-            thumbnails_.insert(i.key(),i.value());dirtyThumbnails_.remove(i.key());updated=true;
+            thumbnails_.insert(i.key(),i.value());dirtyThumbnails_.remove(i.key());
+            emit pageThumbnailChanged(i.key(),i.value());
         }
         renderingThumbnails_.clear();
-        if(updated)emit pagesChanged();
         if(inkActive_)scheduleThumbnails();else beginThumbnails();
     });
-    connect(&pdfCache_,&PdfRenderCache::imageChanged,this,[this]{
-        if(pageOpening_&&pendingPageId_.empty()&&!pdfCache_.image().isNull()){pageOpening_=false;emit changed();}
-        emit documentChanged();
+    readingPool_.setMaxThreadCount(1);
+    readingPool_.setExpiryTimeout(10000);
+    connect(&readingWatcher_,&QFutureWatcher<ReadingPreview>::finished,this,[this]{
+        readingPending_=false;
+        const auto id=std::exchange(readingInFlight_,{});
+        const auto preview=readingWatcher_.result();
+        if(readingQueue_.contains(id)&&(!preview.image.isNull()||!readingPreviews_.contains(id))){
+            if(!preview.pdfLayer.isNull())readingPdfLayers_.insert(id,preview.pdfLayer);
+            readingPreviews_.insert(id,QVariant::fromValue(preview.image));
+            emit readingPreviewsChanged();
+        }
+        startReadingPreview();
     });
-    connect(&pdfCache_,&PdfRenderCache::failed,this,[this](const QString& error){if(pendingPageId_.empty())pageOpening_=false;status_=error;emit changed();});
+    connect(&pdfCache_,&PdfRenderCache::imageChanged,this,&AppController::documentChanged);
+    connect(&pdfCache_,&PdfRenderCache::failed,this,[this](const QString& error){status_=error;emit documentChanged();emit changed();});
     connect(&pdfWatcher_,&QFutureWatcher<PdfInfo>::finished,this,[this]{pdfPending_=false;pdfInfo_=pdfWatcher_.result();status_=pdfInfo_.error.isEmpty()?QCoreApplication::translate("Scalar", "Escolha as páginas para importar"):pdfInfo_.error;emit changed();});
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
     connect(qGuiApp->styleHints(),&QStyleHints::colorSchemeChanged,this,[this]{emit preferencesChanged();});
@@ -358,6 +367,7 @@ AppController::~AppController(){
     closedLinesWatcher_.waitForFinished();
     pdfWatcher_.waitForFinished();
     thumbnailsWatcher_.waitForFinished();
+    readingWatcher_.waitForFinished();
     exportWatcher_.waitForFinished();
 }
 QColor AppController::pageColor() const { const auto c=page()?page()->background:0xffffffff;return QColor(int((c>>24)&255),int((c>>16)&255),int((c>>8)&255),int(c&255)); }
@@ -436,6 +446,7 @@ void AppController::setDefaultLandscape(bool v){library_->setSetting("defaultLan
 QString AppController::defaultBackground() const{const auto value=library_->setting("defaultBackground","Pautado").toString();return value=="Branco"||value=="Preto"||value=="Verde"?"Sem grade":value;}
 void AppController::setDefaultBackground(const QString& v){bool found=false;for(const auto& preset:gridPresets())if(preset.toMap().value("name").toString()==v)found=true;if(!found)return;library_->setSetting("defaultBackground",v);emit preferencesChanged();}
 void AppController::install(Project p,const QString& path,const OpenProjectResult* prepared){
+    readingInFlight_.clear();requestReadingPreviews(-1,-1);
     ++projectGeneration_;preparedPages_.clear();prefetchIndex_=1;
     setSessionLatexEnabled(defaultLatexEnabled());setSessionCompassMarkCenter(true);
     project_=std::move(p);currentPage_=0;path_=path;coverDirty_=!QFileInfo::exists(path+".png");
@@ -454,7 +465,7 @@ void AppController::install(Project p,const QString& path,const OpenProjectResul
             cacheTextVisual(t.id,*visual);textRasterInputs_.insert(key,{t,prepared->scale,pageColor()});
         }
     }
-    scheduleThumbnails();pageOpening_=bool(page()->pdf);refreshPdf(textRasterScale_);if(!pdfCache_.image().isNull())pageOpening_=false;
+    scheduleThumbnails();refreshPdf(textRasterScale_);
     emit pagesChanged();emit pageChanged();emit documentChanged();emit changed();
     QTimer::singleShot(0,this,&AppController::prefetchNextPage);
 }
@@ -568,7 +579,11 @@ void AppController::newDefaultInFolder(const QString& folderId){
     pendingFolderId_=folderId;
     newDefault();
 }
-void AppController::mutate(){if(active())recorder_.capture(current());dirty_=true;if(currentPage_==0)coverDirty_=true;++revision_;project_.updatedAt=now().toStdString();autosave_.start();refreshTextTextures(textRasterRequestedScale_);if(page()){const auto id=QString::fromStdString(page()->id);dirtyThumbnails_.insert(id);renderingThumbnails_.remove(id);}scheduleThumbnails();emit documentChanged();emit changed();}
+void AppController::mutate(){if(active())recorder_.capture(current());dirty_=true;if(currentPage_==0)coverDirty_=true;++revision_;project_.updatedAt=now().toStdString();autosave_.start();refreshTextTextures(textRasterRequestedScale_);if(page()){const auto id=QString::fromStdString(page()->id);dirtyThumbnails_.insert(id);renderingThumbnails_.remove(id);
+    if(readingInFlight_==id)readingInFlight_.clear();
+    if(readingPreviews_.remove(id))emit readingPreviewsChanged();
+    if(readingQueue_.contains(id))startReadingPreview();
+}scheduleThumbnails();emit documentChanged();emit changed();}
 void AppController::addStroke(StrokeObject s){if(!active()||constructionPlayback()||loading_||s.samples.empty())return;s.properties.zIndex=nextZIndex();history().add(current(),std::move(s));mutate();}
 void AppController::fillRegion(Point seed,QColor color,double opacity){
     if(!active()||documentBusy())return;

@@ -16,7 +16,8 @@ ApplicationWindow {
     property bool slowManualSave: false
     Timer { interval: window.progressDialogDelay; running: App.manualSaving; onTriggered: window.slowManualSave=true }
     Connections { target: App; function onChanged() { if(!App.manualSaving)window.slowManualSave=false } }
-    readonly property bool operationBusy: App.loading || App.exporting || App.pageLoading || slowManualSave
+    readonly property bool modalOperationBusy: App.loading || App.exporting || slowManualSave
+    readonly property bool operationBusy: modalOperationBusy || App.pageLoading
     readonly property bool roundedFrame: windowFrame.cornerRadius > 0 && visibility === Window.Windowed
     function toggleFullScreen() {
         if(visibility===Window.FullScreen){if(wasMaximized)showMaximized();else showNormal()}
@@ -232,10 +233,9 @@ ApplicationWindow {
         id: operationDialog
         objectName: "projectOperationDialog"
         property string operation: "opening"
-        property bool wasBusy: false
         property bool openingDelayElapsed: false
         readonly property bool loadingBoard: operation==="opening" || operation==="importing"
-        readonly property bool openingPending: window.operationBusy && loadingBoard && !App.leaving
+        readonly property bool openingPending: window.modalOperationBusy && loadingBoard && !App.leaving
         onOpeningPendingChanged: if(!openingPending)openingDelayElapsed=false
         Timer {
             interval: window.progressDialogDelay
@@ -246,21 +246,17 @@ ApplicationWindow {
         function updateOperation() {
             if(App.manualSaving) operation="saving"
             else if(App.loading) operation=App.importingProject ? "importing" : "opening"
-            else if(App.pageLoading) {
-                if(!wasBusy || !loadingBoard) operation="page"
-            } else if(App.exporting) operation="export"
-            // Keep the completed operation's text during the closing animation.
-            wasBusy=window.operationBusy
+            else if(App.exporting) operation="export"
         }
         Component.onCompleted: updateOperation()
         Connections { target: App; function onChanged() { operationDialog.updateOperation() } }
-        visible: window.operationBusy && !App.leaving
+        visible: window.modalOperationBusy && !App.leaving
                  && (!loadingBoard || openingDelayElapsed)
                  && (operation!=="saving" || window.slowManualSave)
         closePolicy: Popup.NoAutoClose
         contentItem: ColumnLayout {
             spacing: Theme.lg
-            BusyIndicator { objectName: "projectOperationSpinner"; Layout.alignment: Qt.AlignHCenter; running: operationDialog.visible && window.operationBusy && !App.leaving }
+            BusyIndicator { objectName: "projectOperationSpinner"; Layout.alignment: Qt.AlignHCenter; running: operationDialog.visible && window.modalOperationBusy && !App.leaving }
             Text {
                 objectName: "projectOperationTitle"
                 Layout.fillWidth: true
@@ -268,7 +264,6 @@ ApplicationWindow {
                     switch (operationDialog.operation) {
                     case "importing": return qsTranslate("Scalar", "Importando quadro")
                     case "opening": return qsTranslate("Scalar", "Abrindo quadro")
-                    case "page": return qsTranslate("Scalar", "Carregando página")
                     case "saving": return qsTranslate("Scalar", "Salvando quadro")
                     default: return qsTranslate("Scalar", "Exportando")
                     }
@@ -283,7 +278,6 @@ ApplicationWindow {
                     switch (operationDialog.operation) {
                     case "importing": return qsTranslate("Scalar", "Aguarde enquanto o Scalar adiciona o quadro à sua biblioteca.")
                     case "opening": return qsTranslate("Scalar", "Aguarde enquanto a primeira página é preparada.")
-                    case "page": return qsTranslate("Scalar", "Aguarde enquanto esta página é preparada.")
                     default: return qsTranslate("Scalar", "Aguarde enquanto o arquivo é gerado. Quadros com muitas páginas podem levar mais tempo.")
                     }
                 }

@@ -20,6 +20,7 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(AppController* controller READ controller WRITE setController NOTIFY controllerChanged)
     Q_PROPERTY(bool viewportResizing READ viewportResizing WRITE setViewportResizing NOTIFY viewportResizingChanged)
     Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
+    Q_PROPERTY(bool readerActive MEMBER readerActive_)
     Q_PROPERTY(bool fragmentSelected READ fragmentSelected NOTIFY selectionChanged)
     Q_PROPERTY(QRectF fragmentSelectionRect READ fragmentSelectionRect NOTIFY selectionChanged)
     Q_PROPERTY(QString editingTextId READ editingTextId WRITE setEditingTextId NOTIFY selectionChanged)
@@ -204,6 +205,7 @@ public:
     Q_INVOKABLE void pasteImage(){if(controller_)controller_->pasteImage(pastePosition());}
     Q_INVOKABLE void zoomBy(double factor);
     Q_INVOKABLE void restorePageView();
+    Q_INVOKABLE void alignPageToViewport(QPointF origin,double pageWidth);
     Q_INVOKABLE bool setZoom(double value);
     Q_INVOKABLE void cancelStroke();
     QVariantMap protractorGeometry() const;
@@ -244,6 +246,8 @@ public:
 signals:
     void viewportResizingChanged();
     void windowPointerPressed(QPointF position);
+    void pagePointerPressed(QPointF position);
+    void readerHandChanged(bool pressed);
     void windowPointerReleased();
     void controllerChanged();
     void toolChanged();
@@ -416,6 +420,8 @@ private:
     QString tabletToolBefore_;
     Qt::MouseButtons tabletButtons_=Qt::NoButton;
     QString handToolBefore_;
+    bool readerActive_=false;
+    int readerHandKey_=0;
     int handShortcutKey_=0;
     QRectF toolbarExclusion_,optionsExclusion_;
     QList<QQuickItem*> tabletInputExclusions_;

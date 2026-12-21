@@ -6,11 +6,57 @@
 #include <QPainter>
 #include <QSaveFile>
 #include <QQuickImageProvider>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSGSimpleTextureNode>
 #include <QQmlEngine>
 #include <QUrl>
 #include <vector>
 namespace scalar {
 namespace {
+class ReadingPage : public QQuickItem {
+    Q_OBJECT
+    Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged)
+    Q_PROPERTY(bool ready READ ready NOTIFY imageChanged)
+public:
+    ReadingPage(){setFlag(ItemHasContents);}
+    QImage image() const {return image_;}
+    Q_INVOKABLE QImage previewFor(const QVariantMap& previews,const QString& id) const {
+        // A delegate may outlive its cache entry by one binding update.
+        const auto it=previews.constFind(id);
+        return it==previews.cend()?image_:it->value<QImage>();
+    }
+    bool ready() const {return !image_.isNull();}
+    void setImage(const QImage& image){
+        if(image.cacheKey()==image_.cacheKey())return;
+        image_=image;
+        textureDirty_=true;
+        update();
+        emit imageChanged();
+    }
+    QSGNode* updatePaintNode(QSGNode* oldNode,UpdatePaintNodeData*) override {
+        auto* node=static_cast<QSGSimpleTextureNode*>(oldNode);
+        if(textureDirty_||!node){
+            delete node;
+            if(image_.isNull())return nullptr;
+            auto* texture=window()->createTextureFromImage(image_);
+            if(!texture)return nullptr;
+            node=new QSGSimpleTextureNode;
+            node->setTexture(texture);
+            node->setOwnsTexture(true);
+            node->setFiltering(QSGTexture::Linear);
+            textureDirty_=false;
+        }
+        node->setRect(boundingRect());
+        return node;
+    }
+signals:
+    void imageChanged();
+private:
+    QImage image_;
+    bool textureDirty_=true;
+};
+
 QString encodePath(const QUrl& path){
     return QString::fromLatin1(path.toEncoded().toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals));
 }
@@ -67,6 +113,7 @@ public:
 };
 }
 void registerThumbnailProvider(){
+    qmlRegisterType<ReadingPage>("Scalar",1,0,"ReadingPage");
     qmlRegisterSingletonType<ThumbnailSource>("Scalar",1,0,"Thumbnails",[](QQmlEngine* engine,QJSEngine*)->QObject*{
         engine->addImageProvider("thumbnail",new ThumbnailProvider);
         return new ThumbnailSource;
@@ -81,6 +128,29 @@ QImage pageThumbnail(const Page& source,QSize size){
     const double scale=std::min((width-24)/area.width(),(height-24)/area.height());
     painter.translate((width-scale*area.width())/2,(height-scale*area.height())/2);painter.scale(scale,scale);painter.translate(-area.left,-area.top);
     paintPage(painter,page,scale);painter.end();return image;
+}
+
+ReadingPreview pageReadingPreview(const Page& source,int edge){
+    const auto loaded=ProjectStore::resolvePage(source);
+    if(!loaded)return {};
+    const auto& page=loaded.project.pages.front();
+    const auto area=pageRenderBounds(page);
+    const double scale=edge>0?edge/std::max(area.width(),area.height()):std::min(900./area.width(),1200./area.height());
+    QImage image(std::max(1,int(std::ceil(area.width()*scale))),std::max(1,int(std::ceil(area.height()*scale))),QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    painter.scale(scale,scale);painter.translate(-area.left,-area.top);
+    QImage pdfLayer;
+    if(!paintPage(painter,page,scale,true,true,&pdfLayer).isEmpty())return {};
+    painter.end();
+    // Unannotated sheets can share the exact same pixels with the editor.
+    if(page.pdf && !page.size.infinite && page.strokes.empty() && page.shapes.empty()
+       && page.images.empty() && page.texts.empty() && page.backgroundStyle.gridType==GridType::None
+       && (!page.pdf->size.valid() || (page.pdf->size.widthMm==page.size.widthMm && page.pdf->size.heightMm==page.size.heightMm)))
+        pdfLayer=image;
+    else if(!pdfLayer.isNull() && (pdfLayer.width()>image.width() || pdfLayer.height()>image.height()))
+        pdfLayer=pdfLayer.scaled(image.size(),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+    return {image,pdfLayer};
 }
 
 bool saveThumbnail(const Project& project,const QString& path){

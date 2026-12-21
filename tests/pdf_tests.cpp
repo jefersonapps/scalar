@@ -29,6 +29,42 @@ static bool makePdf(const QString& path){
 class PdfTests : public QObject {
     Q_OBJECT
 private slots:
+    void readingToEditingKeepsCleanPaperUntilRefinement(){
+        QTemporaryDir dir;
+        const auto path=dir.filePath("ink.pdf");
+        QVERIFY(makePdf(path));
+        const auto pdf=inspectPdf(path);
+        QVERIFY(pdf);
+        Page page;
+        page.id=newId();
+        page.size=pdf.sizes.front();
+        page.pdf=PdfPageObject{pdf.assetId,pdf.data,0,3,page.size};
+        const auto plain=pageReadingPreview(page);
+        QVERIFY(!plain.image.isNull());
+        QCOMPARE(plain.image.cacheKey(),plain.pdfLayer.cacheKey());
+        StrokeObject stroke;
+        stroke.id=newId();
+        stroke.style.rgba=0x0000ffff;
+        stroke.style.minWidthMm=stroke.style.maxWidthMm=4;
+        stroke.samples={{{10,20},1},{{30,20},1}};
+        page.strokes.push_back(stroke);
+        const auto annotated=pageReadingPreview(page);
+        const auto sample=[&](const QImage& image){
+            return image.pixelColor(int(20*image.width()/page.size.widthMm),int(20*image.height()/page.size.heightMm));
+        };
+        QCOMPARE(sample(annotated.image),QColor(Qt::blue));
+        QCOMPARE(sample(annotated.pdfLayer),QColor(Qt::red));
+        PdfRenderCache cache;
+        cache.request(PdfPageObject{pdf.assetId,pdf.data,1,3},pdf.sizes[1],1);
+        QTRY_VERIFY(!cache.image().isNull());
+        QSignalSpy updates(&cache,&PdfRenderCache::imageChanged);
+        cache.request(page.pdf,page.size,2,annotated.pdfLayer);
+        QCOMPARE(updates.size(),1);
+        QCOMPARE(cache.image().cacheKey(),annotated.pdfLayer.cacheKey());
+        QVERIFY(!cache.awaitingImage());
+        QTRY_COMPARE(updates.size(),2);
+        QCOMPARE(sample(cache.image()),QColor(Qt::red));
+    }
     void selectionExportsCroppedTransparentVectors(){
         QTemporaryDir directory;StrokeObject stroke;stroke.id=newId();stroke.style.rgba=0x00a0ffff;
         stroke.style.minWidthMm=stroke.style.maxWidthMm=1;stroke.samples={{{100,120},1},{{120,130},1}};
@@ -124,12 +160,14 @@ private slots:
     void importAnnotateSaveAndReopen(){
         QTemporaryDir dir;const auto source=dir.filePath("original.pdf");QVERIFY(makePdf(source));AppController controller(nullptr,dir.filePath("data"));
         controller.inspectPdfFile(QUrl::fromLocalFile(source));QTRY_VERIFY(!controller.pdfBusy());QCOMPARE(controller.pdfPageCount(),3);
-        controller.importPdfPages("9");QVERIFY(!controller.pdfError().isEmpty());controller.importPdfPages("1-3");QCOMPARE(controller.pageCount(),3);QCOMPARE(controller.currentPage(),0);
+        controller.importPdfPages("9");QVERIFY(!controller.pdfError().isEmpty());controller.importPdfPages("1-3",1);QCOMPARE(controller.pageCount(),3);QCOMPARE(controller.currentPage(),0);
+        QCOMPARE(controller.pageArrangement(),1);
         StrokeObject s;s.id=newId();s.samples={{{12,15},0.3},{{45,35},1}};controller.addStroke(s);
         controller.selectPage(1);QVERIFY(controller.page()->strokes.empty());QVERIFY(!controller.canUndo());controller.addStroke(s={newId(),{},{{{20,20},1},{{50,60},1}}});controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();QCOMPARE(controller.page()->strokes.size(),std::size_t(1));
         controller.selectPage(0);QCOMPARE(controller.page()->strokes.size(),std::size_t(1));controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();
         controller.refreshPdf(4);QTRY_VERIFY(!controller.pdfImage().isNull());const auto originalSize=controller.pdfImage().size();controller.refreshPdf(8);QTRY_VERIFY(controller.pdfImage().width()>originalSize.width());
         const auto board=dir.filePath("saved.board");controller.saveAs(QUrl::fromLocalFile(board));QTRY_VERIFY(!controller.dirty());const auto stored=ProjectStore::load(board);QVERIFY2(bool(stored),qPrintable(stored.error));QCOMPARE(stored.project.pages.size(),std::size_t(3));
+        QCOMPARE(stored.project.pageArrangement,1);
         QVERIFY(stored.project.pages[0].pdf->data==stored.project.pages[1].pdf->data);QCOMPARE(*stored.project.pages[0].pdf->data,*controller.page()->pdf->data);
         const auto json=QJsonDocument::fromJson(ProjectStore::serialize(stored.project)).object();QCOMPARE(json["pdfAssets"].toObject().size(),1);
         QVERIFY(QFile::remove(source));controller.openPath(board);QTRY_VERIFY(!controller.loading());controller.refreshPdf(4);QTRY_VERIFY(!controller.pdfImage().isNull());QCOMPARE(controller.pageCount(),3);QCOMPARE(controller.page()->strokes.size(),std::size_t(1));

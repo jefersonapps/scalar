@@ -13,7 +13,7 @@ struct PdfInfo {
 };
 PdfInfo inspectPdf(const QString& path);
 std::vector<int> pdfPageRange(const QString& range,int count,QString& error);
-QImage renderPdf(const PdfPageObject& page,QSize size,QString* error=nullptr);
+QImage renderPdf(const PdfPageObject& page,QSize size,QString* error=nullptr,bool reuseDocument=false);
 QSize pdfRenderSize(PageSize page,double pixelsPerMm);
 bool pdfAvailable();
 }

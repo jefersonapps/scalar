@@ -169,6 +169,7 @@ struct Page {
 struct Project {
     std::string id, name, createdAt, updatedAt;
     std::vector<Page> pages;
+    int pageArrangement = 0; // Single page, vertical, horizontal.
 };
 struct ViewTransform {
     double pixelsPerMm = 96.0/25.4, zoom = 1;

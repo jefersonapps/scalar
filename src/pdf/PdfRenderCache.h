@@ -3,15 +3,17 @@
 #include <QObject>
 #include <QCache>
 #include <QFutureWatcher>
+#include <QThreadPool>
 namespace scalar {
 class PdfRenderCache : public QObject {
     Q_OBJECT
 public:
     explicit PdfRenderCache(QObject* parent=nullptr);
     ~PdfRenderCache() override;
-    void request(const std::optional<PdfPageObject>& page,PageSize physical,double pixelsPerMm);
+    void request(const std::optional<PdfPageObject>& page,PageSize physical,double pixelsPerMm,const QImage& preview={});
     void clear();
     QImage image() const {return image_;}
+    bool awaitingImage() const {return !desired_.isEmpty() && image_.isNull();}
     quint64 revision() const {return revision_;}
 signals:
     void imageChanged();
@@ -22,6 +24,7 @@ private:
     void start();
     QCache<QString,QImage> cache_{96*1024}; // KiB; at most 96 MiB of completed renders
     QFutureWatcher<Result> watcher_;
+    QThreadPool renderPool_;
     std::optional<Request> pending_;
     QString desired_,pageKey_;
     QImage image_;
