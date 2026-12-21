@@ -1940,7 +1940,8 @@ private slots:
     }
     void handCursorAndHoldShortcutRestorePreviousTool(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();
-        InspectableCanvas canvas;canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("marker");
+        QQuickWindow window;window.resize(1000,700);
+        InspectableCanvas canvas(window.contentItem());canvas.setWidth(1000);canvas.setHeight(700);canvas.setController(&controller);canvas.restorePageView();canvas.setTool("marker");
         const auto key=[&](QEvent::Type type,bool repeat=false){QKeyEvent event(type,Qt::Key_H,Qt::NoModifier,"h",repeat);QCoreApplication::sendEvent(&canvas,&event);};
         key(QEvent::KeyPress);QCOMPARE(canvas.tool(),QString("hand"));QCOMPARE(canvas.cursor().shape(),Qt::OpenHandCursor);
         key(QEvent::KeyRelease,true);key(QEvent::KeyPress,true);QCOMPARE(canvas.tool(),QString("hand"));
@@ -1949,6 +1950,11 @@ private slots:
         QMouseEvent move(QEvent::MouseMove,{450,350},{450,350},Qt::NoButton,Qt::LeftButton,Qt::NoModifier);canvas.mouseMoveEvent(&move);QVERIFY(canvas.viewportCenter()!=before);
         QMouseEvent release(QEvent::MouseButtonRelease,{450,350},{450,350},Qt::LeftButton,Qt::NoButton,Qt::NoModifier);canvas.mouseReleaseEvent(&release);QCOMPARE(canvas.cursor().shape(),Qt::OpenHandCursor);
         key(QEvent::KeyRelease);QCOMPARE(canvas.tool(),QString("marker"));QCOMPARE(canvas.cursor().shape(),Qt::CrossCursor);QVERIFY(controller.page()->strokes.empty());
+        QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        key(QEvent::KeyPress);QCOMPARE(window.cursor().shape(),Qt::OpenHandCursor);
+        canvas.mousePressEvent(&press);QCOMPARE(window.cursor().shape(),Qt::ClosedHandCursor);
+        key(QEvent::KeyRelease);QCOMPARE(window.cursor().shape(),Qt::CrossCursor);
+        canvas.mouseReleaseEvent(&release);QVERIFY(controller.page()->strokes.empty());
         canvas.setTool("hand");key(QEvent::KeyPress);key(QEvent::KeyRelease);QCOMPARE(canvas.tool(),QString("hand"));QCOMPARE(canvas.cursor().shape(),Qt::OpenHandCursor);
         canvas.mousePressEvent(&press);QCOMPARE(canvas.cursor().shape(),Qt::ClosedHandCursor);canvas.cancelStroke();QCOMPARE(canvas.cursor().shape(),Qt::OpenHandCursor);
         canvas.setTool("eraser");QCOMPARE(canvas.cursor().shape(),Qt::PointingHandCursor);key(QEvent::KeyPress);QCOMPARE(canvas.cursor().shape(),Qt::OpenHandCursor);key(QEvent::KeyRelease);QCOMPARE(canvas.cursor().shape(),Qt::PointingHandCursor);
@@ -4762,9 +4768,9 @@ private slots:
         QTest::mouseMove(window,target);
         QTRY_COMPARE(window->cursor().shape(),Qt::BitmapCursor);
         QTest::keyPress(window,Qt::Key_H);
-        QTRY_COMPARE(window->cursor().shape(),Qt::OpenHandCursor);
+        QCOMPARE(window->cursor().shape(),Qt::OpenHandCursor);
         QTest::keyRelease(window,Qt::Key_H);
-        QTRY_COMPARE(window->cursor().shape(),Qt::BitmapCursor);
+        QCOMPARE(window->cursor().shape(),Qt::BitmapCursor);
         QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,target);
         QCOMPARE(controller.currentPage(),226);
         QVERIFY(!controller.pdfImage().isNull());
@@ -5896,6 +5902,100 @@ private slots:
             controller.undo();QVERIFY(controller.page()->strokes.empty());controller.redo();QCOMPARE(controller.page()->strokes.front().samples.size(),saved.samples.size());
             QVERIFY(controller.shutdown());
         }
+    }
+    void markerShapeCornersAndCapsHaveUniformOpacity(){
+        QTemporaryDir dir;
+        AppController controller(nullptr,dir.path());
+        controller.newDefault();controller.setRecognitionEnabled(true);controller.setHoldDelay(250);
+        auto background=controller.background();
+        background["gridType"]=int(GridType::None);background["color"]="#ffffff";
+        controller.setBackground(background);
+        QQuickWindow window;window.resize(1000,800);
+        auto* canvas=new CanvasItem(window.contentItem());
+        canvas->setWidth(1000);canvas->setHeight(800);canvas->setController(&controller);canvas->fitPage();
+        canvas->setTool("marker");canvas->setMarkerWidth(10);canvas->setMarkerColor(Qt::red);canvas->setMarkerOpacity(.4);
+        ShapeObject box;box.id=newId();box.kind=ShapeKind::Polygon;
+        box.vertices={{30,30},{100,30},{100,75},{30,75}};
+        box.style.rgba=0xff000066;box.style.minWidthMm=box.style.maxWidthMm=10;box.fillOpacity=.1;
+        controller.addShape(box);
+        window.show();QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto screen=[&](double x){return canvas->screenPoint({x,100}).toPoint();};
+        QTest::mousePress(&window,Qt::LeftButton,Qt::NoModifier,screen(30));
+        for(int i=1;i<=35;++i)QTest::mouseMove(&window,screen(30+i*2));
+        QTRY_VERIFY_WITH_TIMEOUT(!canvas->segmentGuide().isEmpty(),1500);
+        const auto check=[&](const QImage& image,bool preview){
+            QVERIFY(!image.isNull());
+            for(QPointF p:{QPointF(30,30),QPointF(100,75),QPointF(65,28),QPointF(65,32),
+                           QPointF(28,100),QPointF(32,100),QPointF(65,100),QPointF(98,100),QPointF(102,100)}){
+                const auto pos=preview?QPointF(p.x()*image.width()/controller.pageWidth(),p.y()*image.height()/controller.pageHeight())
+                                      :canvas->screenPoint(p)*(double(image.width())/window.width());
+                const auto pixel=image.pixelColor(pos.toPoint());
+                QVERIFY2(std::abs(pixel.green()-153)<5,qPrintable(QString("(%1,%2) %3").arg(p.x()).arg(p.y()).arg(pixel.name())));
+            }
+        };
+        check(window.grabWindow(),false);
+        QTest::mouseRelease(&window,Qt::LeftButton,Qt::NoModifier,screen(100));
+        QCOMPARE(controller.page()->shapes.size(),2u);
+        check(window.grabWindow(),false);
+        check(pageReadingPreview(*controller.page()).image,true);
+        QVERIFY(controller.shutdown());
+    }
+    void markerHoldRecognizesShapesAndPreservesInk(){
+        QTemporaryDir directory;
+        AppController controller(nullptr,directory.path());
+        controller.newDefault();
+        controller.setRecognitionEnabled(true);
+        controller.setHoldDelay(250);
+        InspectableCanvas canvas;
+        canvas.setWidth(1000);canvas.setHeight(800);canvas.setController(&controller);canvas.restorePageView();
+        canvas.setTool("marker");
+        canvas.setMarkerWidth(6);
+        canvas.setMarkerOpacity(.4);
+        canvas.setMarkerColor(QColor("#23ab45"));
+        const auto send=[&](QEvent::Type type,Point point){
+            const auto p=canvas.screenPoint({point.x,point.y});
+            QMouseEvent event(type,p,p,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                              type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+            if(type==QEvent::MouseButtonPress)canvas.mousePressEvent(&event);
+            else if(type==QEvent::MouseMove)canvas.mouseMoveEvent(&event);
+            else canvas.mouseReleaseEvent(&event);
+        };
+        const auto line=[&]{
+            send(QEvent::MouseButtonPress,{30,30});
+            for(int i=1;i<=50;++i)send(QEvent::MouseMove,{30.+i,30});
+        };
+        line();
+        QTRY_VERIFY_WITH_TIMEOUT(!canvas.segmentGuide().isEmpty(),1500);
+        send(QEvent::MouseButtonRelease,{80,30});
+        QCOMPARE(controller.page()->shapes.size(),1u);
+        const auto& shape=controller.page()->shapes.front();
+        QCOMPARE(shape.kind,ShapeKind::Line);
+        QCOMPARE(shape.style.rgba,0x23ab4566u);
+        QCOMPARE(shape.style.minWidthMm,6.);
+        QCOMPARE(shape.style.maxWidthMm,6.);
+        controller.undo();
+        QCOMPARE(controller.page()->strokes.size(),1u);
+        QVERIFY(controller.page()->strokes.front().marker);
+        controller.redo();
+        QCOMPARE(controller.page()->shapes.size(),1u);
+        send(QEvent::MouseButtonPress,{100,80});
+        for(int i=1;i<=180;++i){
+            const double angle=i*2*std::numbers::pi/180;
+            send(QEvent::MouseMove,{80+20*std::cos(angle),80+20*std::sin(angle)});
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(canvas.interactionHint().contains("reconhecid"),1500);
+        send(QEvent::MouseButtonRelease,{100,80});
+        QCOMPARE(controller.page()->shapes.size(),2u);
+        QCOMPARE(controller.page()->shapes.back().kind,ShapeKind::Circle);
+        QCOMPARE(controller.page()->shapes.back().style.rgba,0x23ab4566u);
+        controller.setRecognitionEnabled(false);
+        line();
+        QTest::qWait(500);
+        send(QEvent::MouseButtonRelease,{80,30});
+        QCOMPARE(controller.page()->shapes.size(),2u);
+        QCOMPARE(controller.page()->strokes.size(),1u);
+        QVERIFY(controller.page()->strokes.front().marker);
+        QVERIFY(controller.shutdown());
     }
     void repeatedPaintingStaysInkAndSingleCircleStillRecognizes(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());controller.newDefault();controller.setHoldDelay(250);

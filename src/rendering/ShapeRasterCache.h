@@ -1,9 +1,20 @@
 #pragma once
 #include "documents/Document.h"
 #include <QImage>
+#include <QPainterPath>
 #include <QRectF>
 #include <map>
 namespace scalar {
+inline bool hasTranslucentBorder(const ShapeObject& shape){
+    const auto alpha=shape.style.rgba&255;
+    return alpha>0&&alpha<255;
+}
+// Build the stroke once for the whole shape, including round joins and caps.
+struct TranslucentShapePaths {
+    QPainterPath fill,border;
+    TranslucentShapePaths(const ShapeObject&,const std::vector<Point>& outline);
+    void paint(QPainter&,const ShapeObject&) const;
+};
 // Fixed-size visibility tiles: brush work depends on its pixel footprint,
 // not on the number of triangles produced by earlier cuts.
 class ShapeRasterCache {

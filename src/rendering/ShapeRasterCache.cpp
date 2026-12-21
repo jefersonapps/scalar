@@ -10,23 +10,50 @@ namespace {
 QColor color(std::uint32_t c){return QColor((c>>24)&255,(c>>16)&255,(c>>8)&255,c&255);}
 bool same(const ErasedRegion& a,const ErasedRegion& b){return a.from==b.from&&a.to==b.to&&a.radius==b.radius&&a.restore==b.restore;}
 QRectF regionBounds(const ErasedRegion& region){return QRectF(QPointF(std::min(region.from.x,region.to.x)-region.radius,std::min(region.from.y,region.to.y)-region.radius),QPointF(std::max(region.from.x,region.to.x)+region.radius,std::max(region.from.y,region.to.y)+region.radius));}
-void paintOriginal(QPainter& painter,const ShapeObject& shape,const std::vector<Point>& outline){
-    if(outline.empty())return;
-    QPainterPath path;path.moveTo(outline.front().x,outline.front().y);for(std::size_t i=1;i<outline.size();++i)path.lineTo(outline[i].x,outline[i].y);
-    const bool closed=shape.kind!=ShapeKind::Line&&shape.kind!=ShapeKind::CircularArc;
-    if(closed){path.closeSubpath();auto fill=color(shape.fillColor());fill.setAlphaF(shape.fillOpacity);painter.fillPath(path,fill);}
+QPen outlinePen(const ShapeObject& shape){
     const double width=shape.style.width(1);
     QPen pen(color(shape.style.rgba),width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
     if(width>0&&shape.style.pattern==LinePattern::Dashed)pen.setDashPattern({shape.style.dashLengthMm/width,shape.style.gapLengthMm/width});
     if(width>0&&shape.style.pattern==LinePattern::Dotted)pen.setDashPattern({.001,shape.style.dotSpacingMm/width});
-    painter.setPen(pen);painter.drawPath(path);
-    if(shape.kind==ShapeKind::RightAngle&&shape.vertices.size()==4){
-        Point center;for(auto p:shape.vertices)center=center+p;center=center*.25;
-        const double side=std::min(length(shape.vertices[1]-shape.vertices[0]),length(shape.vertices[3]-shape.vertices[0]));
-        const double radius=std::min(side*.10,std::max(.15,shape.style.maxWidthMm*.65));
-        painter.setPen(Qt::NoPen);painter.setBrush(color(shape.style.rgba));painter.drawEllipse(QPointF(center.x,center.y),radius,radius);
-    }
+    return pen;
 }
+bool closedShape(const ShapeObject& shape){
+    return shape.kind!=ShapeKind::Line&&shape.kind!=ShapeKind::CircularArc;
+}
+QPainterPath outlinePath(const ShapeObject& shape,const std::vector<Point>& outline){
+    QPainterPath path;
+    if(outline.empty())return path;
+    path.moveTo(outline.front().x,outline.front().y);
+    for(std::size_t i=1;i<outline.size();++i)path.lineTo(outline[i].x,outline[i].y);
+    if(closedShape(shape))path.closeSubpath();
+    return path;
+}
+QPainterPath rightAngleDot(const ShapeObject& shape){
+    QPainterPath dot;
+    if(shape.kind!=ShapeKind::RightAngle||shape.vertices.size()!=4)return dot;
+    Point center;for(auto p:shape.vertices)center=center+p;center=center*.25;
+    const double side=std::min(length(shape.vertices[1]-shape.vertices[0]),length(shape.vertices[3]-shape.vertices[0]));
+    const double radius=std::min(side*.10,std::max(.15,shape.style.maxWidthMm*.65));
+    dot.addEllipse(QPointF(center.x,center.y),radius,radius);
+    return dot;
+}
+void paintOriginal(QPainter& painter,const ShapeObject& shape,const std::vector<Point>& outline){
+    const auto path=outlinePath(shape,outline);
+    if(closedShape(shape)){auto fill=color(shape.fillColor());fill.setAlphaF(shape.fillOpacity);painter.fillPath(path,fill);}
+    painter.setPen(outlinePen(shape));painter.drawPath(path);
+    if(shape.kind==ShapeKind::RightAngle)painter.fillPath(rightAngleDot(shape),color(shape.style.rgba));
+}
+}
+TranslucentShapePaths::TranslucentShapePaths(const ShapeObject& shape,const std::vector<Point>& outline){
+    const auto path=outlinePath(shape,outline);
+    border=QPainterPathStroker(outlinePen(shape)).createStroke(path);
+    if(shape.kind==ShapeKind::RightAngle)border=border.united(rightAngleDot(shape));
+    if(closedShape(shape)&&shape.fillOpacity>0)fill=path.subtracted(border);
+}
+void TranslucentShapePaths::paint(QPainter& painter,const ShapeObject& shape) const {
+    auto brush=color(shape.fillColor());brush.setAlphaF(shape.fillOpacity);
+    painter.fillPath(fill,brush);
+    painter.fillPath(border,color(shape.style.rgba));
 }
 void ShapeRasterCache::update(const ShapeObject& shape,double pixelsPerMm,QRectF visible){
     updateImpl(shape,pixelsPerMm,visible,nullptr);
@@ -87,6 +114,7 @@ void ShapeRasterCache::updateImpl(const ShapeObject& shape,double pixelsPerMm,QR
     const int y0=int(std::floor(visible.top()*scale/tilePixels)),y1=int(std::ceil(visible.bottom()*scale/tilePixels))-1;
     std::erase_if(tiles_,[&](const auto& tile){return tile.first.first<x0||tile.first.first>x1||tile.first.second<y0||tile.first.second>y1;});
     std::optional<QPainterPath> inkPath;
+    std::optional<TranslucentShapePaths> translucent;
     for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){
         auto [entry,created]=tiles_.try_emplace({x,y});auto& tile=entry->second;
         if(created){
@@ -124,6 +152,9 @@ void ShapeRasterCache::updateImpl(const ShapeObject& shape,double pixelsPerMm,QR
                         inkPath->moveTo(a.x,a.y);inkPath->lineTo(b.x,b.y);inkPath->lineTo(c.x,c.y);inkPath->closeSubpath();}}
                 painter.fillPath(*inkPath,color(stroke->style.rgba));
               }
+            }else if(hasTranslucentBorder(shape)){
+                if(!translucent)translucent.emplace(shape,outline);
+                translucent->paint(painter,shape);
             }else paintOriginal(painter,shape,outline);
             if(shape.eraseMask){painter.setWorldTransform(worldTransform);painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);paintEraseMask(painter,*shape.eraseMask,permanentMask_);}
             painter.end();

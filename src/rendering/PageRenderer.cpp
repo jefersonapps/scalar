@@ -69,8 +69,11 @@ QString paintPage(QPainter& painter,const Page& page,double scale,bool paintBack
             painter.fillPath(triangles,color(object->style.rgba));
         }else if constexpr(std::is_same_v<T,ShapeObject>){
             if((!object->erasedRegions.empty()||object->eraseMask.has_value())){paintMasked(*object);return;}
-            const auto points=shapeOutline(*object);if(points.empty())return;QPainterPath path;path.moveTo(points[0].x,points[0].y);
-            for(std::size_t i=1;i<points.size();++i)path.lineTo(points[i].x,points[i].y);
+            const auto points=shapeOutline(*object);if(points.empty())return;
+            if(hasTranslucentBorder(*object)){
+                TranslucentShapePaths(*object,points).paint(painter,*object);
+                return;
+            }
             if(object->kind!=ShapeKind::Line&&object->kind!=ShapeKind::CircularArc){
                 QPainterPath fillPath;fillPath.setFillRule(Qt::WindingFill);const auto mesh=shapeFillMesh(*object);
                 for(std::size_t i=0;i+2<mesh.size();i+=3){auto a=mesh[i],b=mesh[i+1],c=mesh[i+2];if((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)<0)std::swap(b,c);fillPath.moveTo(a.x,a.y);fillPath.lineTo(b.x,b.y);fillPath.lineTo(c.x,c.y);fillPath.closeSubpath();}

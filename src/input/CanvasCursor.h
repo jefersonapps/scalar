@@ -3,6 +3,7 @@
 #include <QCursor>
 #include <QObject>
 #include <QPointer>
+#include <QPointF>
 #include <optional>
 
 class QQuickWindow;
@@ -16,6 +17,8 @@ public:
     ~CanvasCursor() override;
     void tabletTarget(bool ownsPointer);
     void mouseTarget(QPointF position);
+    void mouseLeft(){mousePosition_.reset();}
+    void refreshMouse();
     void clearTablet();
     void refresh();
     bool nativeEventFilter(const QByteArray&,void* message,qintptr* result) override;
@@ -23,6 +26,7 @@ private:
     CanvasItem* canvas_;
     QPointer<QQuickWindow> window_;
     std::optional<QCursor> previousCursor_,appliedCursor_;
+    std::optional<QPointF> mousePosition_;
     bool tabletOwnsPointer_=false;
     void attachWindow(QQuickWindow* window);
 };

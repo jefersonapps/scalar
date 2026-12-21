@@ -513,7 +513,7 @@ std::optional<ClosedLines> closeConnectedLines(const Page& page,const std::strin
     search(newest->vertices[1]);return result;
 }
 std::optional<ShapeObject> recognizeRightAngle(const Page& page,const StrokeObject& stroke){
-    if(stroke.marker||stroke.samples.size()<4||isRepetitiveInk(stroke))return {};
+    if(stroke.samples.size()<4||isRepetitiveInk(stroke))return {};
     const auto first=stroke.samples.front().position,last=stroke.samples.back().position;
     const double chord=length(last-first);if(chord<1||chord>40)return {};
     struct Edge{Point a,b;};std::vector<Edge> starts,ends;

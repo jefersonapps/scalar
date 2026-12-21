@@ -21,14 +21,19 @@ CanvasCursor::~CanvasCursor(){
 #endif
 }
 void CanvasCursor::attachWindow(QQuickWindow* window){
-    clearTablet();window_=window;
+    mouseLeft();clearTablet();window_=window;
 }
 void CanvasCursor::tabletTarget(bool ownsPointer){
+    mouseLeft();
     if(!ownsPointer){clearTablet();return;}
     tabletOwnsPointer_=true;
 }
 void CanvasCursor::mouseTarget(QPointF position){
-    if(!window_||canvas_->tabletInProximity_||!canvas_->canvasOwnsPointer(position))return;
+    mousePosition_=position;
+    refreshMouse();
+}
+void CanvasCursor::refreshMouse(){
+    if(!window_||!mousePosition_||canvas_->tabletInProximity_||!canvas_->canvasOwnsPointer(*mousePosition_))return;
     // A tablet session may have changed the window cursor without changing
     // Qt Quick's cached mouse cursor item. Repair that handoff on real hover.
     window_->setCursor(canvas_->cursor());

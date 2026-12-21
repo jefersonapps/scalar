@@ -300,7 +300,10 @@ void CanvasItem::begin(PointerSample s){
     liveCurveStableSamples_=current_.samples.size();
     liveCurveReleasePrefix_=1;liveCurveReleaseSegment_=0;
     current_.marker=tool_=="marker";
-    state_=State::Drawing;if(!guidedArc_&&!guidedEdge_&&tool_=="pen"&&(controller_->recognitionEnabled()||smoothOnlyStroke_))holdTimer_.start(controller_->holdDelay());emit drawingChanged();update();
+    state_=State::Drawing;
+    if(!guidedArc_&&!guidedEdge_&&(tool_=="pen"||current_.marker)&&(controller_->recognitionEnabled()||smoothOnlyStroke_))
+        holdTimer_.start(controller_->holdDelay());
+    emit drawingChanged();update();
 }
 void CanvasItem::append(PointerSample s){
     if(!drawing())return;
@@ -380,7 +383,7 @@ void CanvasItem::append(PointerSample s){
                 appendSmoothStrokeSegment(samples,segment,current_.samples);
         }else current_.samples.push_back(samples.back());
     }
-    if(!guidedArc_&&!guidedEdge_&&tool_=="pen"&&controller_&&(controller_->recognitionEnabled()||smoothOnlyStroke_)&&!current_.samples.empty()){
+    if(!guidedArc_&&!guidedEdge_&&(tool_=="pen"||current_.marker)&&controller_&&(controller_->recognitionEnabled()||smoothOnlyStroke_)&&!current_.samples.empty()){
         if(length(rawPosition-holdAnchor_)>0.6){holdAnchor_=rawPosition;holdTimer_.start(controller_->holdDelay());state_=State::PossibleHold;++inputEpoch_;}
         else if(!holdTimer_.isActive()&&state_!=State::PossibleHold){holdTimer_.start(controller_->holdDelay());state_=State::PossibleHold;}
     }
@@ -800,6 +803,7 @@ bool CanvasItem::handleTextPen(QTabletEvent* event){
 bool CanvasItem::eventFilter(QObject* object,QEvent* e){
     if(object==filteredWindow_){
         if(e->type()==QEvent::WindowDeactivate){
+            pointerCursor_->mouseLeft();
             if(readerHandKey_){readerHandKey_=0;emit readerHandChanged(false);}
             textPenStart_.reset();
             textPenTapTimer_.invalidate();
@@ -956,7 +960,7 @@ void CanvasItem::hoverMoveEvent(QHoverEvent* e){
     }
     pointerCursor_->mouseTarget(e->position());QQuickItem::hoverMoveEvent(e);
 }
-void CanvasItem::hoverLeaveEvent(QHoverEvent* e){if(tabletInProximity_){e->accept();return;}eraserCursorVisible_=false;updateCursor();emit selectionChanged();QQuickItem::hoverLeaveEvent(e);}
+void CanvasItem::hoverLeaveEvent(QHoverEvent* e){pointerCursor_->mouseLeft();if(tabletInProximity_){e->accept();return;}eraserCursorVisible_=false;updateCursor();emit selectionChanged();QQuickItem::hoverLeaveEvent(e);}
 void CanvasItem::mouseUngrabEvent(){
     if(tabletActive_||tabletInProximity_)return;
     // Qt releases the grab after a completed selection and when its menu opens.
@@ -1024,6 +1028,8 @@ void CanvasItem::setTemporaryHand(bool enabled){
     if(enabled){
         setTabletEraser(false);const auto previous=tool_;setTool("hand");handToolBefore_=previous;
     }else {const auto previous=handToolBefore_;setTool(previous);}
+    // A stationary pointer won't produce a hover event after the key change.
+    pointerCursor_->refreshMouse();
 }
 bool CanvasItem::handleSmoothShortcut(QKeyEvent* e){
     if(e->type()==QEvent::KeyRelease&&e->key()==smoothShortcutKey_){if(!e->isAutoRepeat())smoothShortcutKey_=0;e->accept();return true;}

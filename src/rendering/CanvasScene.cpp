@@ -294,7 +294,14 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
                 const double density=std::min(preparedBitmap.width()/std::max(1e-6,length(corners[1]-corners[0])),preparedBitmap.height()/std::max(1e-6,length(corners[3]-corners[0])));
                 if(physicalScale>density)preparedBitmap={};
             }
-            const bool raster=window()&&preparedBitmap.isNull()&&std::visit([](const auto* s){if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,StrokeObject>)return s->marker||(!s->erasedRegions.empty()||s->eraseMask.has_value());else if constexpr(std::is_same_v<std::decay_t<decltype(*s)>,ShapeObject>||std::is_same_v<std::decay_t<decltype(*s)>,ImageObject>)return (!s->erasedRegions.empty()||s->eraseMask.has_value());else return false;},object);
+            const bool raster=window()&&preparedBitmap.isNull()&&std::visit([](const auto* s){
+                using T=std::decay_t<decltype(*s)>;
+                if constexpr(std::is_same_v<T,StrokeObject>)if(s->marker)return true;
+                if constexpr(std::is_same_v<T,ShapeObject>)if(hasTranslucentBorder(*s))return true;
+                if constexpr(std::is_same_v<T,StrokeObject>||std::is_same_v<T,ShapeObject>||std::is_same_v<T,ImageObject>)
+                    return !s->erasedRegions.empty()||s->eraseMask.has_value();
+                return false;
+            },object);
             const auto* stroke=std::get_if<const StrokeObject*>(&object);
             const bool marker=raster&&stroke&&(*stroke)->marker;
             if(raster)rasterPresent.insert(QString::fromStdString(id));
@@ -441,7 +448,10 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* old,UpdatePaintNodeData*){
     root->liveMarker={};
     if(drawing()){
         root->live=new QSGNode;
-        if(previewShape_)root->live->appendChildNode(objectNode(*previewShape_));else root->live->appendChildNode(objectNode(current_,window(),std::clamp(physicalScale,1.,12.)));
+        if(previewShape_&&window()&&hasTranslucentBorder(*previewShape_))
+            root->live->appendChildNode(rasterShapeNode(*previewShape_,window(),root->rasterShapes[previewShape_->id],targetRasterScale,bufferedVisible));
+        else if(previewShape_)root->live->appendChildNode(objectNode(*previewShape_));
+        else root->live->appendChildNode(objectNode(current_,window(),std::clamp(physicalScale,1.,12.)));
         root->clip->appendChildNode(root->live);
     }
     }
