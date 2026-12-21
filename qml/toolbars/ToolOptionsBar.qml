@@ -7,8 +7,8 @@ Rectangle {
     id: root
     objectName: "toolOptionsBar"
     property var canvas
-    readonly property bool textPopupOpen: (textControls.item && textControls.item.popupOpen) || inkMenu.popupOpen || lineStyle.popup.visible
-    readonly property var popupMenus: [inkMenu.popup,lineStyle.popup]
+    readonly property bool textPopupOpen: (textControls.item && textControls.item.popupOpen) || lineStyle.popup.visible
+    readonly property var popupMenus: [lineStyle.popup]
     property var textEditor
     readonly property bool textContext: tool==="text" || (textEditor && textEditor.active) || (canvas.selectionName==="Texto" && canvas.selectedCount===1)
     property var palette
@@ -27,6 +27,7 @@ Rectangle {
     color: "transparent"
     C.ContextRow {
             id: row
+            objectName: "toolOptionsRow"
             trailingWidth: moreButton.visible ? moreButton.width+Theme.sm : 0
             x: Theme.sm; y: Theme.sm
             width: Math.max(0,root.width-Theme.sm)
@@ -36,21 +37,14 @@ Rectangle {
             Text { visible: root.ink; text: qsTranslate("Scalar", "Espessura (mm)"); color: Theme.secondary; font.pixelSize: Theme.caption }
             C.ThicknessPresets { objectName: "toolbarThicknessPresets"; visible: root.ink && !root.shapes; values: root.marker ? [1, 5.75, 10.5, 15.25, 20] : [0.1, 0.4, 1.6, 2.3, 3]; value: root.inkWidth; onPicked: thickness => { if(root.marker)root.canvas.markerWidth=thickness;else root.canvas.penWidth=thickness;root.canvas.forceActiveFocus() } }
             C.Field { objectName: "shapeWidthField"; visible: root.ink && root.shapes; implicitHeight: 32; Layout.preferredWidth: 72; text: Theme.decimal(root.canvas.penWidth.toFixed(2)); validator: DoubleValidator { bottom: .1; top: 20; locale: App.localeName } Accessible.name: qsTranslate("Scalar", "Espessura do contorno em milímetros"); hoverEnabled: true; ToolTip.visible: hovered; ToolTip.text: qsTranslate("Scalar", "Espessura do contorno da forma, em milímetros."); ToolTip.delay: Theme.tooltipDelay; onEditingFinished: if(acceptableInput)root.canvas.penWidth=Theme.parseDecimal(text) }
-            Text { visible: root.ink && !root.textContext && root.width>=1050; text: root.shapes ? qsTranslate("Scalar", "Cor do contorno") : qsTranslate("Scalar", "Cor"); color: Theme.secondary; font.pixelSize: Theme.caption }
+            Text { visible: root.ink; text: root.shapes ? qsTranslate("Scalar", "Cor do contorno") : qsTranslate("Scalar", "Cor"); color: Theme.secondary; font.pixelSize: Theme.caption }
             RowLayout {
-                visible: root.ink && !root.textContext && root.width>=1050; spacing: 2
+                visible: root.ink; spacing: 2
                 Repeater {
                     model: root.palette.paletteColors
                     C.ColorButton { required property var modelData; required property int index; objectName: "toolbarInkColor_"+index; implicitWidth: 30; implicitHeight: 32; Layout.maximumHeight: 32; swatch: modelData; selected: Qt.colorEqual(root.palette.currentColor,swatch); onClicked: {root.palette.setColor(swatch);root.canvas.forceActiveFocus()} }
                 }
                 C.IconButton { implicitHeight: 32; Layout.maximumHeight: 32; objectName: "toolbarCustomColor"; iconName: "plus"; label: qsTranslate("Scalar", "Cor personalizada"); onClicked: root.customColorRequested() }
-            }
-            C.ColorMenu {
-                id: inkMenu; objectName: "toolbarInkColorMenu"
-                visible: root.ink && root.width<1050
-                label: root.shapes ? qsTranslate("Scalar", "Cor") : root.width>=800 ? qsTranslate("Scalar", "Cor") : ""; tooltip: root.shapes ? qsTranslate("Scalar", "Cor do contorno da forma") : qsTranslate("Scalar", "Cor da ferramenta"); colors: root.palette.paletteColors; currentColor: root.palette.currentColor
-                onPicked: value => {root.palette.setColor(value);root.canvas.forceActiveFocus()}
-                onCustomRequested: root.customColorRequested()
             }
             Text { visible: root.strokeTool&&!root.marker; text: qsTranslate("Scalar", "Traçado"); color: Theme.secondary; font.pixelSize: Theme.caption }
             C.SelectField { id: lineStyle; implicitHeight: 32; Layout.maximumHeight: 32; objectName: "toolbarLineStyle"; Accessible.name: qsTranslate("Scalar", "Estilo do traçado"); leftPadding: Theme.sm; rightPadding: 32; indicator: C.Icon { width: 16; height: 16; name: "chevron"; color: Theme.text; x: parent.width-width-Theme.sm; y: (parent.height-height)/2 } visible: root.strokeTool&&!root.marker; Layout.preferredWidth: 112; model: [qsTranslate("Scalar", "Contínuo"),qsTranslate("Scalar", "Tracejado"),qsTranslate("Scalar", "Pontilhado")]; currentIndex: ["solid","dashed","dotted"].indexOf(root.shapes ? root.canvas.shapeLineStyle : root.canvas.penLineStyle); onActivated: index => {if(root.shapes)root.canvas.shapeLineStyle=["solid","dashed","dotted"][index];else root.canvas.penLineStyle=["solid","dashed","dotted"][index];root.canvas.forceActiveFocus()} }

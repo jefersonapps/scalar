@@ -1454,6 +1454,22 @@ private slots:
         for(const auto& tool:{"ruler","compass","rectangle","select","hand","text","pen"}){canvas->setTool(tool);QCoreApplication::processEvents();}
         QTest::qWait(80);QDir().mkpath("build/screenshots");QVERIFY(window->grabWindow().save("build/screenshots/contextual-toolbar.png"));
         window->resize(520,720);QCoreApplication::processEvents();QVERIFY(bar->width()<=window->width());
+        auto* scroll=findVisualItem(bar,"toolOptionsRowScroll");QVERIFY(scroll);
+        auto* firstColor=findVisualItem(bar,"toolbarInkColor_0");QVERIFY(firstColor);
+        auto* thirdColor=findVisualItem(bar,"toolbarInkColor_2");QVERIFY(thirdColor);
+        auto* customColor=findVisualItem(bar,"toolbarCustomColor");QVERIFY(customColor);
+        QVERIFY(firstColor->isVisible());
+        QVERIFY(thirdColor->isVisible());
+        QVERIFY(customColor->isVisible());
+        QCOMPARE(firstColor->parentItem(),thirdColor->parentItem());
+        QCOMPARE(firstColor->y(),thirdColor->y());
+        QVERIFY(firstColor->x()<thirdColor->x() && thirdColor->x()<customColor->x());
+        QTRY_VERIFY(scroll->property("contentWidth").toReal()>scroll->width());
+        auto* next=findVisualItem(bar,"toolOptionsRowNext");QVERIFY(next);
+        QTRY_VERIFY(next->isVisible() && next->isEnabled());
+        const auto startX=scroll->property("contentX").toReal();
+        QVERIFY(click("toolOptionsRowNext"));
+        QTRY_VERIFY(scroll->property("contentX").toReal()>startX);
         QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
     void rapidUndoRedoOnDensePage(){
