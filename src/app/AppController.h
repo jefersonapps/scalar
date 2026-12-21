@@ -37,6 +37,7 @@ struct OpenProjectResult {
 class AppController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* commands READ commands CONSTANT)
+    Q_PROPERTY(QObject* updates READ updates CONSTANT)
     Q_PROPERTY(QObject* constructionRecorder READ constructionRecorder CONSTANT)
     Q_PROPERTY(bool constructionPlayback READ constructionPlayback NOTIFY changed)
     Q_PROPERTY(bool toolbarBlurSupported READ toolbarBlurSupported NOTIFY toolbarBlurSupportChanged)
@@ -97,6 +98,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
 public:
     CommandShortcuts* commands() { return &commands_; }
+    QObject* updates() const { return updates_; }
     QObject* constructionRecorder(){return &recorder_;}
     bool constructionPlayback() const{return recorder_.replayPage()!=nullptr;}
     Q_INVOKABLE void startConstructionRecording(QRectF region){if(page()&&!constructionPlayback())recorder_.start(*page(),region);}
@@ -360,6 +362,7 @@ private:
     bool exportPending_=false;
     std::unique_ptr<Library> library_;
     CommandShortcuts commands_;
+    QObject* const updates_;
     QTranslator english_;
     QString localeName_;
     void applyLanguage();

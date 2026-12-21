@@ -2,6 +2,7 @@
 #include <QSqlQuery>
 #include <QtTest>
 #include "app/Branding.h"
+#include "app/AppUpdates.h"
 #include "app/NativeWindowFrame.h"
 #include "persistence/Thumbnail.h"
 #include "persistence/ZipArchive.h"
@@ -30,6 +31,7 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <QCoreApplication>
+#include <QScopeGuard>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDragLeaveEvent>
@@ -2941,6 +2943,79 @@ private slots:
         QCOMPARE(warnings.count(),0);
     }
 #endif
+    void titleBarMenusAlignAndShowVersionUpdates(){
+        const auto previousVersion=QCoreApplication::applicationVersion();
+        const auto restoreVersion=qScopeGuard([&]{ QCoreApplication::setApplicationVersion(previousVersion); });
+        QCoreApplication::setApplicationVersion("1.9.0");
+        BrowserTestServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QByteArray response=R"({"tag_name":"v1.10.0"})";
+        QByteArray status="200 OK";
+        server.handle=[&](QTcpSocket* socket,const QByteArray& request){
+            QVERIFY(request.startsWith("GET /latest "));
+            BrowserTestServer::reply(socket,response,status);
+        };
+        AppUpdates updates(nullptr,QUrl(server.url("/latest")));
+
+        QTemporaryDir dir;
+        AppController controller(nullptr,dir.path());
+        controller.setLanguage("pt-BR");
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine,&QQmlEngine::warnings);
+        engine.rootContext()->setContextProperty("App",&controller);
+        engine.load(QUrl("qrc:/qml/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* view=window->findChild<QObject*>("viewTitleBarMenu");
+        auto* about=window->findChild<QObject*>("aboutTitleBarMenu");
+        QVERIFY(view && about);
+        QQuickItem* fullScreenEntry=nullptr;
+        QQuickItem* updatesEntry=nullptr;
+        QVERIFY(QMetaObject::invokeMethod(view,"itemAt",Q_RETURN_ARG(QQuickItem*,fullScreenEntry),Q_ARG(int,0)));
+        QVERIFY(QMetaObject::invokeMethod(about,"itemAt",Q_RETURN_ARG(QQuickItem*,updatesEntry),Q_ARG(int,0)));
+        QVERIFY(fullScreenEntry && updatesEntry);
+        QVERIFY(fullScreenEntry->property("checkable").toBool());
+        QCOMPARE(fullScreenEntry->property("leftPadding"),updatesEntry->property("leftPadding"));
+
+        auto* action=window->findChild<QObject*>("versionUpdatesAction");
+        auto* dialog=window->findChild<QObject*>("updateDialog");
+        QVERIFY(action && dialog);
+        QVERIFY(dialog->setProperty("updates",QVariant::fromValue(static_cast<QObject*>(&updates))));
+        QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto* installed=findVisualItem(window->contentItem(),"installedVersionLabel");
+        auto* result=findVisualItem(window->contentItem(),"updateStatusLabel");
+        auto* download=findVisualItem(window->contentItem(),"openUpdateDestinationButton");
+        QVERIFY(installed && result && download);
+        QCOMPARE(installed->property("text").toString(),QString("Versão instalada: 1.9.0"));
+        QTRY_COMPARE(result->property("text").toString(),QString("Versão 1.10.0 disponível."));
+        QCOMPARE(download->property("text").toString(),QString("Baixar atualização"));
+        QCOMPARE(dialog->property("downloadUrl").toUrl(),QUrl("https://appscalar.vercel.app/#download"));
+
+        response=R"({"tag_name":"v1.9.0"})";
+        updates.check();
+        QTRY_COMPARE(result->property("text").toString(),QString("O Scalar está atualizado."));
+        status="503 Service Unavailable";
+        updates.check();
+        QTRY_VERIFY(updates.checkFailed());
+        QVERIFY(download->isVisible());
+
+        QVERIFY(QMetaObject::invokeMethod(dialog,"close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QQmlComponent storeInstallation(&engine);
+        storeInstallation.setData("import QtQml\nQtObject { readonly property bool storeInstallation: true }",{});
+        std::unique_ptr<QObject> storeUpdates(storeInstallation.create());
+        QVERIFY(storeUpdates);
+        QVERIFY(dialog->setProperty("updates",QVariant::fromValue(storeUpdates.get())));
+        QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(download->property("text").toString(),QString("Atualizar na Microsoft Store"));
+        QCOMPARE(dialog->property("downloadUrl").toUrl(),QUrl("ms-windows-store://downloadsandupdates"));
+        QVERIFY(dialog->setProperty("updates",QVariant::fromValue(static_cast<QObject*>(&updates))));
+        QCOMPARE(warnings.count(),0);
+        QVERIFY(controller.shutdown());
+    }
     void contributionDialogCopiesValidPixAndAdaptsToThemes(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());
         QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));QVERIFY(!engine.rootObjects().isEmpty());

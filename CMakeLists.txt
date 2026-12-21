@@ -39,7 +39,7 @@ if(SCALAR_BUILD_DESKTOP)
     target_sources(scalar_desktop PRIVATE src/browser/BrowserResizePreview.cpp)
     target_sources(scalar_desktop PRIVATE src/clipboard/SelectionClipboard.cpp)
     target_sources(scalar_desktop PRIVATE src/input/CanvasCursor.cpp)
-    target_sources(scalar_desktop PRIVATE src/app/AppBackup.cpp src/app/Language.cpp)
+    target_sources(scalar_desktop PRIVATE src/app/AppBackup.cpp src/app/Language.cpp src/app/AppUpdates.cpp src/app/AppUpdates.h)
     qt_add_lrelease(scalar_desktop TS_FILES translations/scalar_en.ts QM_FILES_OUTPUT_VARIABLE scalar_qm)
     qt_add_resources(scalar_desktop languages PREFIX "/translations" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${scalar_qm})
     target_sources(scalar_desktop PRIVATE src/input/NumericFieldCursor.cpp)
@@ -84,7 +84,7 @@ if(SCALAR_BUILD_DESKTOP)
         target_include_directories(scalar_desktop PRIVATE "${SCALAR_WEBVIEW2_SDK}/build/native/include")
         target_link_libraries(scalar_desktop PRIVATE
             "${SCALAR_WEBVIEW2_SDK}/build/native/${_scalar_webview2_arch}/WebView2LoaderStatic.lib"
-            ole32 oleaut32 shlwapi version)
+            ole32 oleaut32 shlwapi version onecoreuap)
         install(FILES "${SCALAR_WEBVIEW2_SDK}/LICENSE.txt" "${SCALAR_WEBVIEW2_SDK}/NOTICE.txt"
             DESTINATION share/scalar/licenses/webview2-loader)
     endif()

@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "AppController.h"
 #include "AppBackup.h"
+#include "AppUpdates.h"
 #include "input/NumericFieldCursor.h"
 #include <QSettings>
 #include "tools/RegionFill.h"
@@ -162,7 +163,7 @@ void AppController::detectToolbarBlurSupport(QObject* qmlOwner){
     toolbarBlurSupported_=component.isReady();
     if(toolbarBlurSupported_)emit toolbarBlurSupportChanged();
 }
-AppController::AppController(QObject* parent,const QString& dataDirectory):QObject(parent) {
+AppController::AppController(QObject* parent,const QString& dataDirectory):QObject(parent), updates_(new AppUpdates(this)) {
     installNumericFieldCursor();
     prefetchPool_.setMaxThreadCount(1);prefetchPool_.setThreadPriority(QThread::LowPriority);
     connect(&pageOpenWatcher_,&QFutureWatcher<OpenProjectResult>::finished,this,[this]{finishPageOpen(pageOpenWatcher_.future().takeResult());});

@@ -8,6 +8,17 @@
     <message><source>Dê espaço às&lt;br&gt;suas próximas &lt;font color="%1"&gt;ideias.&lt;/font&gt;</source><translation>Make room for&lt;br&gt;your next &lt;font color="%1"&gt;ideas.&lt;/font&gt;</translation></message>
     <message><source>Sair da tela cheia</source><translation>Exit full screen</translation></message>
     <message><source>Tela cheia</source><translation>Full screen</translation></message>
+    <message><source>Versão e atualizações</source><translation>Version and updates</translation></message>
+    <message><source>Versão instalada: %1</source><translation>Installed version: %1</translation></message>
+    <message><source>Verifique e instale atualizações na Microsoft Store.</source><translation>Check for and install updates in the Microsoft Store.</translation></message>
+    <message><source>Verificando atualizações…</source><translation>Checking for updates…</translation></message>
+    <message><source>Não foi possível verificar se há atualizações.</source><translation>Could not check for updates.</translation></message>
+    <message><source>Versão %1 disponível.</source><translation>Version %1 is available.</translation></message>
+    <message><source>O Scalar está atualizado.</source><translation>Scalar is up to date.</translation></message>
+    <message><source>Atualizar na Microsoft Store</source><translation>Update in the Microsoft Store</translation></message>
+    <message><source>Baixar atualização</source><translation>Download update</translation></message>
+    <message><source>Abrir página de downloads</source><translation>Open downloads page</translation></message>
+    <message><source>Não foi possível abrir o destino da atualização.</source><translation>Could not open the update destination.</translation></message>
     <message><source>Desenvolvedor</source><translation>Developer</translation></message>
     <message><source>Paleta de comandos</source><translation>Command palette</translation></message>
     <message><source>Contribuir com o projeto</source><translation>Support the project</translation></message>

@@ -103,6 +103,11 @@ ApplicationWindow {
             title: qsTranslate("Scalar", "&Sobre")
             objectName: "aboutTitleBarMenu"
             Component.onCompleted: windowFrame.useThemedMenu(this)
+            Action {
+                objectName: "versionUpdatesAction"
+                text: qsTranslate("Scalar", "Versão e atualizações")
+                onTriggered: updateDialog.open()
+            }
             Action { property string commandId: ""; objectName: "developerProfileAction"; text: qsTranslate("Scalar", "Desenvolvedor"); onTriggered: Qt.openUrlExternally("https://github.com/jefersonapps") }
             Action { property string commandId: "commands"; objectName: "commandPaletteAction"; text: qsTranslate("Scalar", "Paleta de comandos"); onTriggered: commandPalette.open() }
             Action { property string commandId: ""; objectName: "contributeAction"; text: qsTranslate("Scalar", "Contribuir com o projeto"); onTriggered: contribution.open() }
@@ -205,6 +210,7 @@ ApplicationWindow {
     SettingsDialog { id: settings }
     CommandPaletteDialog { id: commandPalette }
     ContributionDialog { id: contribution }
+    UpdateDialog { id: updateDialog; updates: App.updates }
     ImportPdfDialog { id: pdfImport }
     FileDialog { id: pdfFile; title: qsTranslate("Scalar", "Importar PDF"); nameFilters: ["PDF (*.pdf)"]; onAccepted: App.inspectPdfFile(selectedFile) }
     FileDialog { id: openFile; objectName: "importBoardFileDialog"; title: qsTranslate("Scalar", "Importar quadro"); nameFilters: [qsTranslate("Scalar", "Quadros Scalar (*.scalar *.board *.zip)")]; onAccepted: { window.homeFolder=""; App.open(selectedFile) } }

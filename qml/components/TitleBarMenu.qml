@@ -17,7 +17,7 @@ Menu {
         readonly property bool emphasized: enabled && (highlighted || hovered || down)
         implicitWidth: 280
         implicitHeight: Theme.menuItemHeight
-        leftPadding: checkable ? Theme.xxl : Theme.md
+        leftPadding: Theme.xxl
         rightPadding: Theme.md
         topPadding: 0; bottomPadding: 0
         font.pixelSize: Theme.body
