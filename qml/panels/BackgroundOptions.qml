@@ -57,7 +57,7 @@ Item {
             objectName: "boardPageArrangement"
             Layout.fillWidth: true
             model: [qsTranslate("Scalar", "Uma página por vez"), qsTranslate("Scalar", "Vertical"), qsTranslate("Scalar", "Horizontal")]
-            currentIndex: App.pageArrangement
+            currentIndex: validIndex(App.pageArrangement)
             onActivated: index => App.pageArrangement = index
         }
         Text { text: qsTranslate("Scalar", "Tamanho da página atual");color: Theme.secondary;font.pixelSize: Theme.caption }
@@ -109,7 +109,7 @@ Item {
         C.SelectField {
             id: gridType
             Layout.fillWidth: true; model: [qsTranslate("Scalar", "Sem grade"), qsTranslate("Scalar", "Pautado"), qsTranslate("Scalar", "Quadriculado"), qsTranslate("Scalar", "Pontilhado"), qsTranslate("Scalar", "Milimetrado"), qsTranslate("Scalar", "Isométrico")]
-            currentIndex: root.draft.gridType || 0; onActivated: index => root.change("gridType",index)
+            currentIndex: validIndex(root.draft.gridType || 0); onActivated: index => root.change("gridType",index)
         }
         RowLayout {
             visible: root.draft.gridType > 0

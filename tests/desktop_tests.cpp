@@ -2147,6 +2147,37 @@ private slots:
         for(int i=0;i<10;++i){canvas->zoomBy(1/1.05);QTest::qWait(12);}QTRY_COMPARE(canvas->tileWidth,initialWidth);
         window.hide();delete canvas;QVERIFY(controller.shutdown());
     }
+    void selectedMarkerStyleAndOpacity(){
+        QTemporaryDir dir;AppController controller(nullptr,dir.path());QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());window->resize(1450,850);
+        QVERIFY(QTest::qWaitForWindowExposed(window));controller.newDefault();QTRY_VERIFY(!controller.busy());
+        auto* canvas=window->findChild<CanvasItem*>("boardCanvas");QVERIFY(canvas);
+        StrokeObject marker;marker.id=newId();marker.marker=true;marker.style.rgba=0x12345633;
+        marker.style.minWidthMm=marker.style.maxWidthMm=4;marker.samples={{{60,110},1},{{150,110},1}};
+        controller.addStroke(marker);
+        ShapeObject highlight;highlight.id=newId();highlight.kind=ShapeKind::Rectangle;
+        highlight.vertices={{60,140},{150,140},{150,145},{60,145}};highlight.style.rgba=0;highlight.fillOpacity=.3;highlight.fillRgba=0x123456ff;
+        controller.addShape(highlight);
+        canvas->setTool("select");
+        auto selectAt=[&](double y){QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,canvas->mapToScene(canvas->screenPoint({105,y})).toPoint());};
+        selectAt(110);
+        auto* style=findVisualItem(window->contentItem(),"selectedLineStyle");QVERIFY(style);
+        auto* slider=findVisualItem(window->contentItem(),"selectedMarkerOpacity");QVERIFY(slider);
+        QTRY_VERIFY(slider->isVisible());QCOMPARE(slider->property("value").toDouble(),.2);
+        QCOMPARE(style->property("displayText").toString(),QString("Contínuo"));
+        const auto toolOpacity=canvas->markerOpacity();
+        QVERIFY(QTest::qWaitFor([&]{return slider->width()>100 && slider->mapToScene({0,0}).x()>300;}));
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,slider->mapToScene({slider->width()-1,slider->height()/2}).toPoint());
+        QTRY_COMPARE(controller.page()->strokes.front().style.rgba,0x123456ffu);
+        QCOMPARE(canvas->markerOpacity(),toolOpacity);
+        controller.undo();QTRY_COMPARE(slider->property("value").toDouble(),.2);
+        canvas->setSelectedColor(QColor("#abcdef"));QCOMPARE(controller.page()->strokes.front().style.rgba,0xabcdef33u);
+        canvas->setSelectedPattern(2);QCOMPARE(style->property("displayText").toString(),QString("Pontilhado"));
+        selectAt(142);QTRY_COMPARE(canvas->selectedFill(),.3);
+        QVERIFY(!slider->isVisible());QCOMPARE(style->property("displayText").toString(),QString("Contínuo"));
+        QVERIFY(controller.shutdown());
+    }
     void selectedContourPatternsAndIncircle(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);
         engine.rootContext()->setContextProperty("App",&controller);engine.load(QUrl("qrc:/qml/Main.qml"));auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(QTest::qWaitForWindowExposed(window));
@@ -6258,7 +6289,10 @@ private slots:
         controller.undo();QCOMPARE(controller.page()->strokes[0].style.pattern,LinePattern::Solid);
         controller.redo();QCOMPARE(controller.page()->shapes[0].style.pattern,LinePattern::Dashed);
         canvas->setTool("rectangle");auto* options=findVisualItem(window->contentItem(),"toolOptionsBar");QVERIFY(options);QCoreApplication::processEvents();
-        auto* style=findVisualItem(options,"toolbarLineStyle");QVERIFY(style);QVERIFY(QMetaObject::invokeMethod(style,"activated",Q_ARG(int,1)));QCOMPARE(canvas->shapeLineStyle(),QString("dashed"));
+        auto* style=findVisualItem(options,"toolbarLineStyle");QVERIFY(style);
+        QCOMPARE(style->property("displayText").toString(),QString("Contínuo"));
+        QVERIFY(QMetaObject::invokeMethod(style,"activated",Q_ARG(int,1)));QCOMPARE(canvas->shapeLineStyle(),QString("dashed"));
+        QCOMPARE(style->property("displayText").toString(),QString("Tracejado"));
         controller.setTheme("Dark");QTest::qWait(200);QDir().mkpath("screenshots");QVERIFY(window->grabWindow().save("screenshots/shape-options-styles.png"));
         canvas->setTool("circle");
         QTRY_VERIFY(canvas->isEnabled());QCOMPARE(canvas->tool(),QString("circle"));
@@ -6280,7 +6314,9 @@ private slots:
         controller.setTheme("Light");QTest::qWait(200);QVERIFY(window->grabWindow().save("screenshots/settings-compact-light.png"));
         window->resize(520,640);QTest::qWait(200);QVERIFY(settings->property("height").toDouble()<window->height());
         QVERIFY(window->grabWindow().save("screenshots/settings-compact-small.png"));
-        QVERIFY(QMetaObject::invokeMethod(settings,"close"));QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
+        QVERIFY(QMetaObject::invokeMethod(settings,"close"));
+        QTRY_VERIFY(!settings->property("visible").toBool());
+        QCOMPARE(warnings.count(),0);QVERIFY(controller.shutdown());
     }
     void eraserPreviewRetainsLayerOrder(){
         QTemporaryDir directory;AppController controller(nullptr,directory.path());

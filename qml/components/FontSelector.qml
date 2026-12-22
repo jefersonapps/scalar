@@ -31,7 +31,7 @@ AbstractButton {
     }
     contentItem: RowLayout {
         spacing: Theme.controlGap
-        Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true;Layout.fillHeight: true;text: root.familyLabel(root.fontFamily);color: Theme.text;font.pixelSize: Theme.body;elide: Text.ElideNone;verticalAlignment: Text.AlignVCenter }
+        Text { clip: true; Layout.minimumWidth: 0; Layout.fillWidth: true;Layout.fillHeight: true;text: root.familyLabel(root.fontFamily) || root.familyLabel(App.defaultTextFont);color: Theme.text;font.pixelSize: Theme.body;elide: Text.ElideNone;verticalAlignment: Text.AlignVCenter }
         Icon { name: "chevron";color: Theme.text }
     }
     leftPadding: Theme.lg;rightPadding: Theme.lg

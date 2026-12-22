@@ -143,6 +143,23 @@ double CanvasItem::selectedWidth() const{
     const auto& selected=selectedObjects();if(selected.empty())return 0.85;
     return std::visit([](const auto& s){if constexpr(std::is_same_v<std::decay_t<decltype(s)>,ImageObject>)return 0.85;else return s.style.maxWidthMm;},selected.front());
 }
+double CanvasItem::selectedMarkerOpacity() const{
+    const auto& selected=selectedObjects();
+    if(selected.size()!=1)return -1;
+    const auto* stroke=std::get_if<StrokeObject>(&selected.front());
+    return stroke&&stroke->marker ? (stroke->style.rgba&255)/255. : -1;
+}
+void CanvasItem::setSelectedMarkerOpacity(double opacity){
+    if(!controller_||!std::isfinite(opacity)||selectedMarkerOpacity()<0)return;
+    const auto& before=selectedObjects().front();
+    auto stroke=std::get<StrokeObject>(before);
+    const auto alpha=std::uint32_t(std::lround(std::clamp(opacity,.01,1.)*255));
+    if((stroke.style.rgba&255)==alpha)return;
+    stroke.style.rgba=(stroke.style.rgba&0xffffff00u)|alpha;
+    ++stroke.properties.revision;
+    controller_->changeObjects({{before,stroke}},CommandKind::ChangeStyle);
+    selectionUpdated();
+}
 double CanvasItem::selectedFill() const{const auto& selected=selectedObjects();if(selected.size()==1)if(const auto* s=std::get_if<ShapeObject>(&selected[0]))return s->fillOpacity;return 0;}
 int CanvasItem::selectedPattern() const{
     int result=-1;for(const auto& object:selectedObjects()){
@@ -544,7 +561,23 @@ void CanvasItem::setSelectedFillColor(const QColor& color){
     controller_->changeObjects(std::move(changes),CommandKind::ChangeStyle);selectionUpdated();
 }
 void CanvasItem::setSelectedColor(const QColor& color){
-    if(!controller_||!color.isValid())return;std::vector<ObjectChange> changes;for(auto o:selectedObjects()){if(std::holds_alternative<ImageObject>(o))continue;auto before=o;std::visit([&](auto& s){if constexpr(!std::is_same_v<std::decay_t<decltype(s)>,ImageObject>){s.style.rgba=(std::uint32_t(color.red())<<24)|(std::uint32_t(color.green())<<16)|(std::uint32_t(color.blue())<<8)|255;if constexpr(std::is_same_v<std::decay_t<decltype(s)>,TextObject>)for(auto& span:s.formats)span.rgba.reset();++s.properties.revision;}},o);changes.push_back({before,o});}
+    if(!controller_||!color.isValid())return;
+    const auto rgb=(std::uint32_t(color.red())<<24)|(std::uint32_t(color.green())<<16)|(std::uint32_t(color.blue())<<8);
+    std::vector<ObjectChange> changes;
+    for(auto object:selectedObjects()){
+        if(std::holds_alternative<ImageObject>(object))continue;
+        auto before=object;
+        const auto* stroke=std::get_if<StrokeObject>(&object);
+        const auto alpha=stroke&&stroke->marker ? stroke->style.rgba&255 : 255;
+        std::visit([&](auto& s){
+            if constexpr(!std::is_same_v<std::decay_t<decltype(s)>,ImageObject>){
+                s.style.rgba=rgb|alpha;
+                if constexpr(std::is_same_v<std::decay_t<decltype(s)>,TextObject>)for(auto& span:s.formats)span.rgba.reset();
+                ++s.properties.revision;
+            }
+        },object);
+        changes.push_back({before,object});
+    }
     controller_->changeObjects(std::move(changes),CommandKind::ChangeStyle);selectionUpdated();
 }
 void CanvasItem::setSelectedWidth(double width){

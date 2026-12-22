@@ -56,6 +56,25 @@ C.ContextRow {
         }
         C.IconButton { objectName: "selectionCustomBorderColor"; implicitWidth: 32; implicitHeight: 32; iconName: "plus"; label: qsTranslate("Scalar", "Cor personalizada do contorno"); onClicked: root.chooseColor(false) }
     }
+    Text {
+        visible: markerOpacity.visible
+        text: qsTranslate("Scalar", "Opacidade · ")+Math.round(markerOpacity.value*100)+"%"
+        color: Theme.secondary
+        font.pixelSize: Theme.caption
+    }
+    C.ModernSlider {
+        id: markerOpacity
+        objectName: "selectedMarkerOpacity"
+        visible: root.canvas.selectedMarkerOpacity >= 0
+        implicitHeight: 32
+        Layout.preferredWidth: 130
+        from: .01
+        to: 1
+        value: root.canvas.selectedMarkerOpacity
+        Accessible.name: qsTranslate("Scalar", "Opacidade · ")+Math.round(value*100)+"%"
+        onPressedChanged: if (!pressed && visible) root.canvas.selectedMarkerOpacity=value
+        onMoved: if (!pressed && visible) root.canvas.selectedMarkerOpacity=value
+    }
     RowLayout {
         visible: root.contourEditable
         Text { text: root.width>=800 ? qsTranslate("Scalar", "Espessura") : "mm"; color: Theme.secondary; font.pixelSize: Theme.caption }
@@ -68,7 +87,21 @@ C.ContextRow {
             onEditingFinished: if(acceptableInput)root.canvas.setSelectedWidth(Theme.parseDecimal(text))
         }
     }
-    C.SelectField { id: lineStyle; objectName: "selectedLineStyle"; leftPadding: Theme.sm; rightPadding: 32; indicator: C.Icon { width: 16; height: 16; name: "chevron"; color: Theme.text; x: parent.width-width-Theme.sm; y: (parent.height-height)/2 } visible: root.contourEditable; implicitHeight: 32; Layout.preferredWidth: 112; model: [qsTranslate("Scalar", "Contínuo"),qsTranslate("Scalar", "Tracejado"),qsTranslate("Scalar", "Pontilhado")]; currentIndex: root.canvas.selectedPattern; onActivated: index => root.canvas.setSelectedPattern(index) }
+    C.SelectField {
+        id: lineStyle
+        objectName: "selectedLineStyle"
+        Accessible.name: qsTranslate("Scalar", "Estilo do traçado")
+        leftPadding: Theme.sm
+        rightPadding: 32
+        indicator: C.Icon { width: 16; height: 16; name: "chevron"; color: Theme.text; x: parent.width-width-Theme.sm; y: (parent.height-height)/2 }
+        visible: root.contourEditable
+        implicitHeight: 32
+        Layout.preferredWidth: 112
+        readonly property bool mixed: root.canvas.selectedCount > 1 && root.canvas.selectedPattern < 0
+        model: [qsTranslate("Scalar", "Contínuo"), qsTranslate("Scalar", "Tracejado"), qsTranslate("Scalar", "Pontilhado")].concat(mixed ? [qsTranslate("Scalar", "Vários")] : [])
+        currentIndex: mixed ? 3 : validIndex(root.canvas.selectedPattern)
+        onActivated: index => root.canvas.setSelectedPattern(index)
+    }
     C.ColorMenu {
         id: fillMenu; objectName: "selectionFillColor"
         visible: root.fillEditable

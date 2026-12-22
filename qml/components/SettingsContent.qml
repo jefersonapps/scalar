@@ -36,7 +36,7 @@ Flickable {
                         readonly property var codes: ["system", "pt-BR", "en"]
                         model: codes
                         labels: [qsTranslate("Scalar", "Idioma do sistema"), "Português (Brasil)", "English"]
-                        currentIndex: codes.indexOf(App.language)
+                        currentIndex: validIndex(codes.indexOf(App.language))
                         onActivated: index => App.language = codes[index]
                     }
                 }
@@ -168,7 +168,7 @@ Flickable {
                 RowLayout {
                     Layout.fillWidth: true
                     Text { text: qsTranslate("Scalar", "Fundo do quadro"); Layout.fillWidth: true; color: Theme.text; font.pixelSize: Theme.body }
-                    C.SelectField { Layout.preferredWidth: Theme.settingsSegmentWidth; model: App.gridPresets.map(p => p.name); labels: App.gridPresets.map(p => p.builtin ? qsTranslate("Scalar", p.name) : p.name); currentIndex: model.indexOf(App.defaultBackground); onActivated: App.defaultBackground = App.gridPresets[currentIndex].name; Accessible.name: qsTranslate("Scalar", "Grade padrão") }
+                    C.SelectField { Layout.preferredWidth: Theme.settingsSegmentWidth; model: App.gridPresets.map(p => p.name); labels: App.gridPresets.map(p => p.builtin ? qsTranslate("Scalar", p.name) : p.name); currentIndex: validIndex(model.indexOf(App.defaultBackground)); onActivated: App.defaultBackground = App.gridPresets[currentIndex].name; Accessible.name: qsTranslate("Scalar", "Grade padrão") }
                 }
                 Text { text: qsTranslate("Scalar", "Novos quadros: branco no tema claro e preto no escuro. Quadros salvos preservam sua cor."); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.secondary; font.pixelSize: Theme.caption }
             }

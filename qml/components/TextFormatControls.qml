@@ -43,12 +43,15 @@ RowLayout {
         fontFamily: root.values.fontFamily || App.defaultTextFont
         onPicked: family => root.change("fontFamily",family)
     }
+    function includeCurrent(options, value) {
+        return options.includes(value) ? options : options.concat([value]).sort((a,b) => a-b)
+    }
     SelectField {
         id: fontSize
         objectName: "toolbarTextSize"
         implicitWidth: 82; implicitHeight: 32; Layout.maximumHeight: 32
         editable: true
-        model: [6,8,9,10,11,12,14,16,18,20,22,24,26,28,32,36,48,72,96,144]
+        model: root.includeCurrent([6,8,9,10,11,12,14,16,18,20,22,24,26,28,32,36,48,72,96,144], Number(root.values.fontSizePt || 16))
         currentIndex: model.indexOf(Number(root.values.fontSizePt || 16))
         Binding { target: fontSize; property: "editText"; value: String(root.values.fontSizePt || 16); when: !sizeInput.activeFocus; restoreMode: Binding.RestoreNone }
         Accessible.name: qsTranslate("Scalar", "Tamanho da fonte em pontos")
@@ -62,7 +65,7 @@ RowLayout {
             onEditingFinished: if(acceptableInput && Theme.parseDecimal(text)!==root.values.fontSizePt)root.change("fontSizePt",Theme.parseDecimal(text))
             NumericScrubber { input: sizeInput; minimum: 6; maximum: 144; step: 1; onEdited: {fontSize.editText=sizeInput.text;root.change("fontSizePt",Theme.parseDecimal(sizeInput.text))} }
         }
-        onActivated: root.change("fontSizePt",Number(currentText))
+        onActivated: index => root.change("fontSizePt",model[index])
         onAccepted: if(acceptableInput)root.change("fontSizePt",Theme.parseDecimal(editText))
     }
     Repeater {
@@ -100,7 +103,7 @@ RowLayout {
         implicitWidth: 82; implicitHeight: 32; Layout.maximumHeight: 32
         editable: true
         model: factors.map(value => Theme.decimal(value))
-        property var factors: [1,1.15,1.5,2,2.5,3]
+        readonly property var factors: root.includeCurrent([1,1.15,1.5,2,2.5,3], Number(root.values.lineSpacing || 1))
         currentIndex: factors.indexOf(Number(root.values.lineSpacing || 1))
         validator: RegularExpressionValidator { regularExpression: /^(?:0[.,][5-9][0-9]*|[12](?:[.,][0-9]*)?|3(?:[.,]0*)?)$/ }
         function commit(value) {

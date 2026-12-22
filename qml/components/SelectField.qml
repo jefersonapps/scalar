@@ -4,7 +4,14 @@ import "../theme"
 ComboBox {
     id: root
     property var labels: null
-    displayText: labels && currentIndex >= 0 ? labels[currentIndex] : currentText
+    // All selectors use arrays. Read the same label even before Qt creates delegates.
+    function labelAt(i) {
+        const label = labels && labels[i] !== undefined ? labels[i] : model[i]
+        return String(label ?? "").trim() || qsTranslate("Scalar", "Indisponível")
+    }
+    function validIndex(i) { return model && i >= 0 && i < model.length ? i : 0 }
+    displayText: model && model.length ? labelAt(validIndex(currentIndex)) : qsTranslate("Scalar", "Indisponível")
+    enabled: count > 0
     implicitHeight: Theme.controlHeight
     font.pixelSize: Theme.body
     leftPadding: Theme.lg
@@ -17,7 +24,7 @@ ComboBox {
         height: Theme.controlHeight
         leftPadding: Theme.lg; rightPadding: Theme.lg
         hoverEnabled: true
-        contentItem: Text { clip: true; text: root.labels ? root.labels[index] : modelData; color: Theme.text; font.pixelSize: Theme.body; rightPadding: Theme.icon+Theme.sm; elide: Text.ElideNone; verticalAlignment: Text.AlignVCenter }
+        contentItem: Text { clip: true; text: root.labelAt(index); color: Theme.text; font.pixelSize: Theme.body; rightPadding: Theme.icon+Theme.sm; elide: Text.ElideNone; verticalAlignment: Text.AlignVCenter }
         background: Rectangle { color: down ? Theme.pressed : hovered || highlighted ? Theme.hover : "transparent"; radius: Theme.radiusSmall }
         Icon { anchors.right: parent.right; anchors.rightMargin: Theme.lg; anchors.verticalCenter: parent.verticalCenter; name: "check"; color: Theme.accent; visible: index===root.currentIndex }
         highlighted: root.highlightedIndex === index

@@ -58,6 +58,7 @@ class CanvasItem : public QQuickItem {
     Q_PROPERTY(bool imageCropping READ imageCropping NOTIFY imageCropChanged)
     Q_PROPERTY(QRectF imageCropRect READ imageCropRect WRITE setImageCropRect NOTIFY imageCropChanged)
     Q_PROPERTY(double selectedWidth READ selectedWidth NOTIFY selectionChanged)
+    Q_PROPERTY(double selectedMarkerOpacity READ selectedMarkerOpacity WRITE setSelectedMarkerOpacity NOTIFY selectionChanged)
     Q_PROPERTY(int selectedPattern READ selectedPattern NOTIFY selectionChanged)
     Q_PROPERTY(double selectedDashLength READ selectedDashLength WRITE setSelectedDashLength NOTIFY selectionChanged)
     Q_PROPERTY(double selectedGapLength READ selectedGapLength WRITE setSelectedGapLength NOTIFY selectionChanged)
@@ -162,6 +163,8 @@ public:
     QColor selectedFillColor() const;
     QColor selectedBorderColor() const;
     double selectedWidth() const;
+    double selectedMarkerOpacity() const;
+    void setSelectedMarkerOpacity(double opacity);
     int selectedPattern() const;
     double selectedPatternSpacing(const QString& field) const;
     void setSelectedPatternSpacing(const QString& field,double value);

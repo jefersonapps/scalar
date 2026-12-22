@@ -7,7 +7,7 @@ C.ModernDialog {
     id: root
     objectName: "newProjectDialog"
     property color pageColor: "#ffffff"
-    onOpened: { pageColor = Theme.dark ? "#000000" : "#ffffff"; nameField.text = ""; preset.currentIndex = App.defaultSize === "Carta" ? 1 : 0; orientation.currentIndex = App.defaultLandscape ? 1 : 0; background.currentIndex = App.gridPresets.findIndex(p => p.name === App.defaultBackground); nameField.forceActiveFocus() }
+    onOpened: { pageColor = Theme.dark ? "#000000" : "#ffffff"; nameField.text = ""; preset.currentIndex = App.defaultSize === "Carta" ? 1 : 0; orientation.currentIndex = App.defaultLandscape ? 1 : 0; background.currentIndex = background.validIndex(App.gridPresets.findIndex(p => p.name === App.defaultBackground)); nameField.forceActiveFocus() }
     contentItem: Flickable {
         implicitHeight: form.implicitHeight
         contentHeight: form.implicitHeight
@@ -53,7 +53,7 @@ C.ModernDialog {
         }
         C.ActionButton {
             objectName: "createProjectButton"; text: qsTranslate("Scalar", "Criar quadro"); primary: true; Layout.fillWidth: true
-            enabled: !App.busy && (preset.currentIndex !== 2 || (pageWidth.acceptableInput && pageHeight.acceptableInput))
+            enabled: !App.busy && background.currentIndex >= 0 && background.currentIndex < background.count && (preset.currentIndex !== 2 || (pageWidth.acceptableInput && pageHeight.acceptableInput))
             onClicked: { App.newProject(nameField.text, ["A4","Carta","Personalizado","Infinito"][preset.currentIndex], Theme.parseDecimal(pageWidth.text), Theme.parseDecimal(pageHeight.text), orientation.currentIndex === 1, App.gridPresets[background.currentIndex].name,root.pageColor.toString()); if (App.active) root.close() }
         }
     }

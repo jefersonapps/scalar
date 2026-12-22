@@ -446,6 +446,8 @@ Click outside the box to finish. Shortcut: </translation></message>
     <message><source>Cor personalizada do contorno</source><translation>Custom outline color</translation></message>
     <message><source>Espessura</source><translation>Width</translation></message>
     <message><source>Espessura do contorno em milímetros</source><translation>Outline width in millimeters</translation></message>
+    <message><source>Vários</source><translation>Mixed</translation></message>
+    <message><source>Indisponível</source><translation>Unavailable</translation></message>
     <message><source>Contínuo</source><translation>Solid</translation></message>
     <message><source>Tracejado</source><translation>Dashed</translation></message>
     <message><source>Cor do preenchimento</source><translation>Fill color</translation></message>
