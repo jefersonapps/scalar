@@ -4,6 +4,7 @@ param(
     [string]$BuildDirectory = 'build',
     [string]$QtPrefix = 'C:\Qt\6.8.2\msvc2022_64',
     [string]$PythonExecutable = '',
+    [string]$QpdfRoot = '',
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -50,7 +51,9 @@ $outputDir = Join-Path $packageRoot 'packages'
 New-Item -ItemType Directory -Path $stage,$outputDir -Force | Out-Null
 
 if (-not $SkipBuild) {
-    Invoke-Checked 'cmake' @('-S',$rootDir,'-B',$buildDir,"-DCMAKE_PREFIX_PATH=$QtPrefix","-DPython3_EXECUTABLE=$PythonExecutable",'-DSCALAR_PREPARE_MATH=OFF')
+    $configureArgs = @('-S',$rootDir,'-B',$buildDir,"-DCMAKE_PREFIX_PATH=$QtPrefix","-DPython3_EXECUTABLE=$PythonExecutable",'-DSCALAR_PREPARE_MATH=OFF')
+    if ($QpdfRoot) { $configureArgs += "-DSCALAR_QPDF_ROOT=$([IO.Path]::GetFullPath($QpdfRoot))" }
+    Invoke-Checked 'cmake' $configureArgs
     Invoke-Checked 'cmake' @('--build',$buildDir,'--config','Release','--target','scalar','--parallel','4')
 }
 # InstallMath and InstallWindowsQt prepare the same complete offline payload

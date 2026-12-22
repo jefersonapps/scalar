@@ -9,6 +9,7 @@
 #include <QPdfDocument>
 #include <QPdfSelection>
 #include <QSvgRenderer>
+#include <QStandardPaths>
 #include "export/PdfExporter.h"
 #include "rendering/TextRenderer.h"
 #include "rendering/PageRenderer.h"
@@ -134,7 +135,59 @@ private slots:
         QCOMPARE(pdf.load(dir.filePath("large.pdf")),QPdfDocument::Error::None);QVERIFY(std::abs(pdf.pagePointSize(0).width()*25.4/72-5000)<.5);
         const auto thumbnail=pageThumbnail(page,{640,400});QVERIFY(!thumbnail.isNull());
     }
+    void exportLargePdfKeepsOriginalTextSearchable(){
+        if(QStandardPaths::findExecutable("qpdf").isEmpty())QSKIP("QPDF is required");
+        QTemporaryDir dir;
+        const auto source=dir.filePath("book.pdf");
+        {
+            QPdfWriter writer(source);
+            writer.setPageSize(QPageSize(QPageSize::A4));
+            QPainter painter(&writer);
+            for(int i=1;i<=589;++i){
+                if(i>1)QVERIFY(writer.newPage());
+                painter.drawText(300,400,QString("Searchable chapter %1").arg(i));
+            }
+        }
+        const auto pdf=inspectPdf(source);
+        QVERIFY(pdf);
+        Project project;
+        for(int i=0;i<589;++i){
+            Page page;
+            page.id=newId();
+            page.size=pdf.sizes[i];
+            page.pdf=PdfPageObject{pdf.assetId,pdf.data,i,589,page.size};
+            if(i==2||i==50||i==588){
+                StrokeObject ink;
+                ink.id=newId();
+                ink.style.rgba=0xff0000ff;
+                ink.style.minWidthMm=ink.style.maxWidthMm=2;
+                ink.samples={{{20,30},1},{{60,30},1}};
+                page.strokes.push_back(ink);
+            }
+            project.pages.push_back(std::move(page));
+        }
+        const auto target=dir.filePath("annotated.pdf");
+        QElapsedTimer timer;
+        timer.start();
+        const auto error=exportProjectPdf(project,target);
+        QVERIFY2(error.isEmpty(),qPrintable(error));
+        qInfo()<<"589-page export in ms:"<<timer.elapsed()<<"input/output bytes:"<<QFileInfo(source).size()<<QFileInfo(target).size();
+        QVERIFY(QFileInfo(target).size()<QFileInfo(source).size()*2);
+        QPdfDocument result;
+        QCOMPARE(result.load(target),QPdfDocument::Error::None);
+        QCOMPARE(result.pageCount(),589);
+        for(int i:{0,2,50,300,588})
+            QVERIFY(result.getAllText(i).text().contains(QString("Searchable chapter %1").arg(i+1)));
+        for(int i:{2,50,588}){
+            const auto image=result.render(i,{420,594});
+            const auto ink=image.pixelColor(80,60);
+            QVERIFY(ink.alpha()>240&&ink.red()>240&&ink.green()<40);
+        }
+        const auto blank=result.render(300,{420,594}).pixelColor(80,60);
+        QVERIFY(blank.alpha()==0||blank.green()>240);
+    }
     void exportImportedPdfAndAtomicFailure(){
+        if(QStandardPaths::findExecutable("qpdf").isEmpty())QSKIP("QPDF is required");
         QTemporaryDir dir;const auto source=dir.filePath("source.pdf");QVERIFY(makePdf(source));const auto imported=inspectPdf(source);QVERIFY(imported);
         Project project;project.id=newId();Page page;page.id=newId();page.size=imported.sizes[0];page.pdf=PdfPageObject{imported.assetId,imported.data,0,3};project.pages.push_back(page);
         // Keep the sampled pixel inside the stroke, independently of the pen's UI default.

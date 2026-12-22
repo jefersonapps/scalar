@@ -674,6 +674,8 @@ Click outside the box to finish. Shortcut: </translation></message>
     <message><source>Não foi possível criar uma página PDF.</source><translation>Could not create PDF page.</translation></message>
     <message><source>Não foi possível finalizar o PDF.</source><translation>Could not finish PDF.</translation></message>
     <message><source>Falha ao validar o PDF exportado.</source><translation>Exported PDF failed validation.</translation></message>
+    <message><source>O QPDF é necessário para exportar preservando o texto pesquisável.</source><translation>QPDF is required to export while preserving searchable text.</translation></message>
+    <message><source>Falha ao montar o PDF: %1</source><translation>Failed to assemble the PDF: %1</translation></message>
     <message><source>O PDF não preservou as dimensões físicas da página.</source><translation>PDF did not preserve physical page dimensions.</translation></message>
     <message><source>Não foi possível iniciar o runtime local de matemática.</source><translation>Could not start local math runtime.</translation></message>
     <message><source>A fórmula excedeu o tempo de conversão.</source><translation>Equation conversion timed out.</translation></message>

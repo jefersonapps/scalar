@@ -149,6 +149,21 @@ if(SCALAR_BUILD_DESKTOP)
     else()
         install(TARGETS scalar RUNTIME DESTINATION bin)
     endif()
+    if(WIN32)
+        set(SCALAR_QPDF_ROOT "" CACHE PATH "Root of the extracted Windows QPDF distribution")
+        if(SCALAR_QPDF_ROOT)
+            file(GLOB _scalar_qpdf_dlls "${SCALAR_QPDF_ROOT}/bin/*.dll")
+            add_custom_command(TARGET scalar POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:scalar>/qpdf"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${SCALAR_QPDF_ROOT}/bin/qpdf.exe" ${_scalar_qpdf_dlls} "$<TARGET_FILE_DIR:scalar>/qpdf"
+                VERBATIM)
+            install(DIRECTORY "${SCALAR_QPDF_ROOT}/bin/" DESTINATION bin/qpdf
+                    FILES_MATCHING PATTERN "qpdf.exe" PATTERN "*.dll")
+            install(FILES "${SCALAR_QPDF_ROOT}/share/doc/qpdf/manual-html/license.html"
+                    DESTINATION share/scalar/qpdf)
+        endif()
+    endif()
     # A new artwork name prevents desktops from reusing a cached older icon.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/icon.png"
@@ -278,7 +293,7 @@ FunctionEnd
         # QML imports and image codecs are loaded at runtime and are therefore
         # not visible to dpkg-shlibdeps; declare them explicitly for apt.
         set(CPACK_DEBIAN_PACKAGE_DEPENDS "libwebkit2gtk-4.1-0, xwayland, libqt6sql6-sqlite, qt6-image-formats-plugins, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-dialogs, qml6-module-qt-labs-folderlistmodel, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml, qml6-module-qtqml-workerscript")
-        string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS ", shared-mime-info, hicolor-icon-theme, desktop-file-utils")
+        string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS ", shared-mime-info, hicolor-icon-theme, desktop-file-utils, qpdf")
         # Qt Quick Effects is optional and detected once at UI startup.
         # Do not require a package unavailable on Qt 6.4 distributions.
         set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)

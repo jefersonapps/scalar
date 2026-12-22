@@ -2,7 +2,7 @@
 FROM python:3.12-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build pkg-config curl file patchelf \
-    desktop-file-utils ca-certificates squashfs-tools git imagemagick \
+    desktop-file-utils ca-certificates squashfs-tools git imagemagick qpdf \
     qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
     qt6-pdf-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qmake6 \
     libqt6sql6-sqlite qt6-image-formats-plugins \

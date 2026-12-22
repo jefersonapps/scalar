@@ -32,6 +32,10 @@ os avaliadores estão em [certification-notes.md](packaging/msix/certification-n
 
 ## Gerar o instalador Windows
 
+Para incluir a exportação de PDFs pesquisáveis, extraia a [distribuição Windows x64 do QPDF](https://github.com/qpdf/qpdf/releases) e passe a pasta que contém `bin/qpdf.exe` como `-DSCALAR_QPDF_ROOT=...` na configuração do CMake. Para o MSIX, use `-QpdfRoot` no script `scripts/package-msix.ps1`. Em compilações locais, o Scalar também encontra o QPDF pelo PATH.
+
+No Linux, instale o pacote `qpdf` para compilações locais. O DEB declara essa dependência e o AppImage inclui o executável.
+
 O navegador lateral usa o WebView2 do Windows, sem empacotar um motor web. A compilação baixa apenas o SDK leve; veja [runtime, compilação offline e limitações](docs/SYSTEM_BROWSER.md).
 
 No PowerShell:

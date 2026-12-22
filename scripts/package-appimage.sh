@@ -116,6 +116,7 @@ for package in libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-
 done
 cp -a "$libdir/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner" "$appdir/usr/libexec/gstreamer-1.0/"
 install -m755 /usr/bin/bwrap /usr/bin/xdg-dbus-proxy "$appdir/usr/bin/"
+install -m755 "$(command -v qpdf)" "$appdir/usr/libexec/scalar/qpdf"
 # Keep the browser host in libexec: only scalar-whiteboard is a desktop entry.
 mv "$appdir/usr/libexec/scalar/scalar-webkit-host" "$appdir/usr/libexec/scalar/scalar-webkit-host.bin"
 install -m755 "$root/packaging/appimage/webkit-launcher" "$appdir/usr/libexec/scalar/scalar-webkit-host"

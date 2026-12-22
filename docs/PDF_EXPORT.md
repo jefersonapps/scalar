@@ -4,9 +4,13 @@ Use as setas no topo do editor para a página anterior/próxima. O contador indi
 
 O botão no topo com seta para cima abre “Exportar todas as páginas como PDF”. Escolha o destino: a exportação inclui todas as páginas em ordem, com tamanho físico individual, margens zero, fundo, grade, imagens e objetos visíveis. A operação roda em worker sobre um snapshot; alterações posteriores ficam para a próxima exportação. O status informa sucesso ou erro.
 
-Traços com pressão e estilos, contornos e preenchimentos são paths vetoriais; texto comum usa fonte incorporada e permanece selecionável. Equações usam a geometria do SVG armazenado. Imagens permanecem raster. A base PDF importada é renderizada pelo Qt PDF, até 4096 px por dimensão / 16 MP; o original continua preservado no `.board`, mas não é copiado como conteúdo vetorial para o PDF de saída.
+Traços, formas e preenchimentos são vetoriais. Texto comum permanece selecionável e equações usam a geometria SVG armazenada.
 
-O writer produz um temporário e valida contagem de páginas e medidas com Qt PDF antes de substituir o destino via QSaveFile. Falhas deixam o arquivo anterior intacto. Não é uma captura da viewport; zoom, pan e posição dos painéis não interferem na saída.
+Em páginas PDF com as dimensões originais, o QPDF reutiliza o conteúdo da página e o Scalar acrescenta uma camada com as anotações. O texto original continua pesquisável e selecionável. Para páginas redimensionadas ou infinitas, a exportação renderiza a base PDF como imagem para preservar o enquadramento. O arquivo original continua no quadro.
+
+O Scalar procura o QPDF no pacote e no PATH. Quando o QPDF é necessário e está indisponível, a exportação informa a dependência e preserva o arquivo de destino.
+
+O Scalar valida a contagem e as dimensões das páginas com o Qt PDF antes de substituir o destino de forma atômica. Zoom, deslocamento e posição dos painéis não interferem no resultado.
 
 Testes executados verificam PDF com A4 retrato, A4 paisagem e Carta; medidas físicas, contagem, texto selecionável, geometria sem imagens raster para documentos vetoriais, base PDF com anotação acima, exportação assíncrona e preservação do destino em falha. A navegação foi exercitada na UI e capturada no tema escuro em janela de 520 × 640. Testes offscreen não validam GPU, stylus física ou Windows.
 
