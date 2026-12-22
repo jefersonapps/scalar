@@ -7,14 +7,14 @@
 <p align="center">Um quadro branco para pensar, escrever e explorar ideias.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.5.0-087caa" alt="Versão 1.5.0">
+  <img src="https://img.shields.io/badge/version-1.6.0-087caa" alt="Versão 1.6.0">
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&amp;logoColor=white" alt="C++20">
   <img src="https://img.shields.io/badge/Qt-6-41CD52?logo=qt&amp;logoColor=white" alt="Qt 6">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-64748b" alt="Windows e Linux">
 </p>
 
 <p align="center">
-  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.5.0-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
+  <a href="https://github.com/jefersonapps/scalar/releases/latest"><img src="https://img.shields.io/badge/BAIXAR%20SCALAR-1.6.0-087caa?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Baixar Scalar na página de releases"></a>
 </p>
 
 <p align="center"><a href="https://github.com/jefersonapps/scalar/releases">Ver todas as versões e downloads</a></p>
@@ -34,13 +34,13 @@ O Scalar reúne escrita à mão, geometria, texto e documentos em um espaço de 
 
 ![Ferramentas e recursos do Scalar](assets/branding/features.png)
 
-## Novidades da versão 1.5.0
+## Novidades da versão 1.6.0
 
-O Scalar agora está disponível em português do Brasil e inglês. Em instalações novas, o aplicativo segue o idioma de exibição do sistema e usa inglês quando não há tradução. Perfis existentes mantêm o português. A escolha em **Configurações → Idioma** vale na hora e acompanha o backup.
+Os PDFs abrem diretamente no editor, com páginas em sequência vertical ou horizontal e carregamento sob demanda. Use **Selecionar** para copiar texto e escolha uma cor do **Marcador** para realçar o trecho.
 
-Ao abrir um arquivo `.scalar` idêntico a um quadro da biblioteca, o Scalar reutiliza o quadro existente na pasta original. O aplicativo também exibe mensagens específicas para a importação e a abertura de quadros.
+O marcador reconhece formas ao segurar o traço. O menu **Sobre** mostra a versão instalada e permite verificar se há atualizações.
 
-[Notas da versão 1.5.0](docs/RELEASE_NOTES_1.5.0.md) · [Notas da versão 1.4.1](docs/RELEASE_NOTES_1.4.1.md)
+[Notas da versão 1.6.0](docs/RELEASE_NOTES_1.6.0.md) · [Notas da versão 1.5.0](docs/RELEASE_NOTES_1.5.0.md) · [Notas da versão 1.4.1](docs/RELEASE_NOTES_1.4.1.md)
 
 ## Comece a usar
 

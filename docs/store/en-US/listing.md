@@ -1,4 +1,4 @@
-﻿# Scalar 1.5.0
+﻿# Scalar 1.6.0
 
 ## Description
 
@@ -8,7 +8,7 @@ Draw with a pen or mouse, use a ruler, protractor and compass, and add equations
 
 ## What's new
 
-Scalar now supports English and Brazilian Portuguese. New installations follow the Windows display language and use English when a translation is unavailable. Existing users keep Brazilian Portuguese until they choose another option.
+Open PDFs directly in the editor and arrange pages vertically or horizontally. Nearby pages load as you scroll. Select and copy embedded PDF text, or choose a highlighter color to mark the selection.
 
-Switch languages in Settings → Language without restarting. Your choice is included in backups. Switching languages preserves board and folder names, keyboard shortcuts and library order.
+Draw and hold with the highlighter to recognize shapes. Use the About menu to see your installed version and check for updates.
 
